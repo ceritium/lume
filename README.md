@@ -37,9 +37,21 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
 - `par_map` and `spawn` give each task its own arena. Memory that results point
   to moves to the caller without copying; the rest is freed.
 
+## Optionals
+
+`Order?` is an `Order` or `nil`. It has to be checked before use, and the compiler
+follows the checks:
+
+    order = orders.find { |o| o.id == 7 }
+    puts order.total if order
+    name = user.nickname || "none"
+
+Only local variables are tracked, so a field has to be stored in one first.
+`first`, `last` and `find` return optionals; `xs[i]` and `pop!` stop with an error.
+
 ## Not there yet
 
-- `case`, enums, hashes, optionals (`Order?`), `rescue`, `break`, user-defined
+- `case`, enums, hashes, `rescue`, `break`, user-defined
   functions with blocks, generics, modules, channels.
 - `parallel` blocks may only contain spawns.
 - No IO beyond `puts`, so there is no HTTP server.

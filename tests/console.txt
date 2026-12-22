@@ -45,4 +45,9 @@ bag.churn!(100_000)
 bag
 (1..100_000).each { |i| names = ["kept #{i}"] }
 names
+maybe: Int? = nil
+maybe = 4
+if maybe then maybe + 1 else 0 end
+maybe
+[1, 2].find { |v| v > 5 }
 :quit

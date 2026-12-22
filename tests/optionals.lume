@@ -1,0 +1,127 @@
+struct Order
+  id: Int
+  total: Float
+  tags: [String]
+  note: String?
+
+  def tag!(t: String)
+    self.tags.push!(t)
+  end
+end
+
+def find_order(orders: [Order], id: Int) -> Order?
+  orders.each { |o| return o if o.id == id }
+  nil
+end
+def total(o: Order?) -> Float
+  return 0.0 if !o
+  o.total
+end
+def half(n: Int) -> Int?
+  if n % 2 == 0
+    n / 2
+  end
+end
+def size(a: [Int]?, b: Int) -> Int
+  (a || []).size + b
+end
+
+orders = [Order.new(1, 10.0, ["a"], nil), Order.new(2, 20.0, [], "fragile")]
+puts orders
+order = find_order(orders, 2)
+puts order
+if order
+  puts order.total + 1
+  order.tag!("found")
+end
+puts order
+puts orders[1]
+puts find_order(orders, 9)
+puts "#{total(order)} #{total(nil)} #{total(orders[0])}"
+puts "#{half(4)} #{half(3)}"
+
+# checks that narrow
+n = half(10)
+puts n == nil
+puts n != nil && n > 4
+puts n == nil || n > 5
+unless n
+  puts "never"
+else
+  puts n * 2
+end
+a: Int? = 1
+b: Int? = nil
+puts "both" if a && b
+puts "either" if a || b
+while a
+  puts a
+  a = if a < 3 then a + 1 else nil end
+end
+puts a
+
+# default values
+puts half(3) || 7
+puts half(8) || 1 / 0
+puts half(3) || half(5) || 9
+puts half(3) || half(6)
+note = orders[0].note || "none"
+puts note + "!"
+
+# methods
+xs = [3, 5, 8]
+puts "#{xs.first} #{xs.last} #{xs.find { |x| x > 3 }} #{xs.find { |x| x > 9 }}"
+empty: [Int] = []
+puts "#{empty.first} #{empty.last}"
+puts (1..100).find { |x| x * x > 50 }
+puts [1.5, 2.5].last || 0.0
+maybe: [Int?] = [1, nil, 3]
+puts maybe
+puts maybe.map { |m| m || 0 }.sum
+pair: {id: Int, tag: String?} = {id: 1, tag: nil}
+puts pair
+
+# copies never alias
+rows = [[1], [2]]
+row = rows.first
+row2 = rows.find { |r| r.size == 1 }
+rows[0].push!(9)
+if row
+  row.push!(7)
+end
+puts "#{rows} #{row} #{row2}"
+m: [Int]? = [1, 2]
+other = m
+taken = m || [0]
+taken.push!(3)
+if m
+  m.push!(4)
+  m[0] = 100
+end
+puts "#{m} #{other} #{taken}"
+puts size(m, if m then 1 else 0 end)
+puts size(m, (1..2).sum { |k|
+  m = nil
+  k
+})
+puts m
+
+# a loop that replaces optionals and allocates more than 1 MB
+last: String? = nil
+best: Order? = nil
+list: [String]? = nil
+i = 0
+while i < 60_000
+  last = if i % 3 == 0 then nil else "last #{i}" end
+  best = Order.new(i, 1.0, ["tag #{i}"], last) if i % 1000 == 0
+  list = if i % 2 == 0 then nil else ["list #{i}"] end
+  if best
+    best.tag!("more") if best.tags.size < 3
+  end
+  i += 1
+end
+puts "#{last} #{best} #{list}"
+found: String? = nil
+(1..60_000).each { |k| found = ["x #{k}", "y #{k}"].find { |s| s != "x #{k}" } }
+puts found
+puts (1..4).par_map { |k| if k % 2 == 0 then "even #{k}" else nil end }

@@ -43,7 +43,7 @@ pub struct Token {
 
 const OPS: &[&str] = &[
     "...", "&&", "||", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "+", "-", "*",
-    "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";",
+    "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";", "?",
 ];
 
 pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
@@ -184,6 +184,7 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
 pub enum TypeAst {
     Name(String),
     Array(Box<TypeAst>),
+    Opt(Box<TypeAst>),
     Tuple(Vec<(Option<String>, TypeAst)>),
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -207,6 +208,7 @@ pub enum Kind {
     Int(i64),
     Float(f64),
     Bool(bool),
+    Nil,
     Str(Vec<StrPart>),
     Name(String),
     Const(String),
@@ -251,7 +253,7 @@ pub struct File {
 
 const KEYWORDS: &[&str] = &[
     "def", "end", "struct", "if", "elsif", "else", "unless", "while", "do", "return", "true", "false", "spawn",
-    "parallel", "and", "or", "not", "then",
+    "parallel", "and", "or", "not", "then", "nil",
 ];
 
 pub struct Parser {
@@ -410,10 +412,18 @@ impl Parser {
         Ok(Def { line, name, owner, params, ret, body })
     }
     fn type_ast(&mut self) -> Res<TypeAst> {
+        let t = self.plain_type()?;
+        Ok(if self.op("?") { TypeAst::Opt(Box::new(t)) } else { t })
+    }
+    fn plain_type(&mut self) -> Res<TypeAst> {
         match self.peek().clone() {
             Tok::Const(n) => {
                 self.next();
-                Ok(TypeAst::Name(n))
+                // The lexer reads `Order?` as one word.
+                Ok(match n.strip_suffix('?') {
+                    Some(n) => TypeAst::Opt(Box::new(TypeAst::Name(n.into()))),
+                    None => TypeAst::Name(n),
+                })
             }
             Tok::Op("[") => {
                 self.next();
@@ -465,7 +475,7 @@ impl Parser {
         self.space()
             && match self.peek() {
                 Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Const(_) => true,
-                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "not", "parallel"].contains(&s.as_str()),
+                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel"].contains(&s.as_str()),
                 Tok::Op("[") | Tok::Op("(") | Tok::Op("!") => true,
                 Tok::Op("-") => !self.toks[self.pos + 1].space,
                 _ => false,
@@ -766,6 +776,10 @@ impl Parser {
                     self.next();
                     e(Kind::Bool(w == "true"))
                 }
+                "nil" => {
+                    self.next();
+                    e(Kind::Nil)
+                }
                 "if" | "unless" => {
                     self.next();
                     let mut cond = self.expr()?;
@@ -820,6 +834,54 @@ impl Parser {
             None
         };
         Ok(Expr { line, kind: Kind::If(Box::new(cond), then, other) })
+    }
+}
+
+/// Names of the variables that `e` assigns to.
+pub fn assigned(e: &Expr, out: &mut Vec<String>) {
+    let mut all = |es: &[Expr]| es.iter().for_each(|e| assigned(e, out));
+    match &e.kind {
+        Kind::Assign(a, b) => {
+            all(&[(**a).clone(), (**b).clone()]);
+            if let Kind::Name(n) = &a.kind {
+                out.push(n.clone());
+            }
+        }
+        Kind::Destructure(names, v) => {
+            assigned(v, out);
+            out.extend(names.iter().cloned());
+        }
+        Kind::Str(parts) => parts.iter().for_each(|p| {
+            if let StrPart::Code(e) = p {
+                assigned(e, out)
+            }
+        }),
+        Kind::Array(v) | Kind::Parallel(v) => all(v),
+        Kind::Tuple(v) => v.iter().for_each(|(_, e)| assigned(e, out)),
+        Kind::Range(a, b, _) | Kind::Index(a, b) | Kind::Bin(_, a, b) => {
+            assigned(a, out);
+            assigned(b, out);
+        }
+        Kind::Neg(a) | Kind::Not(a) | Kind::Declare(_, _, a) | Kind::Spawn(a) | Kind::Return(Some(a)) => assigned(a, out),
+        Kind::If(c, a, b) => {
+            all(a);
+            all(b.as_deref().unwrap_or(&[]));
+            assigned(c, out);
+        }
+        Kind::While(c, body) => {
+            all(body);
+            assigned(c, out);
+        }
+        Kind::Call { recv, args, block, .. } => {
+            args.iter().for_each(|(_, e)| assigned(e, out));
+            if let Some(b) = block {
+                b.body.iter().for_each(|e| assigned(e, out));
+            }
+            if let Some(r) = recv {
+                assigned(r, out);
+            }
+        }
+        Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Nil | Kind::Name(_) | Kind::Const(_) | Kind::Return(None) => {}
     }
 }
 

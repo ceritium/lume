@@ -64,6 +64,9 @@ impl Evacuation<'_> {
     }
     /// Arrays older than the loop stay, but what they point to may be new.
     unsafe fn array(&mut self, mut a: usize, elem: &[u8]) -> usize {
+        if a == 0 {
+            return a; // the array of an optional that is nil
+        }
         if self.is_new(a) {
             a = self.relocate(a, size_of::<Array>());
         }

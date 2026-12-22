@@ -79,7 +79,8 @@ pub struct Backend<M: Module> {
 
 fn types_of(ty: &Ty) -> Vec<Type> {
     match ty {
-        Ty::Nil | Ty::Never => vec![],
+        Ty::Nil | Ty::Null | Ty::Never => vec![],
+        Ty::Opt(t) => [vec![I64], types_of(t)].concat(),
         Ty::Float => vec![F64],
         Ty::Range => vec![I64, I64],
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| types_of(&t.1)).collect(),
@@ -91,6 +92,7 @@ fn layout(ty: &Ty) -> String {
     match ty {
         Ty::Str => "s".into(),
         Ty::Array(t) => format!("[{}]", layout(t)),
+        Ty::Opt(t) => format!(".{}", layout(t)),
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
         _ => ".".repeat(ty.slots()),
     }
@@ -588,6 +590,28 @@ impl<M: Module> Gen<'_, '_, M> {
             body(g, elem, i, exit)
         });
     }
+    fn choose(
+        &mut self,
+        cond: Value,
+        types: &[Type],
+        yes: impl FnOnce(&mut Self) -> Vals,
+        no: impl FnOnce(&mut Self) -> Vals,
+    ) -> Vals {
+        let (a, b, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        types.iter().for_each(|t| _ = self.b.append_block_param(end, *t));
+        self.b.ins().brif(cond, a, &[], b, &[]);
+        self.b.switch_to_block(a);
+        let v: Vec<BlockArg> = yes(self).into_iter().map(BlockArg::Value).collect();
+        self.b.ins().jump(end, &v);
+        self.b.switch_to_block(b);
+        let v: Vec<BlockArg> = no(self).into_iter().map(BlockArg::Value).collect();
+        self.b.ins().jump(end, &v);
+        self.b.switch_to_block(end);
+        self.b.block_params(end).to_vec()
+    }
+    fn zeros(&mut self, ty: &Ty) -> Vals {
+        types_of(ty).into_iter().map(|t| if t == F64 { self.b.ins().f64const(0.0) } else { self.int(0) }).collect()
+    }
     fn copy(&mut self, ty: &Ty, v: &[Value]) -> Vals {
         match ty {
             Ty::Array(elem) => {
@@ -602,6 +626,11 @@ impl<M: Module> Gen<'_, '_, M> {
                     });
                 }
                 vec![c]
+            }
+            Ty::Opt(t) if t.has_array() => {
+                let mut out = vec![v[0]];
+                out.extend(self.choose(v[0], &types_of(t), |g| g.copy(t, &v[1..]), |_| v[1..].to_vec()));
+                out
             }
             Ty::Tuple(items) | Ty::Struct(_, items) => {
                 let mut out = vec![];
@@ -714,7 +743,17 @@ impl<M: Module> Gen<'_, '_, M> {
                 });
                 self.text("]");
             }
-            Ty::Nil | Ty::Never => {}
+            Ty::Opt(t) => {
+                let show = |g: &mut Self| {
+                    g.show(t, &v[1..], quoted, limit);
+                    vec![]
+                };
+                self.choose(v[0], &[], show, |g| {
+                    g.text("nil");
+                    vec![]
+                });
+            }
+            Ty::Nil | Ty::Null | Ty::Never => {}
         }
     }
 
@@ -857,6 +896,11 @@ impl<M: Module> Gen<'_, '_, M> {
             TKind::Float(n) => vec![self.b.ins().f64const(*n)],
             TKind::Bool(b) => vec![self.int(*b as i64)],
             TKind::Nil => vec![],
+            TKind::Empty => self.zeros(&e.ty),
+            TKind::Some(a) => {
+                let one = self.int(1);
+                [vec![one], self.expr(a)].concat()
+            }
             TKind::Str(parts) => {
                 if let [] | [TStr::Lit(_)] = parts.as_slice() {
                     let s = if let [TStr::Lit(s)] = parts.as_slice() { s } else { "" };
@@ -1180,6 +1224,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 vec![self.new_array(n, t.slots())]
             }
             (IterOp::Reduce, _) => self.expr(init.unwrap()),
+            (IterOp::Find, ty) => self.zeros(ty),
             (_, Ty::Float) => vec![self.b.ins().f64const(0.0)],
             _ => vec![self.int((op == IterOp::All) as i64)],
         };
@@ -1217,6 +1262,22 @@ impl<M: Module> Gen<'_, '_, M> {
                     g.push(now[0], &x);
                     g.b.ins().jump(end, &[]);
                     g.b.switch_to_block(end);
+                }
+                IterOp::Find => {
+                    let (yes, go) = (g.b.create_block(), g.b.create_block());
+                    g.b.ins().brif(r[0], yes, &[], go, &[]);
+                    g.b.switch_to_block(yes);
+                    let Ty::Opt(t) = &e.ty else { unreachable!() };
+                    // An element that is an optional itself stays as it is.
+                    let found = if x.len() == e.ty.slots() {
+                        g.copy(&e.ty, &x)
+                    } else {
+                        let one = g.int(1);
+                        [vec![one], g.copy(t, &x)].concat()
+                    };
+                    acc.iter().zip(&found).for_each(|(a, s)| g.b.def_var(*a, *s));
+                    g.b.ins().jump(exit, &[]);
+                    g.b.switch_to_block(go);
                 }
                 IterOp::Any | IterOp::All => {
                     g.b.def_var(acc[0], r[0]);
