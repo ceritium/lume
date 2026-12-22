@@ -22,6 +22,7 @@ while IFS='~' read -r code want; do
   if grep -qF -- "$want" "$tmp/got"; then echo "ok    $want"; else echo "FAIL  $code"; echo "  want: $want"; cat "$tmp/got"; bad=1; fi
 done < errors.txt
 $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
+if python3 interrupt.py > "$tmp/got" 2>&1; then echo "ok    interrupt"; else echo "FAIL  interrupt"; cat "$tmp/got"; bad=1; fi
 if [ -n "$debug" ]; then
   wait "$debug" || bad=1
   sed -E 's/^(ok   |FAIL )/& [arena debug]/' "$tmp/debug"

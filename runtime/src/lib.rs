@@ -310,9 +310,28 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
         2 => format!("index {a} out of bounds for array of size {b}"),
         3 => "stack overflow".to_string(),
         4 => "array is empty".to_string(),
+        6 => "interrupted".to_string(),
         _ => "float cannot be converted to Int".to_string(),
     };
     ctx.error = Some(format!("line {line}: {msg}"));
+}
+
+// ---- Ctrl+C ----
+
+/// Code compiled for the console reads this flag and stops when it is set.
+pub static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+pub fn catch_interrupts() {
+    extern "C" fn on_sigint(_: libc::c_int) {
+        INTERRUPTED.store(true, Ordering::Relaxed);
+    }
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = on_sigint as extern "C" fn(libc::c_int) as usize;
+        // Output that was being written continues after the signal.
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut());
+    }
 }
 
 // ---- parallelism ----

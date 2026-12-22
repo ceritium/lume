@@ -118,7 +118,10 @@ struct Console {
 
 impl Console {
     fn new() -> Self {
-        Console { be: jit(), prog: Program::default(), globals: BTreeMap::new(), ctx: rt::Ctx::new() }
+        rt::catch_interrupts();
+        let mut be = jit();
+        be.interrupt = Some(rt::INTERRUPTED.as_ptr() as usize);
+        Console { be, prog: Program::default(), globals: BTreeMap::new(), ctx: rt::Ctx::new() }
     }
     fn eval(&mut self, src: &str) -> syntax::Res<()> {
         let file = syntax::parse(src)?;
@@ -174,6 +177,7 @@ impl Console {
             println!("=> {}", describe(&name, &self.be.funcs[&name].1));
         }
         let entry: Entry = unsafe { std::mem::transmute(self.be.module.get_finalized_function(entry)) };
+        rt::INTERRUPTED.store(false, std::sync::atomic::Ordering::Relaxed);
         if unsafe { entry(&mut self.ctx) } != 0 {
             self.ctx.clear_buffers();
             println!("error: {}", self.ctx.error.take().unwrap_or_default());
