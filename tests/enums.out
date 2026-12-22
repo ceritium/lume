@@ -1,0 +1,19 @@
+Cash | cash | nil
+Card(last4: "4242") | card 4242 | nil
+Transfer(iban: "ES1", days: 3) | transfer to ES1 | 1.5
+Split(parts: [1.0, 2.5], who: ["a", "b"], fee: nil) | 3.5 from ["a", "b"] fee 0.0 | nil
+[Cash, Card(last4: "4242"), Transfer(iban: "ES1", days: 3), Split(parts: [1.0, 2.5], who: ["a", "b"], fee: nil)]
+[1, 2]
+1 cash
+Order(id: 1, payment: Card(last4: "1111"))
+1 card 1111
+Full(p: Split(parts: [1.0, 2.5], who: ["a", "b"], fee: nil), at: {x: 1, y: 2.5})
+3.5 from ["a", "b"] fee 0.0 at 1 2.5
+nil
+card 4242
+Transfer(iban: "ES1", days: 3)
+[1.0] ["x"]
+Split(parts: [1.0], who: ["x"], fee: 2.0) Split(parts: [1.0, 9.0], who: ["x"], fee: nil)
+[1.0, 9.0] ["x"] Split(parts: [60000.0], who: ["new 60000"], fee: nil)
+Cash [Split(parts: [1.0], who: ["card 0", "split 2"], fee: nil), Split(parts: [20001.0], who: ["card 20000", "split 20002"], fee: nil), Split(parts: [40001.0], who: ["card 40000", "split 40002"], fee: nil)]
+[Split(parts: [1.0], who: [], fee: nil), Card(last4: "p2"), Split(parts: [3.0], who: [], fee: nil)]

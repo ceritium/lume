@@ -1,0 +1,110 @@
+enum Payment
+  Cash
+  Card(last4: String)
+  Transfer(iban: String, days: Int)
+  Split(parts: [Float], who: [String], fee: Float?)
+end
+enum Color
+  Red
+  Green
+end
+enum Box
+  Full(p: Payment, at: {x: Int, y: Float})
+  Hollow
+end
+struct Order
+  id: Int
+  payment: Payment
+  def pay!(p: Payment)
+    self.payment = p
+  end
+  def label
+    case payment
+    when Cash then "#{id} cash"
+    when Card(n) then "#{id} card #{n}"
+    else "#{id} other"
+    end
+  end
+end
+
+def describe(p: Payment) -> String
+  case p
+  when Cash
+    "cash"
+  when Card(last4) then "card #{last4}"
+  when Transfer(iban, _)
+    return "transfer to #{iban}"
+  when Split(parts, who, fee)
+    "#{parts.sum} from #{who} fee #{fee || 0.0}"
+  end
+end
+def fee(p: Payment) -> Float?
+  case p
+  when Cash, Card then nil
+  when Transfer(_, days) then days * 0.5
+  when Split(_, _, f) then f
+  end
+end
+
+all = [Payment.Cash, Payment.Card("4242"), Payment.Transfer(iban: "ES1", days: 3), Payment.Split([1, 2.5], ["a", "b"], nil)]
+all.each { |p| puts "#{p} | #{describe(p)} | #{fee(p)}" }
+puts all
+puts [Color.Red, Color.Green].map { |c| case c when Red then 1 when Green then 2 end }
+
+o = Order.new(1, Payment.Cash)
+puts o.label
+o.pay!(Payment.Card("1111"))
+puts o
+puts o.label
+box = Box.Full(all[3], {x: 1, y: 2.5})
+puts box
+puts case box
+when Full(p, at) then describe(p) + " at #{at.x} #{at.y}"
+when Hollow then "nothing"
+end
+maybe: Payment? = nil
+puts maybe
+maybe = all[1]
+if maybe
+  puts describe(maybe)
+end
+puts all.find { |p| case p when Transfer then true else false end }
+
+# copies never alias
+a = Payment.Split([1.0], ["x"], 2.0)
+b = a
+case b
+when Split(parts, who, _)
+  mine = parts
+  mine.push!(9.0)
+  b = Payment.Split(mine, who, nil)
+  puts "#{parts} #{who}"
+else puts "never"
+end
+puts "#{a} #{b}"
+
+# the value being matched is replaced inside the case
+case b
+when Split(parts, who, _)
+  (1..60_000).each { |k| b = Payment.Split([k * 1.0], ["new #{k}"], nil) }
+  puts "#{parts} #{who} #{b}"
+else puts "never"
+end
+
+# a loop that replaces an enum and allocates more than 1 MB
+last = Payment.Cash
+kept: [Payment] = []
+i = 0
+while i < 60_000
+  last = case last
+  when Cash then Payment.Card("card #{i}")
+  when Card(n) then Payment.Transfer(n, i)
+  when Transfer(n, d) then Payment.Split([d * 1.0], [n, "split #{i}"], nil)
+  when Split(_, who, _)
+    kept.push!(last) if i % 20_000 == 3
+    if who.size > 5 then Payment.Card(who[0]) else Payment.Cash end
+  end
+  i += 1
+end
+puts "#{last} #{kept}"
+puts (1..3).par_map { |k| if k == 2 then Payment.Card("p#{k}") else Payment.Split([k * 1.0], [], nil) end }

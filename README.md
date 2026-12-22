@@ -49,9 +49,24 @@ follows the checks:
 Only local variables are tracked, so a field has to be stored in one first.
 `first`, `last` and `find` return optionals; `xs[i]` and `pop!` stop with an error.
 
+## Enums
+
+A value of an enum is always one of its variants, which can carry fields. `case`
+has to cover all of them or have an `else`:
+
+    enum Payment
+      Cash
+      Card(last4: String)
+    end
+    payment = Payment.Card("4242")
+    puts case payment
+    when Cash then "cash"
+    when Card(last4) then "card #{last4}"
+    end
+
 ## Not there yet
 
-- `case`, enums, hashes, `rescue`, `break`, user-defined
+- `case` over anything but enums, methods on enums, hashes, `rescue`, `break`, user-defined
   functions with blocks, generics, modules, channels.
 - `parallel` blocks may only contain spawns.
 - No IO beyond `puts`, so there is no HTTP server.

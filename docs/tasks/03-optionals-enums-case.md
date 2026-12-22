@@ -97,7 +97,7 @@ Settled by Jose on 2026-12-22.
 Each step is a pull request that leaves the language usable:
 
 1. (Done) Optionals: `T?`, `nil`, narrowing, `||`, `first`, `last` and `find`.
-2. Enums and `case` over them, with the check that every variant is covered.
+2. (Done) Enums and `case` over them, with the check that every variant is covered.
 3. `case` over optionals, numbers, strings and ranges.
 
 ## Acceptance criteria

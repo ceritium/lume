@@ -1,0 +1,17 @@
+# An enum whose variants hold different pointers is replaced on every turn.
+enum Job
+  Idle
+  Named(name: String)
+  Batch(names: [String], sizes: [Int])
+end
+job = Job.Idle
+i = 0
+while i < 1_000_000
+  job = case job
+  when Idle then Job.Named("job #{i}")
+  when Named(n) then Job.Batch([n, "job #{i}"], [i])
+  when Batch then Job.Idle
+  end
+  i += 1
+end
+puts job

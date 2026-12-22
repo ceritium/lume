@@ -128,7 +128,7 @@ impl Console {
         let mut prog = self.prog.clone();
         prog.add(&file);
         for s in &file.structs {
-            let changed = self.prog.structs.get(&s.name).is_some_and(|old| old.fields != s.fields);
+            let changed = self.prog.structs.get(&s.name).is_some_and(|old| old.fields != s.fields || old.variants != s.variants);
             if changed {
                 return syntax::err(s.line, format!("{} already exists with other fields; restart the console to change them", s.name));
             }
