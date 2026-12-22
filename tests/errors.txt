@@ -15,3 +15,17 @@ def f(n: Int) -> Int\n  f(n + 1) + 1\nend\nputs f(0)~stack overflow
 xs = [1, 0]\nputs xs.par_map { |x| 10 / x }~division by zero
 def f(n: Int) -> Int\n  if n > 0\n    return 1\n  end\nend~expected Int, found Nil
 struct P\n  x: Int\nend\nputs P.new~missing 'x: Int'
+x: Int? = 1\nputs x + 1~this Int? may be nil
+x: Int? = 1\nif x\nx = nil\nputs x + 1\nend~line 4: this Int? may be nil
+x: Int? = 1\nif x\ni = 0\nwhile i < 2\nputs x + 1\nx = nil\ni += 1\nend\nend~line 5: this Int? may be nil
+x: Int? = 1\nif x\n(1..2).each { |k| puts x + 1; x = nil }\nend~line 3: this Int? may be nil
+x: Int? = 1\nif x && (1..2).any? { |k| x = nil; true }\nputs x + 1\nend~line 3: this Int? may be nil
+x: Int? = 1\nif x || true\nputs x + 1\nend~line 3: this Int? may be nil
+x: Int? = 1\nif x\nputs 1\nelse\nputs x + 1\nend~line 5: this Int? may be nil
+xs: [Int]? = [1]\nxs.push!(2)~this [Int]? may be nil
+x = nil~nil needs a type here
+x = 1\nx = nil~expected Int, found nil
+x = 1\nputs x == nil~this is never nil
+x: Int?? = 1~Int?? is not a type
+b: Bool? = false\nputs 1 if b~can be nil or false
+def f()\nnil\nend~only returns nil, so it needs a return type

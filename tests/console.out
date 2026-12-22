@@ -28,3 +28,8 @@ error: line 1: division by zero
 error: line 5: division by zero
 => Bag(items: ["changed 1", "b2"])
 => ["kept 100000"]
+=> nil
+=> 4
+=> 5
+=> 4
+=> nil

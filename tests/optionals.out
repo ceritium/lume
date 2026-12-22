@@ -1,0 +1,37 @@
+[Order(id: 1, total: 10.0, tags: ["a"], note: nil), Order(id: 2, total: 20.0, tags: [], note: "fragile")]
+Order(id: 2, total: 20.0, tags: [], note: "fragile")
+21.0
+Order(id: 2, total: 20.0, tags: ["found"], note: "fragile")
+Order(id: 2, total: 20.0, tags: [], note: "fragile")
+nil
+20.0 0.0 10.0
+2 nil
+false
+true
+false
+10
+either
+1
+2
+3
+nil
+7
+4
+9
+3
+none!
+3 8 5 nil
+nil nil
+8
+2.5
+[1, nil, 3]
+4
+{id: 1, tag: nil}
+[[1, 9], [2]] [1, 7] [1]
+[100, 2, 4] [1, 2] [1, 2, 3]
+4
+6
+nil
+last 59999 Order(id: 59000, total: 1.0, tags: ["tag 59000", "more", "more"], note: "last 59000") ["list 59999"]
+y 60000
+[nil, "even 2", nil, "even 4"]

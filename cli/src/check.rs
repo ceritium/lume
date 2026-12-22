@@ -12,10 +12,13 @@ pub enum Ty {
     Bool,
     Str,
     Nil,
+    /// The type of a bare `nil`, before it becomes an optional.
+    Null,
     /// The type of code that never finishes normally, such as `return`.
     Never,
     Range,
     Array(Box<Ty>),
+    Opt(Box<Ty>),
     Tuple(Vec<(Option<String>, Ty)>),
     Struct(String, Vec<(Option<String>, Ty)>),
 }
@@ -24,6 +27,8 @@ impl fmt::Display for Ty {
         match self {
             Ty::Str => write!(f, "String"),
             Ty::Array(t) => write!(f, "[{t}]"),
+            Ty::Opt(t) => write!(f, "{t}?"),
+            Ty::Null => write!(f, "nil"),
             Ty::Struct(n, _) => write!(f, "{n}"),
             Ty::Tuple(items) => {
                 write!(f, "{{")?;
@@ -44,8 +49,9 @@ impl Ty {
     /// Number of 64-bit slots. Structs and tuples are flattened.
     pub fn slots(&self) -> usize {
         match self {
-            Ty::Nil | Ty::Never => 0,
+            Ty::Nil | Ty::Null | Ty::Never => 0,
             Ty::Range => 2,
+            Ty::Opt(t) => 1 + t.slots(),
             Ty::Tuple(t) => t.iter().map(|t| t.1.slots()).sum(),
             Ty::Struct(_, t) => t.iter().map(|t| t.1.slots()).sum(),
             _ => 1,
@@ -56,8 +62,13 @@ impl Ty {
             || match self {
                 Ty::Tuple(t) => t.iter().any(|t| t.1.any(f)),
                 Ty::Struct(_, t) => t.iter().any(|t| t.1.any(f)),
+                Ty::Opt(t) => t.any(f),
                 _ => false,
             }
+    }
+    /// Nothing that could be stored or printed on its own.
+    fn no_value(&self) -> bool {
+        matches!(self, Ty::Nil | Ty::Null | Ty::Never)
     }
     /// Does the value point into an arena?
     pub fn heap(&self) -> bool {
@@ -101,6 +112,7 @@ pub enum IterOp {
     Any,
     All,
     Reduce,
+    Find,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Task {
@@ -114,6 +126,10 @@ pub enum TKind {
     Float(f64),
     Bool(bool),
     Nil,
+    /// An optional without a value: every slot is zero.
+    Empty,
+    /// An optional with one: 1 and then its slots.
+    Some(Box<TExpr>),
     Str(Vec<TStr>),
     Local(Var),
     Seq(Vec<TExpr>),
@@ -223,6 +239,8 @@ struct Frame {
     captures: Vec<Var>,
     spawns: Option<Vec<(Var, Task)>>,
     console: bool,
+    /// Optional variables that cannot be nil at this point.
+    known: BTreeSet<Var>,
 }
 
 fn t(ty: Ty, line: u32, kind: TKind) -> TExpr {
@@ -265,7 +283,7 @@ impl<'a> Checker<'a> {
                     items.push(v);
                     v = t(self.f.vars[var].ty.clone(), e.line, TKind::Local(var));
                 }
-                if !matches!(v.ty, Ty::Nil | Ty::Never) {
+                if !v.ty.no_value() {
                     v = t(Ty::Nil, e.line, TKind::Show(bx(v)));
                 }
             }
@@ -316,6 +334,10 @@ impl<'a> Checker<'a> {
                 "Nil" => Ty::Nil,
                 "Range" => Ty::Range,
                 _ => self.struct_ty(n, line)?,
+            },
+            TypeAst::Opt(t) => match self.ty(t, line)? {
+                t @ (Ty::Opt(_) | Ty::Nil) => return err(line, format!("{t}? is not a type")),
+                t => Ty::Opt(Box::new(t)),
             },
             TypeAst::Array(t) => Ty::Array(Box::new(self.ty(t, line)?)),
             TypeAst::Tuple(items) => {
@@ -370,6 +392,9 @@ impl<'a> Checker<'a> {
             }
             None => self.f.ret.clone().unwrap_or(if body.ty == Ty::Never { Ty::Nil } else { body.ty.clone() }),
         };
+        if ret == Ty::Null {
+            return err(d.line, format!("'{}' only returns nil, so it needs a return type such as Int?", d.name));
+        }
         if body.ty != Ty::Never && body.ty != ret {
             return err(d.line, format!("'{}' returns both {} and {}", d.name, ret, body.ty));
         }
@@ -400,7 +425,88 @@ impl<'a> Checker<'a> {
         Some(v)
     }
     fn local(&self, v: Var, line: u32) -> TExpr {
-        t(self.f.vars[v].ty.clone(), line, TKind::Local(v))
+        let e = t(self.f.vars[v].ty.clone(), line, TKind::Local(v));
+        if self.f.known.contains(&v) { unwrap(e) } else { e }
+    }
+    /// Marks the optional variables that are not nil when `cond` is `yes`.
+    fn learn(&mut self, cond: &Expr, yes: bool) {
+        self.learn_from(cond, yes);
+        self.forget_assigned([cond]);
+    }
+    fn learn_from(&mut self, cond: &Expr, yes: bool) {
+        match &cond.kind {
+            Kind::Name(n) if yes => {
+                if let Some(v) = self.lookup(n).filter(|v| matches!(self.f.vars[*v].ty, Ty::Opt(_))) {
+                    self.f.known.insert(v);
+                }
+            }
+            Kind::Not(e) => self.learn_from(e, !yes),
+            Kind::Bin(op, a, b) => match (*op, &a.kind, &b.kind) {
+                ("==" | "!=", _, Kind::Nil) => self.learn_from(a, yes == (*op == "!=")),
+                ("==" | "!=", Kind::Nil, _) => self.learn_from(b, yes == (*op == "!=")),
+                ("&&", ..) if yes => {
+                    self.learn_from(a, true);
+                    self.learn_from(b, true);
+                }
+                ("||", ..) if !yes => {
+                    self.learn_from(a, false);
+                    self.learn_from(b, false);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    /// Code that repeats cannot rely on variables that it assigns to later.
+    fn forget_assigned<'e>(&mut self, body: impl IntoIterator<Item = &'e Expr>) {
+        let mut names = vec![];
+        body.into_iter().for_each(|e| assigned(e, &mut names));
+        for n in names {
+            if let Some(v) = self.lookup(&n) {
+                self.f.known.remove(&v);
+            }
+        }
+    }
+    /// A Bool, or an optional that counts as true when it has a value.
+    fn cond(&mut self, e: &Expr) -> Res<TExpr> {
+        if let Kind::Bin(op @ ("&&" | "||"), a, b) = &e.kind {
+            let a2 = self.cond(a)?;
+            return self.logic(e.line, op, a, a2, b);
+        }
+        let v = self.expr(e, None)?;
+        match &v.ty {
+            Ty::Opt(t) if **t == Ty::Bool => err(e.line, "this Bool? can be nil or false, so compare it with nil"),
+            Ty::Opt(_) => Ok(has_value(v)),
+            _ => self.coerce(v, &Ty::Bool),
+        }
+    }
+    fn logic(&mut self, line: u32, op: &str, a: &Expr, a2: TExpr, b: &Expr) -> Res<TExpr> {
+        let before = self.f.known.clone();
+        self.learn(a, op == "&&");
+        let b = self.cond(b)?;
+        self.f.known = &self.f.known & &before;
+        let konst = t(Ty::Bool, line, TKind::Bool(op == "||"));
+        let (yes, no) = if op == "&&" { (b, konst) } else { (konst, b) };
+        Ok(t(Ty::Bool, line, TKind::If(bx(a2), bx(yes), bx(no))))
+    }
+    /// Makes `e` safe to evaluate more than once. The first part of the result
+    /// has to run before.
+    fn reuse(&mut self, e: TExpr) -> (TExpr, TExpr) {
+        fn simple(e: &TExpr) -> bool {
+            match &e.kind {
+                TKind::Local(_) | TKind::Int(_) => true,
+                TKind::Field(a, _) => simple(a),
+                TKind::Index(a, i) => simple(a) && simple(i),
+                _ => false,
+            }
+        }
+        let line = e.line;
+        if simple(&e) {
+            return (t(Ty::Nil, line, TKind::Nil), e);
+        }
+        let tmp = self.new_var("(value)", e.ty.clone(), VarKind::Local);
+        let ty = e.ty.clone();
+        (t(Ty::Nil, line, TKind::Let(tmp, bx(consume(e)))), t(ty, line, TKind::Local(tmp)))
     }
     fn check_writable(&self, v: Var, line: u32) -> Res<()> {
         let info = &self.f.vars[v];
@@ -442,6 +548,17 @@ impl<'a> Checker<'a> {
         if e.ty == *want || e.ty == Ty::Never {
             return Ok(e);
         }
+        if let Ty::Opt(inner) = want {
+            if e.ty == Ty::Null {
+                let line = e.line;
+                let empty = t(want.clone(), line, TKind::Empty);
+                // Whatever ran before the final nil still has to run.
+                return Ok(if e.kind == TKind::Empty { empty } else { t(want.clone(), line, TKind::Seq(vec![e, empty])) });
+            }
+            if let Ok(v) = self.coerce(e.clone(), inner) {
+                return Ok(t(want.clone(), v.line, TKind::Some(bx(v))));
+            }
+        }
         if let (TKind::Int(n), Ty::Float) = (&e.kind, want) {
             return Ok(t(Ty::Float, e.line, TKind::Float(*n as f64)));
         }
@@ -457,7 +574,10 @@ impl<'a> Checker<'a> {
             Some(ty) => self.want(e, ty)?,
             None => self.expr(e, None)?,
         };
-        if matches!(v.ty, Ty::Nil | Ty::Never) {
+        if v.ty == Ty::Null {
+            return err(e.line, "nil needs a type here, for example x: Int? = nil");
+        }
+        if v.ty.no_value() {
             return err(e.line, "this expression has no value");
         }
         Ok(consume(v))
@@ -468,7 +588,10 @@ impl<'a> Checker<'a> {
             Kind::Name(n) => {
                 if let Some(root) = self.lookup(n) {
                     self.check_writable(root, e.line)?;
-                    return Ok(Place { root, steps: vec![], ty: self.f.vars[root].ty.clone() });
+                    return Ok(match &self.f.vars[root].ty {
+                        Ty::Opt(t) if self.f.known.contains(&root) => Place { root, steps: vec![Step::Field(1)], ty: (**t).clone() },
+                        ty => Place { root, steps: vec![], ty: ty.clone() },
+                    });
                 }
                 if let Some(s) = self.lookup("self") {
                     if let Some((off, ty)) = field(&self.f.vars[s].ty, n) {
@@ -480,6 +603,7 @@ impl<'a> Checker<'a> {
             }
             Kind::Call { recv: Some(r), name, args, block: None } if args.is_empty() => {
                 let mut p = self.place(r)?;
+                not_nil(&p.ty, e.line)?;
                 let Some((off, ty)) = field(&p.ty, name) else {
                     return err(e.line, format!("{} has no field '{name}'", p.ty));
                 };
@@ -522,8 +646,16 @@ impl<'a> Checker<'a> {
                 return Ok(t(Ty::Nil, line, TKind::Let(id, bx(v))));
             }
         }
-        let p = self.place(target)?;
+        let mut p = self.place(target)?;
+        if let Kind::Name(_) = &target.kind {
+            if self.f.known.contains(&p.root) && p.steps == [Step::Field(1)] {
+                p = Place { root: p.root, steps: vec![], ty: self.f.vars[p.root].ty.clone() };
+            }
+        }
         let v = self.owned(value, Some(&p.ty))?;
+        if p.steps.is_empty() {
+            self.f.known.remove(&p.root);
+        }
         Ok(t(Ty::Nil, line, TKind::Set(p, bx(v))))
     }
 
@@ -534,6 +666,7 @@ impl<'a> Checker<'a> {
             Kind::Int(n) => ok(Ty::Int, TKind::Int(*n)),
             Kind::Float(n) => ok(Ty::Float, TKind::Float(*n)),
             Kind::Bool(b) => ok(Ty::Bool, TKind::Bool(*b)),
+            Kind::Nil => ok(Ty::Null, TKind::Empty),
             Kind::Str(parts) => {
                 let mut out = vec![];
                 for p in parts {
@@ -542,7 +675,7 @@ impl<'a> Checker<'a> {
                         StrPart::Lit(s) => out.push(TStr::Lit(s.clone())),
                         StrPart::Code(e) => {
                             let v = self.expr(e, None)?;
-                            if matches!(v.ty, Ty::Nil | Ty::Never) {
+                            if v.ty.no_value() {
                                 return err(line, "this interpolation has no value");
                             }
                             out.push(TStr::Code(v))
@@ -559,7 +692,7 @@ impl<'a> Checker<'a> {
             }
             Kind::Const(n) => err(line, format!("{n} is a type; use {n}.new(...) to create a value")),
             Kind::Array(items) => {
-                let mut elem = match expected {
+                let mut elem = match expected.map(without_nil) {
                     Some(Ty::Array(t)) => Some((**t).clone()),
                     _ => None,
                 };
@@ -578,7 +711,7 @@ impl<'a> Checker<'a> {
                 let mut tys = vec![];
                 let mut out = vec![];
                 for (i, (n, e)) in items.iter().enumerate() {
-                    let want = match expected {
+                    let want = match expected.map(without_nil) {
                         Some(Ty::Tuple(t)) if t.len() == items.len() => Some(t[i].1.clone()),
                         _ => None,
                     };
@@ -607,7 +740,10 @@ impl<'a> Checker<'a> {
                         let off = items[..i as usize].iter().map(|t| t.1.slots()).sum();
                         ok(ty.clone(), TKind::Field(bx(a), off))
                     }
-                    other => err(line, format!("cannot index {other}")),
+                    other => {
+                        not_nil(&other, line)?;
+                        err(line, format!("cannot index {other}"))
+                    }
                 }
             }
             Kind::Neg(a) => {
@@ -618,17 +754,37 @@ impl<'a> Checker<'a> {
                 }
             }
             Kind::Not(a) => {
-                let a = self.want(a, &Ty::Bool)?;
+                let a = self.cond(a)?;
                 ok(Ty::Bool, TKind::Not(bx(a)))
             }
             Kind::Bin(op, a, b) => self.binary(line, op, a, b),
             Kind::If(c, a, b) => {
-                let c = self.want(c, &Ty::Bool)?;
+                let test = c;
+                let c = self.cond(test)?;
+                let before = self.f.known.clone();
+                self.learn(test, true);
                 let mut a = self.body(a, expected)?;
-                let mut b = match b {
-                    Some(b) => self.body(b, expected)?,
-                    None => t(Ty::Nil, line, TKind::Nil),
+                let after = std::mem::replace(&mut self.f.known, before);
+                self.learn(test, false);
+                let mut b = match (b, expected) {
+                    (Some(b), _) => self.body(b, expected)?,
+                    (None, Some(Ty::Opt(_))) => t(Ty::Null, line, TKind::Empty),
+                    (None, _) => t(Ty::Nil, line, TKind::Nil),
                 };
+                if b.ty == Ty::Never {
+                    self.f.known = after;
+                } else if a.ty != Ty::Never {
+                    self.f.known = &self.f.known & &after;
+                }
+                let want = match (expected, &a.ty, &b.ty) {
+                    (Some(want @ Ty::Opt(_)), ..) => Some(want.clone()),
+                    (_, Ty::Null, t) | (_, t, Ty::Null) if !t.no_value() => Some(optional(t.clone())),
+                    _ => None,
+                };
+                if let Some((want, Ok(x), Ok(y))) = want.map(|w| (w.clone(), self.coerce(a.clone(), &w), self.coerce(b.clone(), &w))) {
+                    let ty = if x.ty == Ty::Never && y.ty == Ty::Never { Ty::Never } else { want };
+                    return ok(ty, TKind::If(bx(c), bx(x), bx(y)));
+                }
                 let ty = if a.ty == Ty::Never {
                     b.ty.clone()
                 } else if b.ty == Ty::Never || a.ty == b.ty {
@@ -648,8 +804,13 @@ impl<'a> Checker<'a> {
             }
             Kind::While(c, body) => {
                 let base = self.f.vars.len();
-                let c = self.want(c, &Ty::Bool)?;
+                self.forget_assigned(body.iter().chain([&**c]));
+                let known = self.f.known.clone();
+                let test = c;
+                let c = self.cond(test)?;
+                self.learn(test, true);
                 let body = discard(self.body(body, None)?);
+                self.f.known = known;
                 let keep = survivors(&[&c, &body], base);
                 ok(Ty::Nil, TKind::While(bx(region(c, base)), bx(region(body, base)), keep))
             }
@@ -679,6 +840,7 @@ impl<'a> Checker<'a> {
                     off += ty.slots();
                     let kind = if let Some(root) = self.lookup(n) {
                         self.check_writable(root, line)?;
+                        self.f.known.remove(&root);
                         let place = Place { root, steps: vec![], ty: self.f.vars[root].ty.clone() };
                         TKind::Set(place.clone(), bx(self.coerce(part, &place.ty)?))
                     } else {
@@ -764,11 +926,34 @@ impl<'a> Checker<'a> {
     }
 
     fn binary(&mut self, line: u32, op: &'static str, a: &Expr, b: &Expr) -> Res<TExpr> {
-        if op == "&&" || op == "||" {
-            let (a, b) = (self.want(a, &Ty::Bool)?, self.want(b, &Ty::Bool)?);
-            let konst = t(Ty::Bool, line, TKind::Bool(op == "||"));
-            let (yes, no) = if op == "&&" { (b, konst) } else { (konst, b) };
-            return Ok(t(Ty::Bool, line, TKind::If(bx(a), bx(yes), bx(no))));
+        if op == "&&" {
+            let a2 = self.cond(a)?;
+            return self.logic(line, op, a, a2, b);
+        }
+        if op == "||" {
+            let a2 = self.expr(a, None)?;
+            let Ty::Opt(inner) = a2.ty.clone() else {
+                let a2 = self.coerce(a2, &Ty::Bool)?;
+                return self.logic(line, op, a, a2, b);
+            };
+            let (first, value) = self.reuse(a2);
+            let before = self.f.known.clone();
+            let b = self.expr(b, Some(&inner))?;
+            self.f.known = &self.f.known & &before;
+            let whole = matches!(b.ty, Ty::Opt(_));
+            let ty = if whole { value.ty.clone() } else { *inner };
+            let b = self.coerce(b, &ty)?;
+            let yes = if whole { value.clone() } else { unwrap(value.clone()) };
+            let e = t(ty.clone(), line, TKind::If(bx(has_value(value)), bx(yes), bx(b)));
+            return Ok(t(ty, line, TKind::Seq(vec![first, e])));
+        }
+        if let ("==" | "!=", Kind::Nil, other) | ("==" | "!=", other, Kind::Nil) = (op, &a.kind, &b.kind) {
+            let v = self.expr(&Expr { line, kind: other.clone() }, None)?;
+            if !matches!(v.ty, Ty::Opt(_)) {
+                return err(line, format!("this is never nil: its type is {}", v.ty));
+            }
+            let v = has_value(v);
+            return Ok(if op == "!=" { v } else { t(Ty::Bool, line, TKind::Not(bx(v))) });
         }
         let (mut a, mut b) = (self.expr(a, None)?, self.expr(b, None)?);
         if a.ty == Ty::Int && b.ty == Ty::Float {
@@ -776,6 +961,8 @@ impl<'a> Checker<'a> {
         } else if a.ty == Ty::Float && b.ty == Ty::Int {
             b = to_float(b);
         }
+        not_nil(&a.ty, line)?;
+        not_nil(&b.ty, line)?;
         let compares = matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=");
         let fine = a.ty == b.ty
             && match a.ty {
@@ -842,7 +1029,7 @@ impl<'a> Checker<'a> {
             return match (name, args) {
                 ("puts", [(None, e)]) => {
                     let v = self.expr(e, None)?;
-                    if matches!(v.ty, Ty::Nil | Ty::Never) {
+                    if v.ty.no_value() {
                         return err(line, "this expression has no value to print");
                     }
                     ok(Ty::Nil, TKind::Puts(bx(v)))
@@ -864,6 +1051,7 @@ impl<'a> Checker<'a> {
         }
         if name.ends_with('!') {
             let p = self.place(recv)?;
+            not_nil(&p.ty, line)?;
             return match (&p.ty.clone(), name, args) {
                 (Ty::Array(elem), "push!", [(None, e)]) => {
                     let v = self.owned(e, Some(elem))?;
@@ -880,6 +1068,7 @@ impl<'a> Checker<'a> {
             };
         }
         let r = self.expr(recv, None)?;
+        not_nil(&r.ty, line)?;
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
             return ok(ty, TKind::Field(bx(r), off));
         }
@@ -909,6 +1098,17 @@ impl<'a> Checker<'a> {
                 ok(Ty::Bool, TKind::Bin("==", bx(size), bx(t(Ty::Int, line, TKind::Int(0)))))
             }
             (Ty::Range, "to_a") if no_block => ok(Ty::Array(Box::new(Ty::Int)), TKind::ToArray(bx(r))),
+            (Ty::Array(elem), "first" | "last") if no_block => {
+                let int = |n| t(Ty::Int, line, TKind::Int(n));
+                let ty = optional((**elem).clone());
+                let (first, r) = self.reuse(r);
+                let size = t(Ty::Int, line, TKind::Size(bx(r.clone())));
+                let some = t(Ty::Bool, line, TKind::Bin("!=", bx(size), bx(int(0))));
+                let item = t((**elem).clone(), line, TKind::Index(bx(r), bx(int(if name == "first" { 0 } else { -1 }))));
+                let (item, none) = (self.coerce(item, &ty)?, t(ty.clone(), line, TKind::Empty));
+                let e = t(ty.clone(), line, TKind::If(bx(some), bx(item), bx(none)));
+                ok(ty, TKind::Seq(vec![first, e]))
+            }
             (Ty::Array(_) | Ty::Range, _) => self.iterate(line, r, name, args, block),
             (ty, _) => err(line, format!("{ty} has no method '{name}'")),
         }
@@ -927,6 +1127,7 @@ impl<'a> Checker<'a> {
             "any?" => IterOp::Any,
             "all?" => IterOp::All,
             "reduce" => IterOp::Reduce,
+            "find" => IterOp::Find,
             _ => return err(line, format!("{} has no method '{name}'", over.ty)),
         };
         let init = match (op, args) {
@@ -945,13 +1146,14 @@ impl<'a> Checker<'a> {
         if block.params.len() > arity {
             return err(line, format!("this block takes at most {arity} parameters"));
         }
+        self.forget_assigned(&block.body);
         if name == "par_map" {
             let mut param = 0;
             let mut task = self.task(|c| {
                 let name = block.params.first().map_or("_", |s| s);
                 param = c.new_var(name, elem, VarKind::Param);
                 let v = c.statements(&block.body, None)?;
-                if matches!(v.ty, Ty::Nil | Ty::Never) {
+                if v.ty.no_value() {
                     return err(line, "the par_map block has to return a value");
                 }
                 Ok(consume(v))
@@ -971,7 +1173,9 @@ impl<'a> Checker<'a> {
         for (i, ty) in tys.into_iter().enumerate() {
             params.push(self.new_var(block.params.get(i).map_or("_", |s| s), ty, VarKind::Param));
         }
+        let known = self.f.known.clone();
         let body = self.statements(&block.body, init.as_ref().map(|i| &i.ty));
+        self.f.known = known;
         self.f.spawns = spawns;
         self.f.scopes.pop();
         let mut body = body?;
@@ -980,7 +1184,7 @@ impl<'a> Checker<'a> {
                 body = discard(body);
                 Ty::Nil
             }
-            IterOp::Map if matches!(body.ty, Ty::Nil | Ty::Never) => return err(line, "the map block has to return a value"),
+            IterOp::Map if body.ty.no_value() => return err(line, "the map block has to return a value"),
             IterOp::Map => {
                 body = consume(body);
                 Ty::Array(Box::new(body.ty.clone()))
@@ -992,9 +1196,13 @@ impl<'a> Checker<'a> {
                 body = consume(self.coerce(body, &want)?);
                 want
             }
-            IterOp::Select | IterOp::Any | IterOp::All => {
+            IterOp::Select | IterOp::Any | IterOp::All | IterOp::Find => {
                 body = self.coerce(body, &Ty::Bool)?;
-                if op == IterOp::Select { Ty::Array(Box::new(elem)) } else { Ty::Bool }
+                match op {
+                    IterOp::Select => Ty::Array(Box::new(elem)),
+                    IterOp::Find => optional(elem),
+                    _ => Ty::Bool,
+                }
             }
         };
         let mut keep = survivors(&[&body], base);
@@ -1018,6 +1226,28 @@ fn field(ty: &Ty, name: &str) -> Option<(usize, Ty)> {
         }
     }
     None
+}
+fn optional(ty: Ty) -> Ty {
+    if let Ty::Opt(_) = ty { ty } else { Ty::Opt(Box::new(ty)) }
+}
+fn without_nil(ty: &Ty) -> &Ty {
+    if let Ty::Opt(t) = ty { t } else { ty }
+}
+fn not_nil(ty: &Ty, line: u32) -> Res<()> {
+    match ty {
+        Ty::Opt(_) => err(line, format!("this {ty} may be nil: store it in a variable x and use it inside 'if x'")),
+        _ => Ok(()),
+    }
+}
+/// Only valid where an optional is known to have a value.
+fn unwrap(e: TExpr) -> TExpr {
+    match e.ty.clone() {
+        Ty::Opt(inner) => t(*inner, e.line, TKind::Field(bx(e), 1)),
+        _ => e,
+    }
+}
+fn has_value(e: TExpr) -> TExpr {
+    t(Ty::Bool, e.line, TKind::Field(bx(e), 0))
 }
 fn to_float(e: TExpr) -> TExpr {
     match e.kind {
@@ -1045,6 +1275,10 @@ fn consume(mut e: TExpr) -> TExpr {
     }
     match e.kind {
         TKind::Local(_) | TKind::Field(..) | TKind::Index(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
+        TKind::Some(a) => {
+            e.kind = TKind::Some(bx(consume(*a)));
+            e
+        }
         TKind::Seq(ref mut items) => {
             let last = items.pop().unwrap();
             items.push(consume(last));
@@ -1100,6 +1334,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
         TKind::Str(parts) => allocs |= parts.iter().any(|p| matches!(p, TStr::Code(_))),
         TKind::Bin("+", ..) => allocs |= x.ty == Ty::Str,
         TKind::Iter { op: IterOp::Map | IterOp::Select, .. } => allocs = true,
+        TKind::Iter { op: IterOp::Find, .. } => allocs |= x.ty.has_array(),
         TKind::Call(..) => allocs |= x.ty.heap(),
         TKind::Set(p, v) if v.ty.heap() => _ = escapes.insert(p.root),
         TKind::Let(v, e) if e.ty.heap() => _ = escapes.insert(*v),
@@ -1131,7 +1366,7 @@ fn borrows(e: &TExpr) -> Vec<(Var, Range<usize>)> {
             }
             from
         }
-        TKind::Index(a, _) | TKind::Region(a) => borrows(a),
+        TKind::Index(a, _) | TKind::Region(a) | TKind::Some(a) => borrows(a),
         TKind::Seq(items) => borrows(items.last().unwrap()),
         TKind::If(_, a, b) => [borrows(a), borrows(b)].concat(),
         _ => vec![],
@@ -1226,10 +1461,10 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             tasks.iter().for_each(|(_, t)| scan(&t.body, f));
             scan(r, f);
         }
-        TKind::Field(a, _) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
+        TKind::Field(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
         TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
-        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Local(_) | TKind::Clock => {}
+        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock => {}
     }
 }
 /// Only variables declared directly at the top level survive a console line.
