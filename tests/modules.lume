@@ -1,0 +1,39 @@
+require "./modules/shapes"
+require "./modules/deep/units.lume"
+import http
+import http as web
+
+# A name of the program does not clash with one of a package.
+struct Response
+  note: String
+end
+def html(x: Int) -> Int
+  x + 1
+end
+
+puts Box.new(3.0).area + unit.area
+puts case Mark.Tick(4)
+when Tick(n) then n
+when Cross then 0
+end
+page = web.html("<p>")
+puts "#{page.status} #{page} #{Response.new("mine")} #{html(1)}"
+def headers(r: http.Response?) -> Int
+  if r
+    r.headers.size
+  else
+    0
+  end
+end
+puts "#{headers(page)} #{headers(nil)} #{headers(http.static("modules", "/shapes.lume"))} #{headers(http.static("modules", "/../errors.txt"))}"
+form = {"a" => "1"}
+req = http.Request.new("GET", "/", form, {"cookie" => "x=1; name=Jos%C3%A9;y"}, "", form)
+puts "#{req.cookie("name")} #{req.cookie("x")} #{req.cookie("y")} #{req.cookie("z")}"
+http = "a variable wins"
+puts http.size
+begin
+  broken(0)
+rescue => e
+  puts e
+end
+puts broken(0)

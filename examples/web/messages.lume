@@ -1,0 +1,20 @@
+struct Message
+  name: String
+  text: String
+  at: String
+end
+
+# Each message is a line with its fields encoded, so none can contain a tab.
+def add_message(path: String, m: Message)
+  File.append(path, [m.name, m.text, m.at].map(&.url_encode).join("\t") + "\n")
+end
+def load_messages(path: String) -> [Message]
+  if File.exists?(path)
+    File.read(path).lines.map { |line|
+      parts = line.split("\t").map(&.url_decode)
+      Message.new(parts[0], parts[1], parts[2])
+    }.reverse
+  else
+    []
+  end
+end

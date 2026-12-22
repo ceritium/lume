@@ -3,7 +3,7 @@ import os, pty, re, select, signal, sys, time
 LUME = "../target/release/lume"
 SETUP = [
     'names = ["n#{1}", "n#{2}"]',
-    "def fib(n: Int) -> Int; return n if n < 2; fib(n - 1) + fib(n - 2); end",
+    "import http; def fib(n: Int) -> Int; return n if n < 2; fib(n - 1) + fib(n - 2); end",
 ]
 # The second loop of a line matters: it must not reuse the flag read by the first.
 CASES = {
@@ -12,6 +12,7 @@ CASES = {
     "each": 'puts "g" + "o"; (1..1_000_000_000_000).each { |i| i }',
     "recursion": 'puts "g" + "o"; fib(60)',
     "par_map": 'puts "g" + "o"; (1..100).par_map { |i| while true; end; i }',
+    "server": 'puts "g" + "o"; http.serve(0) { |r| http.text(r.path) }',
     "replaced value": 'puts "g" + "o"; while true; names[0] = "changed"; names = ["other #{1}"]; end',
 }
 pid, tty = pty.fork()

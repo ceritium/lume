@@ -233,6 +233,8 @@ pub enum TKind {
     /// Runs every task, then evaluates the result, which reads the tasks'
     /// outputs from the paired variables.
     Parallel(Vec<(Var, Task)>, Box<TExpr>),
+    /// Port, host and what answers each request.
+    Serve(Box<TExpr>, Box<TExpr>, Box<Task>),
     Puts(Box<TExpr>),
     Show(Box<TExpr>),
     Clock,
@@ -268,16 +270,9 @@ pub struct TFunc {
 pub struct Program {
     pub structs: BTreeMap<String, StructDef>,
     pub defs: BTreeMap<String, Def>,
-}
-impl Program {
-    pub fn add(&mut self, file: &File) {
-        for s in &file.structs {
-            self.structs.insert(s.name.clone(), s.clone());
-        }
-        for d in &file.defs {
-            self.defs.insert(def_key(d), d.clone());
-        }
-    }
+    pub files: BTreeMap<u32, Scope>,
+    /// Functions that the last file or console line defined.
+    pub added: Vec<String>,
 }
 pub fn def_key(d: &Def) -> String {
     match &d.owner {
@@ -396,6 +391,16 @@ impl<'a> Checker<'a> {
         self.structs.insert(name.into(), ty.clone());
         Ok(ty)
     }
+    /// The full name of `name` in the file of `line`, which may start with that
+    /// of an imported package.
+    fn full(&self, name: &str, line: u32) -> String {
+        let scope = self.prog.files.get(&file_of(line));
+        match (name.split_once('.'), scope) {
+            (Some((alias, name)), Some(s)) if s.imports.contains_key(alias) => format!("{}.{name}", s.imports[alias]),
+            (None, Some(s)) if !s.package.is_empty() => format!("{}.{name}", s.package),
+            _ => name.into(),
+        }
+    }
     fn ty(&mut self, a: &TypeAst, line: u32) -> Res<Ty> {
         Ok(match a {
             TypeAst::Name(n) => match n.as_str() {
@@ -405,7 +410,10 @@ impl<'a> Checker<'a> {
                 "String" => Ty::Str,
                 "Nil" => Ty::Nil,
                 "Range" => Ty::Range,
-                _ => self.struct_ty(n, line)?,
+                _ => {
+                    let full = self.full(n, line);
+                    self.struct_ty(&full, line)?
+                }
             },
             TypeAst::Opt(t) => match self.ty(t, line)? {
                 t @ (Ty::Opt(_) | Ty::Nil) => return err(line, format!("{t}? is not a type")),
@@ -1380,10 +1388,9 @@ impl<'a> Checker<'a> {
                     return self.call(line, Some(&me), name, args, block);
                 }
             }
-            if self.prog.defs.contains_key(name) {
-                let sig = self.func(name, line)?;
-                let args = self.args(line, name, &sig.params, args, false)?;
-                return ok(sig.ret, TKind::Call(name.into(), detach_all(args)));
+            let full = self.full(name, line);
+            if self.prog.defs.contains_key(&full) {
+                return self.call_def(line, full, args);
             }
             return match (name, args) {
                 ("puts", [(None, e)]) => {
@@ -1403,8 +1410,27 @@ impl<'a> Checker<'a> {
                 _ => err(line, format!("unknown name '{name}'")),
             };
         };
+        if let Kind::Name(alias) = &recv.kind {
+            let imported = self.prog.files.get(&file_of(line)).is_some_and(|s| s.imports.contains_key(alias));
+            if imported && self.lookup(alias).is_none() {
+                let full = self.full(&format!("{alias}.{name}"), line);
+                if full == "http.serve" {
+                    return self.serve(line, args, block);
+                }
+                if !self.prog.defs.contains_key(&full) {
+                    return err(line, format!("the package {alias} has no function '{name}'"));
+                }
+                if block.is_some() {
+                    return err(line, format!("{full} does not take a block"));
+                }
+                return self.call_def(line, full, args);
+            }
+        }
         if let Kind::Const(n) = &recv.kind {
+            let short = n;
+            let n = &self.full(n, line);
             if !self.prog.structs.contains_key(n) {
+                let n = short;
                 if let Some(native) = natives::NATIVES.iter().find(|f| f.on == n && f.name == name) {
                     return self.native(line, native, vec![], args);
                 }
@@ -1415,9 +1441,7 @@ impl<'a> Checker<'a> {
             let ty = self.struct_ty(n, line)?;
             let key = format!("{n}.{name}");
             if self.prog.defs.contains_key(&key) {
-                let sig = self.func(&key, line)?;
-                let args = self.args(line, &key, &sig.params, args, false)?;
-                return ok(sig.ret, TKind::Call(key, detach_all(args)));
+                return self.call_def(line, key, args);
             }
             if let Ty::Enum(_, variants) = &ty {
                 let Some(tag) = variants.iter().position(|v| v.0 == name) else {
@@ -1538,6 +1562,35 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn serve(&mut self, line: u32, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
+        let mut args = args.to_vec();
+        if args.len() == 1 {
+            // Only this machine can connect, unless the program says otherwise.
+            let host = Expr { line, kind: Kind::Str(vec![StrPart::Lit("127.0.0.1".into())]) };
+            args.push((Some("host".into()), host));
+        }
+        let params = [("port".to_string(), Ty::Int), ("host".to_string(), Ty::Str)];
+        let mut args = self.args(line, "http.serve", &params, &args, false)?;
+        let Some(block) = block.as_ref().filter(|b| b.params.len() == 1) else {
+            return err(line, "http.serve needs a block, for example http.serve(3000) { |request| http.text(request.path) }");
+        };
+        let (request, response) = (self.struct_ty("http.Request", line)?, self.struct_ty("http.Response", line)?);
+        self.forget_assigned(&block.body);
+        let mut param = 0;
+        let mut task = self.task(|c| {
+            param = c.new_var(&block.params[0], request, VarKind::Param);
+            let v = c.statements(&block.body, Some(&response))?;
+            Ok(consume(c.coerce(v, &response)?))
+        })?;
+        task.param = Some(param);
+        let (host, port) = (args.pop().unwrap(), args.pop().unwrap());
+        Ok(t(Ty::Nil, line, TKind::Serve(bx(port), bx(host), Box::new(task))))
+    }
+    fn call_def(&mut self, line: u32, name: String, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
+        let sig = self.func(&name, line)?;
+        let args = self.args(line, &name, &sig.params, args, false)?;
+        Ok(t(sig.ret, line, TKind::Call(name, detach_all(args))))
+    }
     fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
         let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
         all.extend(self.args(line, n.name, &params, args, false)?);
@@ -1938,6 +1991,11 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
                 scan(i, f);
             }
             scan(body, f);
+        }
+        TKind::Serve(a, b, task) => {
+            scan(a, f);
+            scan(b, f);
+            scan(&task.body, f);
         }
         TKind::ParMap(over, task) => {
             scan(over, f);

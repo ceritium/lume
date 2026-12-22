@@ -1,0 +1,52 @@
+import http
+
+def layout(title: String, body: String) -> String
+  <<~HTML
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width">
+      <title>#{title.escape_html}</title>
+      <link rel="stylesheet" href="/style.css">
+    </head>
+    <body>
+      <header><a href="/">Guestbook</a> <a class="button" href="/sign">Sign it</a></header>
+      <main>
+      #{body}
+      </main>
+      <footer>Served by a program written in Lume.</footer>
+    </body>
+    </html>
+  HTML
+end
+
+def message_item(m: Message) -> String
+  text = m.text.escape_html.replace("\n", "<br>")
+  "<li><strong>#{m.name.escape_html}</strong> <time>#{m.at[0..9]}</time><p>#{text}</p></li>"
+end
+def list_page(messages: [Message]) -> String
+  list = if messages.empty?
+    "<p>Nobody has signed yet.</p>"
+  else
+    "<ul>#{messages.map { |m| message_item(m) }.join("\n")}</ul>"
+  end
+  layout("Guestbook", "<h1>Messages (#{messages.size})</h1>#{list}")
+end
+def form_page(name: String, text: String, problem: String) -> String
+  body = <<~HTML
+    <h1>Sign the guestbook</h1>
+    <p class="problem">#{problem.escape_html}</p>
+    <form method="post" action="/sign">
+      <label>Name <input name="name" maxlength="60" value="#{name.escape_html}"></label>
+      <label>Message <textarea name="text" rows="4" maxlength="1000">#{text.escape_html}</textarea></label>
+      <button>Send</button>
+    </form>
+  HTML
+  layout("Sign", body)
+end
+def missing_page -> http.Response
+  page = http.html(layout("Not found", "<h1>There is nothing here</h1>"))
+  page.status = 404
+  page
+end

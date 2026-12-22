@@ -83,3 +83,13 @@ File.nope(1)~File has no function 'nope'
 x: Int? = 1\nif x\nbegin\nx = nil\nraise "a"\nrescue\nputs x + 1\nend\nend~line 7: this Int? may be nil
 struct A\nx: Int\ndef self.make\nx\nend\nend~unknown name 'x'
 random(0)~random needs a positive number
+import nope~unknown package 'nope'
+require "orders"~the path of a file starts with ./
+require "./nope"~cannot read
+import http\nhttp.nope(1)~the package http has no function 'nope'
+import http\nhttp.serve(3000)~http.serve needs a block
+import http\nhttp.serve(3000) { |r| 3 }~expected http.Response, found Int
+import http\nhttp.serve(99999) { |r| http.text("") }~99999 is not a port
+import http\nn = 0\nhttp.serve(0) { |r| n = 1\nhttp.text("") }~'n' is shared with other tasks
+def f()\n1\nend\ndef f()\n2\nend~'f' is already defined above
+x: http.Request? = nil~unknown type http.Request

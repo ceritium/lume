@@ -14,7 +14,11 @@ pub(crate) struct Call<'a> {
     out: *mut u64,
     line: i64,
 }
-impl Call<'_> {
+impl<'a> Call<'a> {
+    /// For functions with a signature of their own.
+    pub fn new(ctx: &'a mut Ctx, line: i64) -> Self {
+        Call { ctx, args: std::ptr::null(), out: std::ptr::null_mut(), line }
+    }
     pub unsafe fn int(&self, i: usize) -> i64 {
         *self.args.add(i) as i64
     }
@@ -73,7 +77,7 @@ fn why(e: &std::io::Error) -> String {
 pub static ARGUMENTS: OnceLock<Vec<String>> = OnceLock::new();
 
 /// A date and time in UTC, such as 2026-12-23T10:30:00Z.
-fn iso(seconds: u64) -> String {
+pub(crate) fn iso(seconds: u64) -> String {
     let (days, s) = ((seconds / 86400) as i64, seconds % 86400);
     // Howard Hinnant's algorithm: years start in March, so leap days go last.
     let z = days + 719468;
@@ -85,6 +89,23 @@ fn iso(seconds: u64) -> String {
     let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
     let year = yoe + era * 400 + (month <= 2) as i64;
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
+}
+
+/// The file of a folder that a stranger asks for. Hidden files, links that lead
+/// out of the folder and anything else that is not inside do not exist.
+fn within(folder: &str, path: &str) -> Option<String> {
+    let mut file = std::path::PathBuf::from(folder);
+    for part in path.split('/').filter(|p| !p.is_empty()) {
+        if part.starts_with('.') || part.contains(['\\', '\0', ':']) {
+            return None;
+        }
+        file.push(part);
+    }
+    if file.is_dir() {
+        file.push("index.html");
+    }
+    let (file, folder) = (file.canonicalize().ok()?, std::path::Path::new(folder).canonicalize().ok()?);
+    (file.starts_with(folder) && file.is_file()).then(|| file.to_str().map(String::from))?
 }
 
 macro_rules! natives {
@@ -107,7 +128,8 @@ fn bytes(s: &str, from: i64, to: i64, inclusive: bool) -> std::ops::Range<usize>
     let end = if to > from { starts.nth(to - from - 1).unwrap_or(s.len()) } else { start };
     start..end
 }
-pub(crate) fn url_decode(s: &str) -> String {
+/// `plus` is for forms, where a space can be a `+`.
+pub(crate) fn url_decode(s: &str, plus: bool) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -118,7 +140,7 @@ pub(crate) fn url_decode(s: &str) -> String {
                 out.push((x * 16 + y) as u8);
                 i += 2;
             }
-            (b'+', ..) => out.push(b' '),
+            (b'+', ..) if plus => out.push(b' '),
             (c, ..) => out.push(c),
         }
         i += 1;
@@ -193,7 +215,7 @@ natives! {
         }
         c.ret_str(&out)
     }
-    rt_n_url_decode(c) { let s = url_decode(c.str(0)); c.ret_str(&s) }
+    rt_n_url_decode(c) { let s = url_decode(c.str(0), true); c.ret_str(&s) }
     rt_n_repeat(c) {
         let (s, n) = (c.str(0), c.int(1));
         if n < 0 || (s.len() as i64).checked_mul(n).is_none_or(|n| n > 1 << 40) {
@@ -234,6 +256,11 @@ natives! {
     }
     rt_n_file_delete(c) { let path = c.str(0); c.io(path, std::fs::remove_file(path)).err().unwrap_or(0) }
     rt_n_file_exists(c) { let v = std::path::Path::new(c.str(0)).exists(); c.set(0, v as u64) }
+    rt_n_file_within(c) {
+        let (folder, path) = (c.str(0), c.str(1));
+        let file = within(folder, path);
+        c.ret_opt_str(file.as_deref())
+    }
     rt_n_file_list(c) {
         let path = c.str(0);
         let names = std::fs::read_dir(path).and_then(|d| {

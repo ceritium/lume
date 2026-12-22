@@ -1,0 +1,83 @@
+# The HTTP server. The compiler checks calls to http.serve, and the runtime fills
+# a Request and reads a Response as they are in memory: keep the order of their
+# fields in step with runtime/src/http.rs.
+
+struct Request
+  verb: String
+  path: String
+  query: {String => String}
+  # Their names are in lower case.
+  headers: {String => String}
+  body: String
+  # The fields of a form sent with POST.
+  form: {String => String}
+
+  def cookie(name: String) -> String?
+    text = headers["cookie"] || ""
+    text.split(";").each { |pair|
+      at = pair.index("=")
+      if at
+        return pair[at + 1..-1].strip.url_decode if pair[0...at].strip == name
+      end
+    }
+    nil
+  end
+end
+
+struct Response
+  status: Int
+  headers: {String => String}
+  body: String
+  # Sent instead of the body.
+  file: String?
+
+  def set_cookie!(name: String, value: String)
+    self.headers["set-cookie"] = "#{name}=#{value.url_encode}; Path=/; HttpOnly; SameSite=Lax"
+  end
+end
+
+def respond(status: Int, type: String, body: String) -> Response
+  Response.new(status, {"content-type" => type}, body, nil)
+end
+def html(body: String) -> Response
+  respond(200, "text/html; charset=utf-8", body)
+end
+def text(body: String) -> Response
+  respond(200, "text/plain; charset=utf-8", body)
+end
+def json(body: String) -> Response
+  respond(200, "application/json", body)
+end
+def not_found -> Response
+  respond(404, "text/plain; charset=utf-8", "Not found\n")
+end
+# With 303 the browser asks for the new page with GET, also after a form.
+def redirect(path: String) -> Response
+  Response.new(303, {"location" => path}, "", nil)
+end
+
+# The file that a path names inside of a folder, if there is one.
+def static(folder: String, path: String) -> Response?
+  file = File.within(folder, path)
+  if file
+    Response.new(200, {"content-type" => type_of(file)}, "", file)
+  end
+end
+def type_of(file: String) -> String
+  case file.split(".")[-1].downcase
+  when "html", "htm" then "text/html; charset=utf-8"
+  when "css" then "text/css; charset=utf-8"
+  when "js", "mjs" then "text/javascript; charset=utf-8"
+  when "txt", "md" then "text/plain; charset=utf-8"
+  when "json" then "application/json"
+  when "svg" then "image/svg+xml"
+  when "png" then "image/png"
+  when "jpg", "jpeg" then "image/jpeg"
+  when "gif" then "image/gif"
+  when "webp" then "image/webp"
+  when "ico" then "image/x-icon"
+  when "woff2" then "font/woff2"
+  when "pdf" then "application/pdf"
+  else "application/octet-stream"
+  end
+end

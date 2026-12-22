@@ -12,9 +12,11 @@ use std::sync::{Mutex, OnceLock};
 
 mod evacuate;
 mod hash;
+mod http;
 mod natives;
 pub use evacuate::*;
 pub use hash::*;
+pub use http::*;
 pub use natives::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;
@@ -77,8 +79,28 @@ pub struct Failure {
 }
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "line {}: {}", self.line, self.msg)
+        f.write_str(&place(self.line, &self.msg, &FILES.lock().unwrap()))
     }
+}
+/// Lines have the number of their file above these bits.
+pub const LINE_BITS: u32 = 20;
+/// Names of the files of the program. The first one is not shown.
+static FILES: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+pub fn place(line: i64, msg: &str, files: &[String]) -> String {
+    let (file, line) = ((line >> LINE_BITS) as usize, line & ((1 << LINE_BITS) - 1));
+    match files.get(file) {
+        Some(name) if file > 0 => format!("{name}: line {line}: {msg}"),
+        _ => format!("line {line}: {msg}"),
+    }
+}
+pub fn set_files(names: Vec<String>) {
+    *FILES.lock().unwrap() = names;
+}
+/// The names, one per line, that a binary carries.
+#[no_mangle]
+pub unsafe extern "C" fn rt_files(names: *const usize) {
+    set_files(str_ref(names).split('\n').map(String::from).collect());
 }
 
 thread_local!(static STACK_LIMIT: Cell<usize> = const { Cell::new(0) });
