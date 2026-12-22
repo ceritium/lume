@@ -81,6 +81,7 @@ fn types_of(ty: &Ty) -> Vec<Type> {
     match ty {
         Ty::Nil | Ty::Null | Ty::Never => vec![],
         Ty::Opt(t) => [vec![I64], types_of(t)].concat(),
+        Ty::Enum(_, v) => [vec![I64], payload(v).0.iter().flat_map(types_of).collect()].concat(),
         Ty::Float => vec![F64],
         Ty::Range => vec![I64, I64],
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| types_of(&t.1)).collect(),
@@ -93,6 +94,7 @@ fn layout(ty: &Ty) -> String {
         Ty::Str => "s".into(),
         Ty::Array(t) => format!("[{}]", layout(t)),
         Ty::Opt(t) => format!(".{}", layout(t)),
+        Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(layout).collect::<String>()),
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
         _ => ".".repeat(ty.slots()),
     }
@@ -627,6 +629,16 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 vec![c]
             }
+            Ty::Enum(_, variants) if ty.has_array() => {
+                let mut out = vec![v[0]];
+                for (i, t) in payload(variants).0.iter().enumerate() {
+                    let p = v[i + 1];
+                    // Zero when the variant does not use it.
+                    let part = if t.has_array() { self.choose(p, &[I64], |g| g.copy(t, &[p]), |_| vec![p]) } else { vec![p] };
+                    out.extend(part);
+                }
+                out
+            }
             Ty::Opt(t) if t.has_array() => {
                 let mut out = vec![v[0]];
                 out.extend(self.choose(v[0], &types_of(t), |g| g.copy(t, &v[1..]), |_| v[1..].to_vec()));
@@ -752,6 +764,26 @@ impl<M: Module> Gen<'_, '_, M> {
                     g.text("nil");
                     vec![]
                 });
+            }
+            Ty::Enum(_, variants) => {
+                let places = payload(variants).1;
+                let end = self.b.create_block();
+                for (tag, (name, fields)) in variants.iter().enumerate() {
+                    let (yes, next) = (self.b.create_block(), self.b.create_block());
+                    let mine = self.b.ins().icmp_imm_s(IntCC::Equal, v[0], tag as i64);
+                    self.b.ins().brif(mine, yes, &[], next, &[]);
+                    self.b.switch_to_block(yes);
+                    if fields.is_empty() {
+                        self.text(name);
+                    } else {
+                        let vals: Vals = places[tag].iter().map(|i| v[*i]).collect();
+                        self.show(&Ty::Struct(name.clone(), fields.clone()), &vals, quoted, limit);
+                    }
+                    self.b.ins().jump(end, &[]);
+                    self.b.switch_to_block(next);
+                }
+                self.b.ins().jump(end, &[]);
+                self.b.switch_to_block(end);
             }
             Ty::Nil | Ty::Null | Ty::Never => {}
         }
@@ -897,6 +929,20 @@ impl<M: Module> Gen<'_, '_, M> {
             TKind::Bool(b) => vec![self.int(*b as i64)],
             TKind::Nil => vec![],
             TKind::Empty => self.zeros(&e.ty),
+            TKind::Variant(tag, fields) => {
+                let Ty::Enum(_, variants) = &e.ty else { unreachable!() };
+                let vals = self.all(fields);
+                let mut out = self.zeros(&e.ty);
+                out[0] = self.int(*tag as i64);
+                for (i, v) in payload(variants).1[*tag].iter().zip(vals) {
+                    out[*i] = v;
+                }
+                out
+            }
+            TKind::Slots(a, slots) => {
+                let v = self.expr(a);
+                slots.iter().map(|i| v[*i]).collect()
+            }
             TKind::Some(a) => {
                 let one = self.int(1);
                 [vec![one], self.expr(a)].concat()

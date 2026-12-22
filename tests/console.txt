@@ -50,4 +50,13 @@ maybe = 4
 if maybe then maybe + 1 else 0 end
 maybe
 [1, 2].find { |v| v > 5 }
+enum Light
+  Red
+  Timed(s: Int)
+end
+light = Light.Timed(5)
+case light
+when Red then 0
+when Timed(s) then s * 2
+end
 :quit

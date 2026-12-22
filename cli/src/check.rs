@@ -21,6 +21,7 @@ pub enum Ty {
     Opt(Box<Ty>),
     Tuple(Vec<(Option<String>, Ty)>),
     Struct(String, Vec<(Option<String>, Ty)>),
+    Enum(String, Variants),
 }
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -29,7 +30,7 @@ impl fmt::Display for Ty {
             Ty::Array(t) => write!(f, "[{t}]"),
             Ty::Opt(t) => write!(f, "{t}?"),
             Ty::Null => write!(f, "nil"),
-            Ty::Struct(n, _) => write!(f, "{n}"),
+            Ty::Struct(n, _) | Ty::Enum(n, _) => write!(f, "{n}"),
             Ty::Tuple(items) => {
                 write!(f, "{{")?;
                 for (i, (n, t)) in items.iter().enumerate() {
@@ -52,6 +53,7 @@ impl Ty {
             Ty::Nil | Ty::Null | Ty::Never => 0,
             Ty::Range => 2,
             Ty::Opt(t) => 1 + t.slots(),
+            Ty::Enum(_, v) => 1 + payload(v).0.len(),
             Ty::Tuple(t) => t.iter().map(|t| t.1.slots()).sum(),
             Ty::Struct(_, t) => t.iter().map(|t| t.1.slots()).sum(),
             _ => 1,
@@ -63,6 +65,7 @@ impl Ty {
                 Ty::Tuple(t) => t.iter().any(|t| t.1.any(f)),
                 Ty::Struct(_, t) => t.iter().any(|t| t.1.any(f)),
                 Ty::Opt(t) => t.any(f),
+                Ty::Enum(_, v) => v.iter().flat_map(|v| &v.1).any(|t| t.1.any(f)),
                 _ => false,
             }
     }
@@ -77,6 +80,37 @@ impl Ty {
     pub fn has_array(&self) -> bool {
         self.any(&|t| matches!(t, Ty::Array(_)))
     }
+}
+
+pub type Variants = Vec<(String, Vec<(Option<String>, Ty)>)>;
+/// The slots that an enum needs after its tag, and which of them each variant
+/// uses. Variants only share slots of the same type, so a slot always holds the
+/// same kind of pointer. Pointers that a variant does not use are zero.
+pub fn payload(variants: &Variants) -> (Vec<Ty>, Vec<Vec<usize>>) {
+    fn flatten(ty: &Ty) -> Vec<Ty> {
+        match ty {
+            Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| flatten(&t.1)).collect(),
+            Ty::Opt(t) => [vec![Ty::Int], flatten(t)].concat(),
+            Ty::Enum(_, v) => [vec![Ty::Int], payload(v).0].concat(),
+            Ty::Range => vec![Ty::Int, Ty::Int],
+            Ty::Bool => vec![Ty::Int],
+            ty => vec![ty.clone()],
+        }
+    }
+    let mut slots: Vec<Ty> = vec![];
+    let mut places = vec![];
+    for (_, fields) in variants {
+        let mut mine: Vec<usize> = vec![];
+        for ty in fields.iter().flat_map(|f| flatten(&f.1)) {
+            let free = (0..slots.len()).find(|i| slots[*i] == ty && !mine.contains(i));
+            mine.push(free.unwrap_or_else(|| {
+                slots.push(ty);
+                slots.len() - 1
+            }));
+        }
+        places.push(mine.into_iter().map(|i| i + 1).collect());
+    }
+    (slots, places)
 }
 
 pub type Var = usize;
@@ -130,6 +164,10 @@ pub enum TKind {
     Empty,
     /// An optional with one: 1 and then its slots.
     Some(Box<TExpr>),
+    /// A value of an enum: the number of the variant and its fields.
+    Variant(usize, Vec<TExpr>),
+    /// Picks slots of a flattened value.
+    Slots(Box<TExpr>, Vec<usize>),
     Str(Vec<TStr>),
     Local(Var),
     Seq(Vec<TExpr>),
@@ -314,13 +352,21 @@ impl<'a> Checker<'a> {
         }
         let Some(s) = self.prog.structs.get(name) else { return err(line, format!("unknown type {name}")) };
         if !self.in_progress.insert(format!("struct {name}")) {
-            return err(line, format!("struct {name} contains itself, which is not supported yet"));
+            return err(line, format!("{name} contains itself, which is not supported yet"));
         }
         let mut fields = vec![];
         for (n, ty) in &s.fields {
             fields.push((Some(n.clone()), self.ty(ty, s.line)?));
         }
-        let ty = Ty::Struct(name.into(), fields);
+        let mut variants = vec![];
+        for (v, has) in &s.variants {
+            let mut fields = vec![];
+            for (n, ty) in has {
+                fields.push((Some(n.clone()), self.ty(ty, s.line)?));
+            }
+            variants.push((v.clone(), fields));
+        }
+        let ty = if variants.is_empty() { Ty::Struct(name.into(), fields) } else { Ty::Enum(name.into(), variants) };
         self.structs.insert(name.into(), ty.clone());
         Ok(ty)
     }
@@ -763,10 +809,10 @@ impl<'a> Checker<'a> {
                 let c = self.cond(test)?;
                 let before = self.f.known.clone();
                 self.learn(test, true);
-                let mut a = self.body(a, expected)?;
+                let a = self.body(a, expected)?;
                 let after = std::mem::replace(&mut self.f.known, before);
                 self.learn(test, false);
-                let mut b = match (b, expected) {
+                let b = match (b, expected) {
                     (Some(b), _) => self.body(b, expected)?,
                     (None, Some(Ty::Opt(_))) => t(Ty::Null, line, TKind::Empty),
                     (None, _) => t(Ty::Nil, line, TKind::Nil),
@@ -776,32 +822,9 @@ impl<'a> Checker<'a> {
                 } else if a.ty != Ty::Never {
                     self.f.known = &self.f.known & &after;
                 }
-                let want = match (expected, &a.ty, &b.ty) {
-                    (Some(want @ Ty::Opt(_)), ..) => Some(want.clone()),
-                    (_, Ty::Null, t) | (_, t, Ty::Null) if !t.no_value() => Some(optional(t.clone())),
-                    _ => None,
-                };
-                if let Some((want, Ok(x), Ok(y))) = want.map(|w| (w.clone(), self.coerce(a.clone(), &w), self.coerce(b.clone(), &w))) {
-                    let ty = if x.ty == Ty::Never && y.ty == Ty::Never { Ty::Never } else { want };
-                    return ok(ty, TKind::If(bx(c), bx(x), bx(y)));
-                }
-                let ty = if a.ty == Ty::Never {
-                    b.ty.clone()
-                } else if b.ty == Ty::Never || a.ty == b.ty {
-                    a.ty.clone()
-                } else if let Ok(b2) = self.coerce(b.clone(), &a.ty) {
-                    b = b2;
-                    a.ty.clone()
-                } else if let Ok(a2) = self.coerce(a.clone(), &b.ty) {
-                    a = a2;
-                    b.ty.clone()
-                } else {
-                    a = discard(a);
-                    b = discard(b);
-                    Ty::Nil
-                };
-                ok(ty, TKind::If(bx(c), bx(a), bx(b)))
+                self.join(line, c, a, b, expected)
             }
+            Kind::Case(subject, arms, other) => self.case(line, subject, arms, other.as_ref(), expected),
             Kind::While(c, body) => {
                 let base = self.f.vars.len();
                 self.forget_assigned(body.iter().chain([&**c]));
@@ -882,6 +905,125 @@ impl<'a> Checker<'a> {
             }
             Kind::Parallel(body) => self.parallel(line, body),
             Kind::Call { recv, name, args, block } => self.call(line, recv.as_deref(), name, args, block),
+        }
+    }
+
+    /// An `if` whose branches agree on a type, or have no value.
+    fn join(&self, line: u32, c: TExpr, mut a: TExpr, mut b: TExpr, expected: Option<&Ty>) -> Res<TExpr> {
+        let want = match (expected, &a.ty, &b.ty) {
+            (Some(want @ Ty::Opt(_)), ..) => Some(want.clone()),
+            (_, Ty::Null, t) | (_, t, Ty::Null) if !t.no_value() => Some(optional(t.clone())),
+            _ => None,
+        };
+        if let Some((want, Ok(x), Ok(y))) = want.map(|w| (w.clone(), self.coerce(a.clone(), &w), self.coerce(b.clone(), &w))) {
+            let ty = if x.ty == Ty::Never && y.ty == Ty::Never { Ty::Never } else { want };
+            return Ok(t(ty, line, TKind::If(bx(c), bx(x), bx(y))));
+        }
+        let ty = if a.ty == Ty::Never {
+            b.ty.clone()
+        } else if b.ty == Ty::Never || a.ty == b.ty {
+            a.ty.clone()
+        } else if let Ok(b2) = self.coerce(b.clone(), &a.ty) {
+            b = b2;
+            a.ty.clone()
+        } else if let Ok(a2) = self.coerce(a.clone(), &b.ty) {
+            a = a2;
+            b.ty.clone()
+        } else {
+            a = discard(a);
+            b = discard(b);
+            Ty::Nil
+        };
+        Ok(t(ty, line, TKind::If(bx(c), bx(a), bx(b))))
+    }
+
+    fn case(&mut self, line: u32, subject: &Expr, arms: &[Arm], other: Option<&Body>, expected: Option<&Ty>) -> Res<TExpr> {
+        let subject = self.expr(subject, None)?;
+        not_nil(&subject.ty, line)?;
+        let Ty::Enum(name, variants) = subject.ty.clone() else {
+            return err(line, format!("for now, case only works with enums, and this is {}", subject.ty));
+        };
+        let (first, value) = self.reuse(subject);
+        let places = payload(&variants).1;
+        let before = self.f.known.clone();
+        let mut after: Option<BTreeSet<Var>> = None;
+        let mut seen = HashSet::new();
+        let mut checked = vec![];
+        for arm in arms {
+            self.f.known = before.clone();
+            self.f.scopes.push(HashMap::new());
+            let (mut tests, mut fields) = (vec![], vec![]);
+            for p in &arm.patterns {
+                let Some(tag) = variants.iter().position(|v| v.0 == p.name) else {
+                    return err(p.line, format!("{name} has no variant '{}'", p.name));
+                };
+                if !seen.insert(tag) {
+                    return err(p.line, format!("'{}' is already covered", p.name));
+                }
+                let tag_is = t(Ty::Int, p.line, TKind::Field(bx(value.clone()), 0));
+                tests.push(t(Ty::Bool, p.line, TKind::Bin("==", bx(tag_is), bx(t(Ty::Int, p.line, TKind::Int(tag as i64))))));
+                let Some(names) = &p.fields else { continue };
+                let has = &variants[tag].1;
+                if names.len() != has.len() {
+                    return err(p.line, format!("'{}' has {} fields, but there are {} variables", p.name, has.len(), names.len()));
+                }
+                let mut at = 0;
+                for (n, (_, ty)) in names.iter().zip(has) {
+                    let slots = places[tag][at..at + ty.slots()].to_vec();
+                    at += ty.slots();
+                    if n == "_" {
+                        continue;
+                    }
+                    if arm.patterns.len() > 1 {
+                        return err(p.line, "a 'when' with several variants cannot name their fields");
+                    }
+                    if self.f.scopes.last().unwrap().contains_key(n) {
+                        return err(p.line, format!("'{n}' is used twice"));
+                    }
+                    let id = self.new_var(n, ty.clone(), VarKind::Param);
+                    fields.push((id, t(ty.clone(), p.line, TKind::Slots(bx(value.clone()), slots))));
+                }
+            }
+            let body = self.statements(&arm.body, expected)?;
+            self.f.scopes.pop();
+            let test = tests.into_iter().reduce(|a, b| {
+                t(Ty::Bool, line, TKind::If(bx(a), bx(t(Ty::Bool, line, TKind::Bool(true))), bx(b)))
+            });
+            let ty = body.ty.clone();
+            let mut items: Vec<_> = fields
+                .into_iter()
+                .map(|(id, v)| t(Ty::Nil, line, TKind::Let(id, bx(detach(v, [&body])))))
+                .collect();
+            let body = if items.is_empty() {
+                body
+            } else {
+                items.push(body);
+                t(ty, line, TKind::Seq(items))
+            };
+            self.merge_known(&mut after, &body);
+            checked.push((test.unwrap(), body));
+        }
+        let missing: Vec<_> = (0..variants.len()).filter(|i| !seen.contains(i)).map(|i| variants[i].0.as_str()).collect();
+        let mut result = match other {
+            Some(b) => {
+                self.f.known = before;
+                let b = self.body(b, expected)?;
+                self.merge_known(&mut after, &b);
+                b
+            }
+            None if missing.is_empty() => checked.pop().unwrap().1,
+            None => return err(line, format!("this case does not cover {}", missing.join(", "))),
+        };
+        self.f.known = after.unwrap_or_default();
+        for (test, body) in checked.into_iter().rev() {
+            result = self.join(line, test, body, result, expected)?;
+        }
+        Ok(t(result.ty.clone(), line, TKind::Seq(vec![first, result])))
+    }
+    /// What is known after several branches is what all that finish agree on.
+    fn merge_known(&self, all: &mut Option<BTreeSet<Var>>, branch: &TExpr) {
+        if branch.ty != Ty::Never {
+            *all = Some(all.as_ref().map_or(self.f.known.clone(), |a| a & &self.f.known));
         }
     }
 
@@ -1041,6 +1183,14 @@ impl<'a> Checker<'a> {
         };
         if let Kind::Const(n) = &recv.kind {
             let ty = self.struct_ty(n, line)?;
+            if let Ty::Enum(_, variants) = &ty {
+                let Some(tag) = variants.iter().position(|v| v.0 == name) else {
+                    return err(line, format!("{n} has no variant '{name}'"));
+                };
+                let fields: Vec<_> = variants[tag].1.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
+                let args = self.args(line, &format!("{n}.{name}"), &fields, args, true)?;
+                return ok(ty, TKind::Variant(tag, args));
+            }
             let Ty::Struct(_, fields) = &ty else { unreachable!() };
             if name != "new" {
                 return err(line, format!("{n} has no function '{name}'"));
@@ -1274,7 +1424,7 @@ fn consume(mut e: TExpr) -> TExpr {
         return e;
     }
     match e.kind {
-        TKind::Local(_) | TKind::Field(..) | TKind::Index(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
+        TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::Index(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
         TKind::Some(a) => {
             e.kind = TKind::Some(bx(consume(*a)));
             e
@@ -1366,7 +1516,7 @@ fn borrows(e: &TExpr) -> Vec<(Var, Range<usize>)> {
             }
             from
         }
-        TKind::Index(a, _) | TKind::Region(a) | TKind::Some(a) => borrows(a),
+        TKind::Index(a, _) | TKind::Region(a) | TKind::Some(a) | TKind::Slots(a, _) => borrows(a),
         TKind::Seq(items) => borrows(items.last().unwrap()),
         TKind::If(_, a, b) => [borrows(a), borrows(b)].concat(),
         _ => vec![],
@@ -1427,7 +1577,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
                 scan(e, f)
             }
         }),
-        TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) => v.iter().for_each(|e| scan(e, f)),
+        TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) | TKind::Variant(_, v) => v.iter().for_each(|e| scan(e, f)),
         TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) => {
             scan(a, f);
             scan(b, f);
@@ -1461,7 +1611,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             tasks.iter().for_each(|(_, t)| scan(&t.body, f));
             scan(r, f);
         }
-        TKind::Field(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
+        TKind::Field(a, _) | TKind::Slots(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
         TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
         TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock => {}

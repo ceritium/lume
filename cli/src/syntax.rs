@@ -222,12 +222,25 @@ pub enum Kind {
     Not(Box<Expr>),
     If(Box<Expr>, Body, Option<Body>),
     While(Box<Expr>, Body),
+    Case(Box<Expr>, Vec<Arm>, Option<Body>),
     Assign(Box<Expr>, Box<Expr>),
     Declare(String, TypeAst, Box<Expr>),
     Destructure(Vec<String>, Box<Expr>),
     Return(Option<Box<Expr>>),
     Spawn(Box<Expr>),
     Parallel(Body),
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arm {
+    pub patterns: Vec<Pattern>,
+    pub body: Body,
+}
+/// `Card(last4)`. Without parentheses the fields are ignored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pattern {
+    pub line: u32,
+    pub name: String,
+    pub fields: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Def {
@@ -243,6 +256,8 @@ pub struct StructDef {
     pub line: u32,
     pub name: String,
     pub fields: Vec<(String, TypeAst)>,
+    /// Only enums have them.
+    pub variants: Vec<(String, Vec<(String, TypeAst)>)>,
 }
 #[derive(Debug, Default)]
 pub struct File {
@@ -253,7 +268,7 @@ pub struct File {
 
 const KEYWORDS: &[&str] = &[
     "def", "end", "struct", "if", "elsif", "else", "unless", "while", "do", "return", "true", "false", "spawn",
-    "parallel", "and", "or", "not", "then", "nil",
+    "parallel", "and", "or", "not", "then", "nil", "enum", "case", "when",
 ];
 
 pub struct Parser {
@@ -271,6 +286,9 @@ pub fn parse(src: &str) -> Res<File> {
         }
         if p.kw("struct") {
             p.struct_def(&mut file)?;
+        } else if p.kw("enum") {
+            let e = p.enum_def()?;
+            file.structs.push(e);
         } else if p.kw("def") {
             let d = p.def(None)?;
             file.defs.push(d);
@@ -363,6 +381,82 @@ impl Parser {
             _ => self.unexpected(what),
         }
     }
+    fn constant(&mut self, what: &str) -> Res<String> {
+        match self.peek().clone() {
+            Tok::Const(n) if !n.ends_with(['?', '!']) => {
+                self.next();
+                Ok(n)
+            }
+            _ => self.unexpected(what),
+        }
+    }
+    fn enum_def(&mut self) -> Res<StructDef> {
+        let line = self.line();
+        let name = self.constant("a name for the enum")?;
+        self.end_of_statement()?;
+        let mut variants: Vec<(String, Vec<_>)> = vec![];
+        loop {
+            self.newlines();
+            if self.kw("end") {
+                break;
+            }
+            let v = self.constant("a variant, which starts with a capital letter,")?;
+            if variants.iter().any(|(n, _)| *n == v) {
+                return err(self.line(), format!("duplicate variant '{v}'"));
+            }
+            let fields = if self.op("(") { self.params()? } else { vec![] };
+            for (i, (n, _)) in fields.iter().enumerate() {
+                if fields[..i].iter().any(|(m, _)| m == n) {
+                    return err(self.line(), format!("duplicate field '{n}'"));
+                }
+            }
+            variants.push((v, fields));
+            self.end_of_statement()?;
+        }
+        if variants.is_empty() {
+            return err(line, format!("enum {name} needs at least one variant"));
+        }
+        Ok(StructDef { line, name, fields: vec![], variants })
+    }
+    fn case(&mut self) -> Res<Kind> {
+        let subject = self.expr()?;
+        self.newlines();
+        let mut arms = vec![];
+        while self.kw("when") {
+            let mut patterns = vec![];
+            loop {
+                let line = self.line();
+                let name = self.constant("a variant")?;
+                let mut fields = None;
+                if self.op("(") {
+                    let names = fields.insert(vec![]);
+                    while !self.op(")") {
+                        names.push(self.ident("a variable or _")?);
+                        if !self.is_op(")") {
+                            self.expect(",")?;
+                        }
+                    }
+                }
+                patterns.push(Pattern { line, name, fields });
+                if !self.op(",") {
+                    break;
+                }
+                self.newlines();
+            }
+            if !self.kw("then") {
+                self.end_of_statement()?;
+            }
+            arms.push(Arm { patterns, body: self.body(&["end", "when", "else"])? });
+        }
+        if arms.is_empty() {
+            return self.unexpected("'when'");
+        }
+        let other = if self.kw("else") { Some(self.body(&["end"])?) } else { None };
+        if !self.kw("end") {
+            return self.unexpected("'end'");
+        }
+        Ok(Kind::Case(Box::new(subject), arms, other))
+    }
     fn struct_def(&mut self, file: &mut File) -> Res<()> {
         let line = self.line();
         let Tok::Const(name) = self.peek().clone() else { return self.unexpected("a struct name") };
@@ -383,28 +477,31 @@ impl Parser {
             }
             self.end_of_statement()?;
         }
-        file.structs.push(StructDef { line, name, fields });
+        file.structs.push(StructDef { line, name, fields, variants: vec![] });
         Ok(())
+    }
+    fn params(&mut self) -> Res<Vec<(String, TypeAst)>> {
+        let line = self.line();
+        let mut params = vec![];
+        self.newlines();
+        while !self.op(")") {
+            let p = self.ident("a parameter")?;
+            if !self.op(":") {
+                return err(line, format!("parameter '{p}' needs a type, for example {p}: Int"));
+            }
+            params.push((p, self.type_ast()?));
+            self.newlines();
+            if !self.is_op(")") {
+                self.expect(",")?;
+                self.newlines();
+            }
+        }
+        Ok(params)
     }
     fn def(&mut self, owner: Option<String>) -> Res<Def> {
         let line = self.line();
         let name = self.ident("a function name")?;
-        let mut params = vec![];
-        if self.op("(") {
-            self.newlines();
-            while !self.op(")") {
-                let p = self.ident("a parameter")?;
-                if !self.op(":") {
-                    return err(line, format!("parameter '{p}' needs a type, for example {p}: Int"));
-                }
-                params.push((p, self.type_ast()?));
-                self.newlines();
-                if !self.is_op(")") {
-                    self.expect(",")?;
-                    self.newlines();
-                }
-            }
-        }
+        let params = if self.op("(") { self.params()? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
         self.end_of_statement()?;
         let body = self.body(&["end"])?;
@@ -475,7 +572,7 @@ impl Parser {
         self.space()
             && match self.peek() {
                 Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Const(_) => true,
-                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel"].contains(&s.as_str()),
+                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel", "case"].contains(&s.as_str()),
                 Tok::Op("[") | Tok::Op("(") | Tok::Op("!") => true,
                 Tok::Op("-") => !self.toks[self.pos + 1].space,
                 _ => false,
@@ -685,7 +782,14 @@ impl Parser {
         loop {
             let line = self.line();
             if self.op(".") {
-                let name = self.ident("a method name")?;
+                let name = match self.peek().clone() {
+                    // A variant: Payment.Card("4242")
+                    Tok::Const(n) if matches!(e.kind, Kind::Const(_)) => {
+                        self.next();
+                        n
+                    }
+                    _ => self.ident("a method name")?,
+                };
                 let (args, block) = self.call_rest()?;
                 e = Expr { line, kind: Kind::Call { recv: Some(Box::new(e)), name, args, block } };
             } else if self.is_op("[") && !self.space() {
@@ -789,6 +893,11 @@ impl Parser {
                     self.kw("then");
                     self.if_rest(line, cond)
                 }
+                "case" => {
+                    self.next();
+                    let c = self.case()?;
+                    e(c)
+                }
                 "while" => {
                     self.next();
                     let cond = self.expr()?;
@@ -870,6 +979,11 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
         }
         Kind::While(c, body) => {
             all(body);
+            assigned(c, out);
+        }
+        Kind::Case(c, arms, other) => {
+            arms.iter().for_each(|a| all(&a.body));
+            all(other.as_deref().unwrap_or(&[]));
             assigned(c, out);
         }
         Kind::Call { recv, args, block, .. } => {

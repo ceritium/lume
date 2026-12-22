@@ -29,3 +29,16 @@ x = 1\nputs x == nil~this is never nil
 x: Int?? = 1~Int?? is not a type
 b: Bool? = false\nputs 1 if b~can be nil or false
 def f()\nnil\nend~only returns nil, so it needs a return type
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen A then puts 1\nend~this case does not cover B, C
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen A, D then puts 1\nend~P has no variant 'D'
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen A, A then puts 1\nend~'A' is already covered
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen C(x) then puts x\nend~'C' has 2 fields, but there are 1 variables
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen B(n), C(n, _) then puts n\nend~with several variants cannot name
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen B(n) then n = 2\nelse puts 1\nend~'n' is a parameter
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\nputs P.D~P has no variant 'D'
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\nputs P.B("x")~expected Int, found String
+enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\nputs P.B~P.B is missing 'n: Int'
+case 3\nwhen A then 1\nend~case only works with enums
+enum T\nLeaf\nNode(l: T)\nend\nputs T.Leaf~T contains itself
+enum T\nend~needs at least one variant
+enum T\nA\nA\nend~duplicate variant 'A'

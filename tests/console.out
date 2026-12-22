@@ -33,3 +33,5 @@ error: line 5: division by zero
 => 5
 => 4
 => nil
+=> Timed(s: 5)
+=> 10
