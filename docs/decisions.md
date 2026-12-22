@@ -91,9 +91,13 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   this repository. It only says where the package lives. `LUME_INDEX` changes it.
 - `"1.2"` means 1.2 or later without reaching 2.0, as in Cargo. Before 1.0, the
   second number is the one that may break things.
-- A program has a single version of each package. With two, a value of one could
-  not be used with the other, although their types have the same name. The price
-  is that some combinations are refused, with an error that says who wants what.
+- Those who need compatible versions of a package share one, and the others get
+  one each: 1.2 and 1.5 share, 1.2 and 2.0 do not. Types of two versions are
+  different types, and errors show their versions. Packages only have
+  definitions, so two copies cannot disagree about shared state.
+- A project uses two versions at once by giving one another name in `lume.toml`:
+  `words_old = { package = "words", version = "1.2" }`. Versions are never in the
+  code, so changing one does not touch every file.
 - `lume.lock` has the exact commit of each package. Only `lume update`, or a
   change in the manifest that needs it, moves to other versions. A tag that moves
   does not change what a project gets.

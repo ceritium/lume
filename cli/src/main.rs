@@ -287,7 +287,7 @@ in a project, which has a lume.toml:
        lume run [ARGS...]         run src/main.lume
        lume build                 create build/NAME
        lume check                 look for errors without running
-       lume add NAME              use a package: [--version 1.2] [--git URL | --path DIR]
+       lume add NAME              use a package: [--version 1.2] [--as OTHER_NAME] [--git URL | --path DIR]
        lume remove NAME           stop using it
        lume update [NAME...]      move to newer versions
        lume packages              list the versions in use

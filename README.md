@@ -137,7 +137,9 @@ to be on the internet it needs a proxy in front.
 `lume.toml` says which packages a project uses and `lume.lock` the exact commit of
 each one. A package is a git repository with a `src/lib.lume`, created with `lume
 new NAME --lib` and published with `lume publish`, which pushes a version tag.
-`packages/README.md` explains how to give it a name. The index is still empty.
+Versions that are not compatible can live in the same program: `lume add words
+--version 1.2 --as words_old` gives one of them another name.
+`packages/README.md` explains how to give a package a name in the index. The index is still empty.
 
 ## Not there yet
 
