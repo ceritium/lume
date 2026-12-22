@@ -33,6 +33,8 @@ jobs:
           for i in $(seq 20); do
             LUME_THREADS=8 target/release/lume run tests/parallel.lume | diff tests/parallel.out -
           done
+      - name: Random programs
+        run: python3 tests/fuzz.py 20
       - name: Memory limits
         if: always()
         run: python3 bench/leaks.py

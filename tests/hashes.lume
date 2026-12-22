@@ -1,0 +1,108 @@
+struct Order
+  id: Int
+  tags: [String]
+end
+struct Shop
+  name: String
+  stock: {String => Int}
+  def sell!(item: String, n: Int)
+    self.stock[item] = (stock[item] || 0) - n
+  end
+  def total
+    stock.values.sum
+  end
+end
+
+ages = {"ana" => 31, "bob" => 25}
+puts ages
+puts "#{ages["ana"]} #{ages["eve"]} #{ages["eve"] || 0}"
+ages["eve"] = 40
+ages["ana"] = 32
+puts ages
+puts "#{ages.size} #{ages.key?("bob")} #{ages.key?("zoe")} #{ages.empty?}"
+puts "#{ages.keys} #{ages.values}"
+puts ages.delete!("bob")
+puts ages.delete!("bob")
+puts ages
+ages.each { |name, age| puts "#{name} is #{age}" }
+ages.each { |pair| puts pair }
+puts ages.map { |name, age| "#{name}:#{age}" }
+puts ages.sum { |_, age| age }
+puts "#{ages.any? { |_, a| a > 39 }} #{ages.all? { |_, a| a > 39 }} #{ages.find { |n, _| n == "eve" }}"
+puts ages.reduce("") { |acc, pair| acc + pair[0] }
+puts ages.par_map { |name, age| "#{name}/#{age}" }
+puts [{1, "one"}, {2, "two"}].map { |n, word| "#{word}=#{n}" }
+
+empty: {Int => String} = {}
+puts "#{empty} #{empty.size} #{empty.empty?} #{empty[3]}"
+empty[3] = "three"
+puts empty
+age = ages["eve"]
+if age
+  puts age + 1
+end
+case ages["nobody"]
+when nil then puts "nobody"
+else puts "somebody"
+end
+
+# copies never alias
+a = {"x" => [1, 2]}
+b = a
+xs = a["x"] || []
+xs.push!(3)
+puts "#{a} #{b} #{xs}"
+b["x"] = xs
+b["y"] = xs
+xs.push!(4)
+puts "#{a} #{b} #{xs}"
+rows = [b, b]
+rows[0]["z"] = [0]
+puts rows
+shop = Shop.new("corner", {"pear" => 5})
+other = shop
+other.sell!("pear", 2)
+other.sell!("fig", 1)
+puts "#{shop} #{other} #{other.total}"
+maybe: {String => Int}? = nil
+puts maybe
+maybe = {"q" => 1}
+if maybe
+  maybe["r"] = 2
+end
+puts maybe
+def count(words: [String]) -> {String => Int}
+  out: {String => Int} = {}
+  words.each { |w| out[w] = (out[w] || 0) + 1 }
+  out
+end
+puts count(["a", "b", "a", "c", "a"])
+
+# with an index, and through deletes
+big: {Int => Int} = {}
+(1..5000).each { |i| big[i * 7] = i }
+puts "#{big.size} #{big[7]} #{big[35000]} #{big[8]}"
+(1..5000).each { |i| big.delete!(i * 7) if i % 10 != 0 && i < 1000 }
+puts "#{big.size} #{big[70]} #{big[77]} #{big[35000]} #{big.keys[1]}"
+puts big.values.sum
+names: {String => Order} = {}
+(1..300).each { |i| names["n#{i % 100}"] = Order.new(i, ["t#{i}"]) }
+puts "#{names.size} #{names["n7"]} #{names["n100"]}"
+
+# loops that replace entries and allocate more than 1 MB
+seen: {String => [String]} = {}
+last = seen
+i = 0
+while i < 60_000
+  key = "k#{i % 20}"
+  list = seen[key] || []
+  list.push!("v#{i}") if list.size < 3
+  seen[key] = if i % 5 == 0 then ["first #{i}"] else list end
+  seen.delete!("k#{i % 7}") if i % 11 == 0
+  last = seen if i % 1000 == 0
+  i += 1
+end
+puts seen
+puts last
+rebuilt = (1..60_000).reduce({"n0" => "s"}) { |acc, k| {"n#{k % 3}" => "v#{k}", "old" => acc["n#{(k + 2) % 3}"] || "lost"} }
+puts rebuilt

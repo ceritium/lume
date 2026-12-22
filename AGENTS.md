@@ -19,6 +19,7 @@ source map.
 
     cargo build --release
     tests/run.sh                       # must end without any FAIL line
+    python3 tests/fuzz.py 30           # random programs against the debug mode
     cd bench && python3 run.py         # needs go and ruby
 
 Always rebuild before running the tests: they use `target/release/lume`.

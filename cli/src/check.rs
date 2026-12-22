@@ -18,6 +18,8 @@ pub enum Ty {
     Never,
     Range,
     Array(Box<Ty>),
+    /// In memory, an array of keys and values that also has an index.
+    Hash(Box<Ty>, Box<Ty>),
     Opt(Box<Ty>),
     Tuple(Vec<(Option<String>, Ty)>),
     Struct(String, Vec<(Option<String>, Ty)>),
@@ -28,6 +30,7 @@ impl fmt::Display for Ty {
         match self {
             Ty::Str => write!(f, "String"),
             Ty::Array(t) => write!(f, "[{t}]"),
+            Ty::Hash(k, v) => write!(f, "{{{k} => {v}}}"),
             Ty::Opt(t) => write!(f, "{t}?"),
             Ty::Null => write!(f, "nil"),
             Ty::Struct(n, _) | Ty::Enum(n, _) => write!(f, "{n}"),
@@ -75,10 +78,20 @@ impl Ty {
     }
     /// Does the value point into an arena?
     pub fn heap(&self) -> bool {
-        self.any(&|t| matches!(t, Ty::Str | Ty::Array(_)))
+        self.any(&|t| matches!(t, Ty::Str | Ty::Array(_) | Ty::Hash(..)))
     }
+    /// Does it hold memory that can be modified, and so must not be shared?
     pub fn has_array(&self) -> bool {
-        self.any(&|t| matches!(t, Ty::Array(_)))
+        self.any(&|t| matches!(t, Ty::Array(_) | Ty::Hash(..)))
+    }
+    /// What a block over this collection receives.
+    pub fn elem(&self) -> Option<Ty> {
+        match self {
+            Ty::Array(t) => Some((**t).clone()),
+            Ty::Range => Some(Ty::Int),
+            Ty::Hash(k, v) => Some(Ty::Tuple(vec![(None, (**k).clone()), (None, (**v).clone())])),
+            _ => None,
+        }
     }
 }
 
@@ -172,6 +185,11 @@ pub enum TKind {
     Local(Var),
     Seq(Vec<TExpr>),
     Array(Vec<TExpr>),
+    Hash(Vec<(TExpr, TExpr)>),
+    /// The optional value of a key.
+    HashGet(Box<TExpr>, Box<TExpr>),
+    HashSet(Place, Box<TExpr>, Box<TExpr>),
+    HashDelete(Place, Box<TExpr>),
     /// Structs and tuples: the fields one after another.
     Group(Vec<TExpr>),
     Range(Box<TExpr>, Box<TExpr>, bool),
@@ -384,6 +402,13 @@ impl<'a> Checker<'a> {
             TypeAst::Opt(t) => match self.ty(t, line)? {
                 t @ (Ty::Opt(_) | Ty::Nil) => return err(line, format!("{t}? is not a type")),
                 t => Ty::Opt(Box::new(t)),
+            },
+            TypeAst::Hash(k, v) => match self.ty(k, line)? {
+                k @ (Ty::Int | Ty::Str) => match self.ty(v, line)? {
+                    Ty::Opt(_) => return err(line, "the values of a hash cannot be optional: leave the key out instead"),
+                    v => Ty::Hash(Box::new(k), Box::new(v)),
+                },
+                k => return err(line, format!("the keys of a hash have to be Int or String, not {k}")),
             },
             TypeAst::Array(t) => Ty::Array(Box::new(self.ty(t, line)?)),
             TypeAst::Tuple(items) => {
@@ -664,6 +689,9 @@ impl<'a> Checker<'a> {
             }
             Kind::Index(a, i) => {
                 let mut p = self.place(a)?;
+                if let Ty::Hash(..) = p.ty {
+                    return err(e.line, "a value inside a hash cannot be modified in place: change a copy and store it again");
+                }
                 let Ty::Array(elem) = p.ty.clone() else { return err(e.line, format!("cannot index {}", p.ty)) };
                 let i = self.want(i, &Ty::Int)?;
                 p.steps.push(Step::Index(i, e.line, elem.slots()));
@@ -695,6 +723,13 @@ impl<'a> Checker<'a> {
             if v.ty != self.f.vars[old].ty {
                 let id = self.new_var(n, v.ty.clone(), VarKind::Local);
                 return Ok(t(Ty::Nil, line, TKind::Let(id, bx(v))));
+            }
+        }
+        if let Kind::Index(a, i) = &target.kind {
+            let p = self.place(a)?;
+            if let Ty::Hash(k, v) = p.ty.clone() {
+                let (k, v) = (self.want(i, &k)?, self.owned(value, Some(&v))?);
+                return Ok(t(Ty::Nil, line, TKind::HashSet(p, bx(k), bx(v))));
             }
         }
         let mut p = self.place(target)?;
@@ -772,6 +807,29 @@ impl<'a> Checker<'a> {
                 }
                 ok(Ty::Tuple(tys), TKind::Group(out))
             }
+            Kind::Hash(pairs) => {
+                let mut types = match expected.map(without_nil) {
+                    Some(Ty::Hash(k, v)) => Some(((**k).clone(), (**v).clone())),
+                    _ => None,
+                };
+                let mut out = vec![];
+                for (k, v) in pairs {
+                    let k = self.owned(k, types.as_ref().map(|t| &t.0))?;
+                    if !matches!(k.ty, Ty::Int | Ty::Str) {
+                        return err(line, format!("the keys of a hash have to be Int or String, not {}", k.ty));
+                    }
+                    let v = self.owned(v, types.as_ref().map(|t| &t.1))?;
+                    if let Ty::Opt(_) = v.ty {
+                        return err(line, "the values of a hash cannot be optional: leave the key out instead");
+                    }
+                    types.get_or_insert((k.ty.clone(), v.ty.clone()));
+                    out.push((k, v));
+                }
+                match types {
+                    Some((k, v)) => ok(Ty::Hash(Box::new(k), Box::new(v)), TKind::Hash(out)),
+                    None => err(line, "an empty hash needs a type, for example ages: {String => Int} = {}"),
+                }
+            }
             Kind::Range(a, b, inclusive) => {
                 let (a, b) = (self.want(a, &Ty::Int)?, self.want(b, &Ty::Int)?);
                 ok(Ty::Range, TKind::Range(bx(a), bx(b), *inclusive))
@@ -782,6 +840,10 @@ impl<'a> Checker<'a> {
                     Ty::Array(elem) => {
                         let i = self.want(i, &Ty::Int)?;
                         ok(*elem, TKind::Index(bx(a), bx(i)))
+                    }
+                    Ty::Hash(k, v) => {
+                        let i = self.want(i, &k)?;
+                        ok(Ty::Opt(v), TKind::HashGet(bx(a), bx(i)))
                     }
                     Ty::Tuple(items) => {
                         let Kind::Int(i) = i.kind else { return err(line, "a tuple index must be a literal number") };
@@ -1311,6 +1373,10 @@ impl<'a> Checker<'a> {
                     let v = self.owned(e, Some(elem))?;
                     ok(Ty::Nil, TKind::Push(p, bx(v)))
                 }
+                (Ty::Hash(k, v), "delete!", [(None, e)]) => {
+                    let k = self.want(e, k)?;
+                    ok(Ty::Opt(v.clone()), TKind::HashDelete(p, bx(k)))
+                }
                 (Ty::Array(elem), "pop!", []) => ok((**elem).clone(), TKind::Pop(p)),
                 (Ty::Struct(s, _), _, _) if self.prog.defs.contains_key(&format!("{s}#{name}")) => {
                     let key = format!("{s}#{name}");
@@ -1346,10 +1412,20 @@ impl<'a> Checker<'a> {
             (Ty::Int, "sqrt") if no_block => ok(Ty::Float, TKind::Sqrt(bx(to_float(r)))),
             (Ty::Int | Ty::Float, "abs") if no_block => ok(r.ty.clone(), TKind::Abs(bx(r))),
             (Ty::Str, "size") if no_block => ok(Ty::Int, TKind::StrSize(bx(r))),
-            (Ty::Array(_) | Ty::Range, "size") if no_block => ok(Ty::Int, TKind::Size(bx(r))),
-            (Ty::Array(_) | Ty::Range, "empty?") if no_block => {
+            (Ty::Array(_) | Ty::Hash(..) | Ty::Range, "size") if no_block => ok(Ty::Int, TKind::Size(bx(r))),
+            (Ty::Array(_) | Ty::Hash(..) | Ty::Range, "empty?") if no_block => {
                 let size = t(Ty::Int, line, TKind::Size(bx(r)));
                 ok(Ty::Bool, TKind::Bin("==", bx(size), bx(t(Ty::Int, line, TKind::Int(0)))))
+            }
+            (Ty::Hash(k, v), "key?") => {
+                let [(None, key)] = args else { return err(line, "key? takes one argument") };
+                let key = self.want(key, k)?;
+                Ok(has_value(t(Ty::Opt(v.clone()), line, TKind::HashGet(bx(r), bx(key)))))
+            }
+            (Ty::Hash(..), "keys" | "values") if no_block => {
+                let params = vec!["key".to_string(), "value".to_string()];
+                let body = vec![Expr { line, kind: Kind::Name(params[usize::from(name == "values")].clone()) }];
+                self.iterate(line, r, "map", args, &Some(Block { params, body }))
             }
             (Ty::Range, "to_a") if no_block => ok(Ty::Array(Box::new(Ty::Int)), TKind::ToArray(bx(r))),
             (Ty::Array(elem), "first" | "last") if no_block => {
@@ -1363,20 +1439,29 @@ impl<'a> Checker<'a> {
                 let e = t(ty.clone(), line, TKind::If(bx(some), bx(item), bx(none)));
                 ok(ty, TKind::Seq(vec![first, e]))
             }
-            (Ty::Array(_) | Ty::Range, _) => self.iterate(line, r, name, args, block),
+            (Ty::Array(_) | Ty::Hash(..) | Ty::Range, _) => self.iterate(line, r, name, args, block),
             (ty, _) => err(line, format!("{ty} has no method '{name}'")),
         }
     }
 
+    /// Names the parts of a tuple that a block receives.
+    fn take_apart(&mut self, tuple: Var, parts: &[(Option<String>, Ty)], names: &[String], line: u32) -> Vec<TExpr> {
+        let mut out = vec![];
+        let mut off = 0;
+        for (n, (_, ty)) in names.iter().zip(parts) {
+            let part = t(ty.clone(), line, TKind::Field(bx(self.local(tuple, line)), off));
+            off += ty.slots();
+            let v = self.new_var(n, ty.clone(), VarKind::Param);
+            out.push(t(Ty::Nil, line, TKind::Let(v, bx(part))));
+        }
+        out
+    }
     fn iterate(&mut self, line: u32, over: TExpr, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
-        let elem = match &over.ty {
-            Ty::Array(t) => (**t).clone(),
-            _ => Ty::Int,
-        };
+        let elem = over.ty.elem().unwrap();
         let op = match name {
             "each" => IterOp::Each,
             "map" | "par_map" => IterOp::Map,
-            "select" => IterOp::Select,
+            "select" if !matches!(over.ty, Ty::Hash(..)) => IterOp::Select,
             "sum" => IterOp::Sum,
             "any?" => IterOp::Any,
             "all?" => IterOp::All,
@@ -1396,7 +1481,11 @@ impl<'a> Checker<'a> {
             None if op == IterOp::Sum => &short,
             None => return err(line, format!("{name} needs a block")),
         };
-        let arity = if op == IterOp::Reduce { 2 } else { 1 };
+        let parts = match &elem {
+            Ty::Tuple(items) if op != IterOp::Reduce && block.params.len() > 1 => items.clone(),
+            _ => vec![],
+        };
+        let arity = if op == IterOp::Reduce { 2 } else { parts.len().max(1) };
         if block.params.len() > arity {
             return err(line, format!("this block takes at most {arity} parameters"));
         }
@@ -1404,9 +1493,10 @@ impl<'a> Checker<'a> {
         if name == "par_map" {
             let mut param = 0;
             let mut task = self.task(|c| {
-                let name = block.params.first().map_or("_", |s| s);
+                let name = block.params.first().filter(|_| parts.is_empty()).map_or("_", |s| s);
                 param = c.new_var(name, elem, VarKind::Param);
-                let v = c.statements(&block.body, None)?;
+                let lets = c.take_apart(param, &parts, &block.params, line);
+                let v = after(lets, c.statements(&block.body, None)?);
                 if v.ty.no_value() {
                     return err(line, "the par_map block has to return a value");
                 }
@@ -1425,14 +1515,16 @@ impl<'a> Checker<'a> {
         }
         let mut params = vec![];
         for (i, ty) in tys.into_iter().enumerate() {
-            params.push(self.new_var(block.params.get(i).map_or("_", |s| s), ty, VarKind::Param));
+            let name = block.params.get(i).filter(|_| parts.is_empty()).map_or("_", |s| s);
+            params.push(self.new_var(name, ty, VarKind::Param));
         }
+        let lets = self.take_apart(params[0], &parts, &block.params, line);
         let known = self.f.known.clone();
         let body = self.statements(&block.body, init.as_ref().map(|i| &i.ty));
         self.f.known = known;
         self.f.spawns = spawns;
         self.f.scopes.pop();
-        let mut body = body?;
+        let mut body = after(lets, body?);
         let ty = match op {
             IterOp::Each => {
                 body = discard(body);
@@ -1519,6 +1611,14 @@ fn discard(e: TExpr) -> TExpr {
     let line = e.line;
     t(Ty::Nil, line, TKind::Seq(vec![e, t(Ty::Nil, line, TKind::Nil)]))
 }
+fn after(mut first: Vec<TExpr>, e: TExpr) -> TExpr {
+    if first.is_empty() {
+        return e;
+    }
+    let (ty, line) = (e.ty.clone(), e.line);
+    first.push(e);
+    t(ty, line, TKind::Seq(first))
+}
 fn tail(e: &TExpr) -> &TKind {
     match &e.kind {
         TKind::Seq(items) => tail(items.last().unwrap()),
@@ -1531,7 +1631,7 @@ fn consume(mut e: TExpr) -> TExpr {
         return e;
     }
     match e.kind {
-        TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::Index(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
+        TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::Index(..) | TKind::HashGet(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
         TKind::Some(a) => {
             e.kind = TKind::Some(bx(consume(*a)));
             e
@@ -1587,6 +1687,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     let (mut allocs, mut escapes) = (false, BTreeSet::new());
     scan(e, &mut |x| match &x.kind {
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
+        TKind::Hash(_) | TKind::HashDelete(..) => allocs = true,
         TKind::Parallel(..) => allocs = true,
         TKind::Str(parts) => allocs |= parts.iter().any(|p| matches!(p, TStr::Code(_))),
         TKind::Bin("+", ..) => allocs |= x.ty == Ty::Str,
@@ -1595,7 +1696,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
         TKind::Call(..) => allocs |= x.ty.heap(),
         TKind::Set(p, v) if v.ty.heap() => _ = escapes.insert(p.root),
         TKind::Let(v, e) if e.ty.heap() => _ = escapes.insert(*v),
-        TKind::Push(p, _) => {
+        TKind::Push(p, _) | TKind::HashSet(p, ..) => {
             allocs = true;
             escapes.insert(p.root);
         }
@@ -1623,7 +1724,7 @@ fn borrows(e: &TExpr) -> Vec<(Var, Range<usize>)> {
             }
             from
         }
-        TKind::Index(a, _) | TKind::Region(a) | TKind::Some(a) | TKind::Slots(a, _) => borrows(a),
+        TKind::Index(a, _) | TKind::HashGet(a, _) | TKind::Region(a) | TKind::Some(a) | TKind::Slots(a, _) => borrows(a),
         TKind::Seq(items) => borrows(items.last().unwrap()),
         TKind::If(_, a, b) => [borrows(a), borrows(b)].concat(),
         _ => vec![],
@@ -1645,7 +1746,7 @@ pub fn clashes(e: &TExpr, later: &TExpr) -> bool {
     let held = if e.ty.has_array() { borrows(e) } else { vec![] };
     let mut found = false;
     scan(later, &mut |x| {
-        if let TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::CallBang(_, p, _) = &x.kind {
+        if let TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::CallBang(_, p, _) | TKind::HashSet(p, ..) | TKind::HashDelete(p, _) = &x.kind {
             let w = written(p);
             found |= held.iter().any(|(v, r)| *v == p.root && r.start < w.end && w.start < r.end);
         }
@@ -1685,7 +1786,11 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             }
         }),
         TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) | TKind::Variant(_, v) => v.iter().for_each(|e| scan(e, f)),
-        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) => {
+        TKind::Hash(v) => v.iter().for_each(|(a, b)| {
+            scan(a, f);
+            scan(b, f);
+        }),
+        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) => {
             scan(a, f);
             scan(b, f);
         }
@@ -1694,7 +1799,12 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(b, f);
             scan(c, f);
         }
-        TKind::Set(p, v) | TKind::Push(p, v) => {
+        TKind::HashSet(p, k, v) => {
+            scan(v, f);
+            scan(k, f);
+            place(p, f);
+        }
+        TKind::Set(p, v) | TKind::Push(p, v) | TKind::HashDelete(p, v) => {
             scan(v, f);
             place(p, f);
         }

@@ -64,4 +64,8 @@ when nil then "none"
 when 1..5 then "small"
 else "big"
 end
+ages = {"ana" => 31}
+ages["bob"] = 25
+ages
+:type ages["bob"]
 :quit

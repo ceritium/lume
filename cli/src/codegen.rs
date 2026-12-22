@@ -24,6 +24,11 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_array_new", &[PTR, I64, I64], &[PTR]),
     ("rt_array_grow", &[PTR, PTR, I64], &[]),
     ("rt_array_copy", &[PTR, PTR, I64], &[PTR]),
+    ("rt_hash_new", &[PTR, I64, I64], &[PTR]),
+    ("rt_hash_find", &[PTR, I64, I64, I64], &[PTR]),
+    ("rt_hash_entry", &[PTR, PTR, I64, I64, I64], &[PTR]),
+    ("rt_hash_remove", &[PTR, PTR, I64, I64], &[]),
+    ("rt_hash_copy", &[PTR, PTR, I64], &[PTR]),
     ("rt_str_concat", &[PTR, PTR, PTR], &[PTR]),
     ("rt_str_eq", &[PTR, PTR], &[I64]),
     ("rt_str_size", &[PTR], &[I64]),
@@ -93,6 +98,7 @@ fn layout(ty: &Ty) -> String {
     match ty {
         Ty::Str => "s".into(),
         Ty::Array(t) => format!("[{}]", layout(t)),
+        Ty::Hash(k, v) => format!("{{{}{}}}", layout(k), layout(v)),
         Ty::Opt(t) => format!(".{}", layout(t)),
         Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(layout).collect::<String>()),
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
@@ -492,8 +498,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 let out = self.load(PTR, env, off + 8);
                 self.count(start, end, |g, i, _| {
                     let elem = match over {
-                        Ty::Array(t) => g.element(t, src, i),
-                        _ => vec![g.b.ins().iadd(src, i)],
+                        Ty::Range => vec![g.b.ins().iadd(src, i)],
+                        _ => g.element(&over.elem().unwrap(), src, i),
                     };
                     g.set_var(task.param.unwrap(), &elem);
                     let vals = g.expr(&task.body);
@@ -556,6 +562,27 @@ impl<M: Module> Gen<'_, '_, M> {
         let len = self.b.ins().iadd_imm_s(len, 1);
         self.store(len, a, 0);
     }
+    /// Whether the keys are strings and the slots of an entry.
+    fn hash_shape(&mut self, ty: &Ty) -> (Value, Value) {
+        let Ty::Hash(k, v) = ty else { unreachable!() };
+        (self.int((**k == Ty::Str) as i64), self.int(1 + v.slots() as i64))
+    }
+    /// Address of the entry of a key, or zero.
+    fn hash_find(&mut self, ty: &Ty, h: Value, k: Value) -> Value {
+        let (is_str, slots) = self.hash_shape(ty);
+        self.rt("rt_hash_find", &[h, k, is_str, slots]).unwrap()
+    }
+    fn hash_set(&mut self, ty: &Ty, h: Value, k: Value, v: &[Value]) {
+        let (is_str, slots) = self.hash_shape(ty);
+        let entry = self.rt_ctx("rt_hash_entry", &[h, k, is_str, slots]).unwrap();
+        self.store_all(v, entry, 8);
+    }
+    /// The value of an entry as the optional `ty`.
+    fn hash_value(&mut self, ty: &Ty, entry: Value) -> Vals {
+        let types = types_of(ty);
+        let Ty::Opt(value) = ty else { unreachable!() };
+        self.choose(entry, &types, |g| [vec![g.int(1)], g.load_all(value, entry, 8)].concat(), |g| g.zeros(ty))
+    }
     /// Bounds-checked address of an element. Negative indexes count from the end.
     fn index(&mut self, a: Value, i: Value, slots: usize, line: u32) -> Value {
         let len = self.len(a);
@@ -583,11 +610,11 @@ impl<M: Module> Gen<'_, '_, M> {
         let v = v.to_vec();
         self.count(zero, n, |g, i, exit| {
             let elem = match ty {
-                Ty::Array(t) => {
+                Ty::Range => vec![g.b.ins().iadd(v[0], i)],
+                _ => {
                     let data = g.data(v[0]);
-                    g.element(t, data, i)
+                    g.element(&ty.elem().unwrap(), data, i)
                 }
-                _ => vec![g.b.ins().iadd(v[0], i)],
             };
             body(g, elem, i, exit)
         });
@@ -616,12 +643,14 @@ impl<M: Module> Gen<'_, '_, M> {
     }
     fn copy(&mut self, ty: &Ty, v: &[Value]) -> Vals {
         match ty {
-            Ty::Array(elem) => {
+            Ty::Array(_) | Ty::Hash(..) => {
+                let elem = ty.elem().unwrap();
                 let slots = self.int(elem.slots() as i64);
-                let c = self.rt_ctx("rt_array_copy", &[v[0], slots]).unwrap();
+                let copy = if let Ty::Array(_) = ty { "rt_array_copy" } else { "rt_hash_copy" };
+                let c = self.rt_ctx(copy, &[v[0], slots]).unwrap();
                 if elem.has_array() {
                     self.each(ty, &[c], |g, e, i, _| {
-                        let e = g.copy(elem, &e);
+                        let e = g.copy(&elem, &e);
                         let data = g.data(c);
                         let p = g.offset(data, i, e.len());
                         g.store_all(&e, p, 0);
@@ -730,8 +759,9 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 self.text(close);
             }
-            Ty::Array(elem) => {
-                self.text("[");
+            Ty::Array(_) | Ty::Hash(..) => {
+                let (open, close) = if let Ty::Array(_) = ty { ("[", "]") } else { ("{", "}") };
+                self.text(open);
                 self.each(ty, v, |g, e, i, exit| {
                     if let Some(max) = limit {
                         let (stop, go) = (g.b.create_block(), g.b.create_block());
@@ -751,9 +781,15 @@ impl<M: Module> Gen<'_, '_, M> {
                     g.text(", ");
                     g.b.ins().jump(go, &[]);
                     g.b.switch_to_block(go);
-                    g.show(elem, &e, true, limit);
+                    if let Ty::Hash(k, v) = ty {
+                        g.show(k, &e[..1], true, limit);
+                        g.text(" => ");
+                        g.show(v, &e[1..], true, limit);
+                    } else {
+                        g.show(&ty.elem().unwrap(), &e, true, limit);
+                    }
                 });
-                self.text("]");
+                self.text(close);
             }
             Ty::Opt(t) => {
                 let show = |g: &mut Self| {
@@ -975,6 +1011,42 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 self.store(n, a, 0);
                 vec![a]
+            }
+            TKind::Hash(pairs) => {
+                let pairs: Vec<(Value, Vals)> = pairs.iter().map(|(k, v)| (self.expr(k)[0], self.expr(v))).collect();
+                let (n, slots) = (self.int(pairs.len() as i64), self.int(e.ty.elem().unwrap().slots() as i64));
+                let h = self.rt_ctx("rt_hash_new", &[n, slots]).unwrap();
+                for (k, v) in pairs {
+                    self.hash_set(&e.ty, h, k, &v);
+                }
+                vec![h]
+            }
+            TKind::HashGet(h, k) => {
+                let (hash, k) = if clashes(h, k) {
+                    let k = self.expr(k)[0];
+                    (self.expr(h)[0], k)
+                } else {
+                    (self.expr(h)[0], self.expr(k)[0])
+                };
+                let entry = self.hash_find(&h.ty, hash, k);
+                self.hash_value(&e.ty, entry)
+            }
+            TKind::HashSet(p, k, v) => {
+                let (v, k) = (self.expr(v), self.expr(k)[0]);
+                let loc = self.place(p);
+                let h = self.read(&loc, &p.ty)[0];
+                self.hash_set(&p.ty, h, k, &v);
+                vec![]
+            }
+            TKind::HashDelete(p, k) => {
+                let k = self.expr(k)[0];
+                let loc = self.place(p);
+                let h = self.read(&loc, &p.ty)[0];
+                let entry = self.hash_find(&p.ty, h, k);
+                let old = self.hash_value(&e.ty, entry);
+                let (is_str, slots) = self.hash_shape(&p.ty);
+                self.rt("rt_hash_remove", &[h, entry, is_str, slots]);
+                old
             }
             TKind::Group(items) => self.all(items),
             TKind::Range(a, b, inclusive) => {

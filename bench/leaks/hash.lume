@@ -1,0 +1,11 @@
+# Entries of a hash are replaced and deleted, and it is copied now and then.
+seen: {String => [String]} = {}
+last = seen
+i = 0
+while i < 1_000_000
+  seen["k#{i % 50}"] = ["v#{i}"]
+  seen.delete!("k#{i % 7}")
+  last = seen if i % 1000 == 0
+  i += 1
+end
+puts "#{seen.size} #{last["k30"]}"

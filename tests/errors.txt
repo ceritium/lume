@@ -55,3 +55,13 @@ case 3\nwhen nil then puts 1\nend~this is never nil
 case 3\nwhen "a" then puts 1\nend~expected Int, found String
 case 3\nwhen 3, 3 then puts 1\nend~this value is already covered
 case [1]\nwhen 3 then puts 1\nend~case does not work with [Int]
+h = {}~an empty hash needs a type
+h = {1.5 => 2}~keys of a hash have to be Int or String
+h: {String => Int?} = {}~values of a hash cannot be optional
+h = {"a" => [1]}\nh["a"].push!(2)~cannot be modified in place
+h = {"a" => 1}\nh[1] = 2~expected String, found Int
+h = {"a" => 1, 2}~mixes a tuple and a hash
+h = {"a" => 1}\nputs h["a"] + 1~this Int? may be nil
+h = {"a" => 1}\n(1..3).par_map { |i| h["b"] = i\ni }~'h' is shared with other tasks
+def f(h: {String => Int})\nh["a"] = 1\nend~'h' is a parameter
+[{1, 2}].each { |a, b, c| puts a }~at most 2 parameters

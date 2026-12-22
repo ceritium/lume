@@ -36,3 +36,6 @@ error: line 5: division by zero
 => Timed(s: 5)
 => 10
 => "small"
+=> {"ana" => 31}
+=> {"ana" => 31, "bob" => 25}
+=> Int?
