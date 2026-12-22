@@ -26,3 +26,15 @@ One pull request each: hashes (05), strings and arrays (06), errors (07), files
   what strangers send in hashes.
 - A block with several parameters takes a tuple apart, so `each { |k, v| }`
   works for hashes and for arrays of pairs.
+
+## Strings and arrays
+
+- Names follow Crystal where it is clearer than Ruby: `starts_with?`, not
+  `start_with?`. `replace` changes every occurrence.
+- `to_i` and `to_f` on a string return optionals. Ruby returns 0 for `"abc"`,
+  which hides mistakes in what a visitor sends.
+- Positions count characters, not bytes, so `s[i]` takes time proportional to
+  the size.
+- Slices such as `s[2..5]` and `xs[1..-1]` are cut to what exists. A single
+  position out of bounds is an error, as it already was in arrays.
+- Methods that change a string return a new one: strings are immutable.

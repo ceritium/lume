@@ -39,3 +39,5 @@ error: line 5: division by zero
 => {"ana" => 31}
 => {"ana" => 31, "bob" => 25}
 => Int?
+=> "<p>2</p>\n"
+=> ["<p", "2</p", ""]

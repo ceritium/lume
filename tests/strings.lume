@@ -1,0 +1,50 @@
+name = "José Ñandú"
+puts "#{name.size} #{name.upcase} #{name.downcase} #{"éXITO".capitalize}"
+puts "[#{"  hola \n".strip}] #{name.reverse} #{"".empty?} #{name.empty?}"
+puts "a,b,,c".split(",")
+puts "".split(",")
+puts "uno\ndos\r\ntres\n".lines
+puts "año".chars
+puts "#{name.starts_with?("Jos")} #{name.ends_with?("ú")} #{name.include?("é Ñ")} #{name.include?("x")}"
+puts "#{name.index("Ñ")} #{name.index("zz")} #{"aaa".index("")}"
+puts "#{"a-b-c".replace("-", "+")} #{"abc".replace("", "x")}"
+puts "#{" 42 ".to_i} #{"-7".to_i} #{"4x".to_i} #{"".to_i} #{"99999999999999999999".to_i}"
+puts "#{"1.5".to_f} #{"2".to_f} #{"nan".to_f} #{"inf".to_f} #{"".to_f}"
+puts ("12".to_i || 0) + 1
+puts "<a href=\"x\">'Tom' & co</a>".escape_html
+puts "a b&c/ñ".url_encode
+puts "#{"a+b%26c%2F%C3%B1".url_decode} #{"100%".url_decode} #{"%zz%4".url_decode}"
+puts "#{"ab" * 3}|#{"-" * 0}|"
+puts "#{name[0]} #{name[-1]} #{name[3]}"
+puts "#{name[0..3]}|#{name[5..-1]}|#{name[-5..-2]}|#{name[5...-1]}|#{name[3..99]}|#{name[50..60]}|#{name[4..2]}|"
+puts ["a", "b", "c"].join(", ") + [name].join("x")
+puts "#{"abc" < "abd"} #{"b" <= "a"} #{"a" > "B"} #{"x" >= "x"}"
+puts "GET /a/b?x=1".split(" ").map { |p| p.split("/").size }
+
+page = <<~HTML
+  <h1 class="big">#{name.escape_html}</h1>
+    <p>#{["x", "y"].map { |w| "<i>#{w}</i>" }.join("")}</p>
+
+  <p>tab:\t|</p>
+HTML
+puts page
+puts (<<~A + "after").lines.size
+  one
+  two
+A
+puts "line numbers still work"
+def words(text: String) -> {String => Int}
+  out: {String => Int} = {}
+  text.downcase.split(" ").each { |w| out[w] = (out[w] || 0) + 1 }
+  out
+end
+puts words("El perro y el gato y el pez")
+
+# a loop that builds strings with them
+text = ""
+i = 0
+while i < 60_000
+  text = (text + "é#{i}").replace("1", "").upcase[-9..-1]
+  i += 1
+end
+puts text

@@ -1,0 +1,43 @@
+struct Item
+  name: String
+  price: Float
+  tags: [String]
+end
+xs = [5, 3, 9, 1]
+puts "#{xs.sort} #{xs.reverse} #{xs}"
+puts "#{[2.5, -1.0, 0.0].sort} #{["b", "ñ", "a", "B"].sort}"
+puts "#{xs[1..2]} #{xs[1..-1]} #{xs[-2..-1]} #{xs[0...-1]} #{xs[2..99]} #{xs[9..12]} #{xs[3..1]}"
+puts "#{xs + [7]} #{xs.include?(9)} #{xs.include?(4)}"
+puts ["a", "b"].include?("b")
+puts xs.sort.reverse[0..1]
+items = [Item.new("pen", 2.0, ["w"]), Item.new("ink", 0.5, []), Item.new("cap", 2.0, ["x", "y"])]
+puts items.sort_by(&.price).map(&.name)
+puts items.sort_by { |i| i.name }.map(&.name)
+puts items.sort_by { |i| -i.tags.size }.map(&.name)
+
+# nothing is shared with the original
+part = items[0..0]
+part[0].tags.push!("changed")
+back = items.reverse
+back[0].tags.push!("changed")
+sorted = items.sort_by(&.price)
+sorted[0].tags.push!("changed")
+all = items + items
+all[0].tags.push!("changed")
+puts items
+puts "#{part[0].tags} #{back[0].tags} #{sorted[0].tags} #{all[0].tags} #{all[3].tags}"
+empty: [Int] = []
+puts "#{empty.sort} #{empty.reverse} #{empty + empty} #{empty[0..1]} #{empty.include?(1)}"
+puts (xs.sort_by { |x|
+  xs.push!(x)
+  x
+})
+puts xs
+
+rows = [["a"], ["b", "c"]]
+i = 0
+while i < 60_000
+  rows = (rows + [["n#{i}"]]).sort_by { |r| r[0] }[0..3].reverse
+  i += 1
+end
+puts rows

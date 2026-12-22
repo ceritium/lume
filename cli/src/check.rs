@@ -1,5 +1,6 @@
 //! Type checker: turns the AST into a typed tree and enforces value
 //! semantics, read-only parameters and data-race freedom.
+use crate::natives;
 use crate::syntax::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -190,6 +191,10 @@ pub enum TKind {
     HashGet(Box<TExpr>, Box<TExpr>),
     HashSet(Place, Box<TExpr>, Box<TExpr>),
     HashDelete(Place, Box<TExpr>),
+    /// A function of the runtime from `natives.rs`.
+    Native(&'static str, Vec<TExpr>),
+    /// A function of the runtime that makes an array from the elements of others.
+    NewArray(&'static str, Vec<TExpr>),
     /// Structs and tuples: the fields one after another.
     Group(Vec<TExpr>),
     Range(Box<TExpr>, Box<TExpr>, bool),
@@ -836,7 +841,16 @@ impl<'a> Checker<'a> {
             }
             Kind::Index(a, i) => {
                 let a = self.expr(a, None)?;
+                if let (Ty::Array(_) | Ty::Str, Some(range)) = (&a.ty, self.slice(i)?) {
+                    let ty = a.ty.clone();
+                    let args = detach_all([vec![a], range].concat());
+                    return ok(ty.clone(), if ty == Ty::Str { TKind::Native("rt_n_slice", args) } else { TKind::NewArray("rt_array_slice", args) });
+                }
                 match a.ty.clone() {
+                    Ty::Str => {
+                        let i = self.want(i, &Ty::Int)?;
+                        ok(Ty::Str, TKind::Native("rt_n_char_at", vec![a, i]))
+                    }
                     Ty::Array(elem) => {
                         let i = self.want(i, &Ty::Int)?;
                         ok(*elem, TKind::Index(bx(a), bx(i)))
@@ -1233,6 +1247,13 @@ impl<'a> Checker<'a> {
         Ok(Task { captures, param: None, body: region_if_plain(body?, base) })
     }
 
+    /// The first and last position of an index that is a range, and whether it
+    /// includes the last.
+    fn slice(&mut self, i: &Expr) -> Res<Option<Vec<TExpr>>> {
+        let Kind::Range(from, to, inclusive) = &i.kind else { return Ok(None) };
+        let (from, to) = (self.want(from, &Ty::Int)?, self.want(to, &Ty::Int)?);
+        Ok(Some(vec![from, to, t(Ty::Bool, i.line, TKind::Bool(*inclusive))]))
+    }
     fn binary(&mut self, line: u32, op: &'static str, a: &Expr, b: &Expr) -> Res<TExpr> {
         if op == "&&" {
             let a2 = self.cond(a)?;
@@ -1271,12 +1292,19 @@ impl<'a> Checker<'a> {
         }
         not_nil(&a.ty, line)?;
         not_nil(&b.ty, line)?;
+        if let ("*", Ty::Str, Ty::Int) = (op, &a.ty, &b.ty) {
+            return Ok(t(Ty::Str, line, TKind::Native("rt_n_repeat", vec![a, b])));
+        }
+        if let ("+", Ty::Array(_), true) = (op, &a.ty, a.ty == b.ty) {
+            let ty = a.ty.clone();
+            return Ok(t(ty, line, TKind::NewArray("rt_array_concat", detach_all(vec![a, b]))));
+        }
         let compares = matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=");
         let fine = a.ty == b.ty
             && match a.ty {
                 Ty::Int | Ty::Float => true,
                 Ty::Bool => matches!(op, "==" | "!="),
-                Ty::Str => matches!(op, "==" | "!=" | "+"),
+                Ty::Str => compares || op == "+",
                 _ => false,
             };
         if !fine {
@@ -1405,6 +1433,12 @@ impl<'a> Checker<'a> {
             return ok(Ty::Str, TKind::ToStr(bx(r)));
         }
         let no_block = args.is_empty() && block.is_none();
+        if let (Some(n), None) = (natives::find(&r.ty, name), block) {
+            let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
+            let mut all = vec![r];
+            all.extend(self.args(line, name, &params, args, false)?);
+            return ok(natives::ty(n.ret), TKind::Native(n.symbol, detach_all(all)));
+        }
         match (&r.ty.clone(), name) {
             (Ty::Int, "to_f") if no_block => Ok(to_float(r)),
             (Ty::Float, "to_i") if no_block => ok(Ty::Int, TKind::ToInt(bx(r))),
@@ -1439,11 +1473,43 @@ impl<'a> Checker<'a> {
                 let e = t(ty.clone(), line, TKind::If(bx(some), bx(item), bx(none)));
                 ok(ty, TKind::Seq(vec![first, e]))
             }
+            (Ty::Array(_), "reverse") if no_block => ok(r.ty.clone(), TKind::NewArray("rt_array_reverse", vec![r])),
+            (Ty::Array(_), "sort") if no_block => {
+                let (first, r) = self.reuse(r);
+                self.sort(first, r.clone(), r)
+            }
+            (Ty::Array(_), "sort_by") => {
+                let (first, r) = self.reuse(r);
+                let keys = self.iterate(line, r.clone(), "map", args, block)?;
+                self.sort(first, detach(r, [&keys]), keys)
+            }
+            (Ty::Array(elem), "include?") => {
+                let [(None, item)] = args else { return err(line, "include? takes one argument") };
+                let item = self.owned(item, Some(elem))?;
+                self.f.scopes.push(HashMap::new());
+                let id = self.new_var("(item)", item.ty.clone(), VarKind::Local);
+                let name = |n: &str| Box::new(Expr { line, kind: Kind::Name(n.into()) });
+                let same = Expr { line, kind: Kind::Bin("==", name("it"), name("(item)")) };
+                let found = self.iterate(line, r, "any?", &[], &Some(Block { params: vec!["it".into()], body: vec![same] }));
+                self.f.scopes.pop();
+                Ok(after(vec![t(Ty::Nil, line, TKind::Let(id, bx(item)))], found?))
+            }
             (Ty::Array(_) | Ty::Hash(..) | Ty::Range, _) => self.iterate(line, r, name, args, block),
             (ty, _) => err(line, format!("{ty} has no method '{name}'")),
         }
     }
 
+    fn sort(&self, first: TExpr, a: TExpr, keys: TExpr) -> Res<TExpr> {
+        let (ty, line) = (a.ty.clone(), a.line);
+        let kind = match keys.ty.elem() {
+            Some(Ty::Int) => 0,
+            Some(Ty::Float) => 1,
+            Some(Ty::Str) => 2,
+            _ => return err(line, "only Int, Float and String can be sorted: use sort_by with one of them"),
+        };
+        let args = vec![a, keys, t(Ty::Int, line, TKind::Int(kind))];
+        Ok(after(vec![first], t(ty, line, TKind::NewArray("rt_array_sort", args))))
+    }
     /// Names the parts of a tuple that a block receives.
     fn take_apart(&mut self, tuple: Var, parts: &[(Option<String>, Ty)], names: &[String], line: u32) -> Vec<TExpr> {
         let mut out = vec![];
@@ -1687,7 +1753,8 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     let (mut allocs, mut escapes) = (false, BTreeSet::new());
     scan(e, &mut |x| match &x.kind {
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
-        TKind::Hash(_) | TKind::HashDelete(..) => allocs = true,
+        TKind::Hash(_) | TKind::HashDelete(..) | TKind::NewArray(..) => allocs = true,
+        TKind::Native(..) => allocs |= x.ty.heap(),
         TKind::Parallel(..) => allocs = true,
         TKind::Str(parts) => allocs |= parts.iter().any(|p| matches!(p, TStr::Code(_))),
         TKind::Bin("+", ..) => allocs |= x.ty == Ty::Str,
@@ -1785,7 +1852,9 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
                 scan(e, f)
             }
         }),
-        TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) | TKind::Variant(_, v) => v.iter().for_each(|e| scan(e, f)),
+        TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) | TKind::Variant(_, v) | TKind::Native(_, v) | TKind::NewArray(_, v) => {
+            v.iter().for_each(|e| scan(e, f))
+        }
         TKind::Hash(v) => v.iter().for_each(|(a, b)| {
             scan(a, f);
             scan(b, f);

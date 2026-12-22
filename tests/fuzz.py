@@ -31,6 +31,7 @@ class G:
     def s(g,vs,d=0):
         r=g.r.random(); v=g.pick(vs,STR)
         if v and r<.35: return v
+        if v and r<.4: return v+g.r.choice(['[0..3]','.upcase','.replace("1", "22")[0..6]','.split("#").join("-")'])
         a=g.pick(vs,ARR)
         if a and r<.5: return f'at({a}, {g.int(vs)})'
         if v and r<.6: return f'"{g.r.choice("abcxyz")}#{{{v}.size}}-#{{{g.int(vs)}}}"'
@@ -38,6 +39,7 @@ class G:
     def a(g,vs,d=0):
         r=g.r.random(); a=g.pick(vs,ARR); q=g.pick(vs,ROWS)
         if a and r<.2: return a
+        if a and r<.26: return a+g.r.choice(['[0..1]','.sort','.reverse',f'[0..2] + [{g.s(vs)}]','.sort_by(&.size)'])
         if q and r<.35: return f'row({q}, {g.int(vs)})'
         if d<1 and a and r<.5 and g.budget>0:
             return g.block(vs,a,ARR)
@@ -57,6 +59,7 @@ class G:
     def q(g,vs):
         r=g.r.random(); q=g.pick(vs,ROWS)
         if q and r<.2: return q
+        if q and r<.3: return q+g.r.choice(['[0..0]','.reverse',f'[0..1] + [{g.a(vs,1)}]','.sort_by(&.size)'])
         return '['+', '.join(g.a(vs,1) for _ in range(g.r.randint(1,2)))+']'
     def c(g,vs):
         c=g.pick(vs,REC)
