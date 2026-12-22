@@ -378,6 +378,22 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
     ctx.error = Some(Failure { line, msg });
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn rt_raise(ctx: &mut Ctx, line: i64, msg: *const usize) {
+    ctx.error = Some(Failure { line, msg: str_ref(msg).into() });
+}
+#[no_mangle]
+pub extern "C" fn rt_buf_depth(ctx: &Ctx) -> usize {
+    ctx.buffers.len()
+}
+/// Takes the message of the error and drops the text that was being built.
+#[no_mangle]
+pub unsafe extern "C" fn rt_rescue(ctx: &mut Ctx, depth: usize) -> *mut usize {
+    ctx.buffers.truncate(depth);
+    let msg = ctx.error.take().map_or(String::new(), |e| e.msg);
+    new_str(ctx, &[&msg])
+}
+
 // ---- Ctrl+C ----
 
 /// Code compiled for the console reads this flag and stops when it is set.

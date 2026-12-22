@@ -6,8 +6,8 @@ them, so that he can overrule any of them.
 
 ## Order of work
 
-One pull request each: hashes (05), strings and arrays (06), errors (07), files
-(08), modules (09), HTTP server (10), packages (11).
+One pull request each: hashes (05), strings and arrays (06), errors and files
+(07), modules (08), HTTP server (09), packages (10).
 
 ## Hashes
 
@@ -38,3 +38,15 @@ One pull request each: hashes (05), strings and arrays (06), errors (07), files
 - Slices such as `s[2..5]` and `xs[1..-1]` are cut to what exists. A single
   position out of bounds is an error, as it already was in arrays.
 - Methods that change a string return a new one: strings are immutable.
+
+## Errors and files
+
+- `raise` takes a string and `rescue => e` gives it back. There are no classes,
+  so there are no kinds of errors: a function that can fail in ways that the
+  caller should tell apart returns an enum.
+- `rescue` also catches runtime errors such as a division by zero.
+- What the body of a `begin` had already changed stays changed, except that a
+  method ending in `!` that fails may leave some fields of `self` as they were.
+- `File.read` and the like raise an error when they fail. Text has to be UTF-8.
+- `def self.name` defines a function of a type, called `Type.name(...)`.
+- Enums can have methods, declared after their variants.

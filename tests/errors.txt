@@ -75,3 +75,11 @@ puts "abc".upcase(1)~upcase takes 0 arguments
 x = <<\0176A\nhola~needs a line with A at the end
 x = <<\0176A\n  a\nA\nputs x\nputs 1/0~line 5: division by zero
 puts "a".to_i + 1~this Int? may be nil
+raise "bye"~error: line 1: bye
+raise 3~expected String, found Int
+begin\nputs 1\nend~expected 'rescue', found 'end'
+puts File.read("/nope")~/nope: not found
+File.nope(1)~File has no function 'nope'
+x: Int? = 1\nif x\nbegin\nx = nil\nraise "a"\nrescue\nputs x + 1\nend\nend~line 7: this Int? may be nil
+struct A\nx: Int\ndef self.make\nx\nend\nend~unknown name 'x'
+random(0)~random needs a positive number

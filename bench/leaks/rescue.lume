@@ -1,0 +1,18 @@
+# Half of the turns fail in the middle of building something.
+def half(n: Int) -> Int
+  parts = ["n#{n}", "m#{n}"]
+  raise "odd #{n}" if n % 2 == 1
+  parts[0].size
+end
+last = ""
+total = 0
+i = 0
+while i < 1_000_000
+  begin
+    total += half(i)
+  rescue => e
+    last = e
+  end
+  i += 1
+end
+puts "#{total} #{last}"

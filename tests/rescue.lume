@@ -1,0 +1,170 @@
+struct Account
+  owner: String
+  moves: [Int]
+  def balance
+    moves.sum
+  end
+  def take!(n: Int)
+    raise "#{owner} only has #{balance}" if n > balance
+    self.moves.push!(-n)
+  end
+  def self.open(owner: String) -> Account
+    Account.new(owner, [100])
+  end
+end
+enum Shape
+  Dot
+  Square(side: Float)
+  def area -> Float
+    case self
+    when Dot then 0.0
+    when Square(s) then s * s
+    end
+  end
+  def grow!
+    self = case self
+    when Dot then Shape.Square(1.0)
+    when Square(s) then Shape.Square(s * 2)
+    end
+  end
+  def self.unit
+    Shape.Square(1.0)
+  end
+end
+
+def risky(n: Int) -> Int
+  raise "three" if n == 3
+  10 / (n - 1)
+end
+puts (0..4).map { |n|
+  begin
+    risky(n).to_s
+  rescue => e
+    "failed: #{e}"
+  end
+}
+begin
+  puts "text #{risky(3)} is dropped"
+rescue => e
+  puts "rescued #{e}"
+end
+begin
+  puts "no error"
+rescue
+  puts "never"
+end
+a = Account.open("ana")
+a.take!(30)
+begin
+  a.take!(80)
+  puts "never"
+rescue => e
+  puts e
+end
+puts a
+
+# nested, raised again and values
+r = begin
+  begin
+    raise "inner"
+  rescue => e
+    raise e + " again"
+  end
+rescue => e
+  e.upcase
+end
+puts r
+def first_even(xs: [Int]) -> Int?
+  begin
+    xs.each { |x| return x if 100 / x % 2 == 0 }
+    nil
+  rescue
+    return -1
+  end
+end
+puts "#{first_even([3, 50])} #{first_even([3])} #{first_even([3, 0])}"
+n: Int? = 5
+begin
+  n = nil if r.size > 3
+  risky(3)
+rescue
+  puts n == nil
+end
+def port(s: String?) -> Int
+  text = s || raise("no port")
+  text.to_i || raise("bad port #{text}")
+end
+["80", "x"].each { |s|
+  begin
+    puts port(s)
+  rescue => e
+    puts e
+  end
+}
+def forever(n: Int) -> Int
+  forever(n + 1) + 1
+end
+begin
+  forever(0)
+rescue => e
+  puts e
+end
+begin
+  puts (1..100).par_map { |i| risky(if i == 50 then 3 else 5 end) }.size
+rescue => e
+  puts e
+end
+xs = [1, 2]
+begin
+  xs.push!(3)
+  xs[9] = 1
+rescue => e
+  puts "#{e} #{xs}"
+end
+
+s = Shape.Dot
+s.grow!
+s.grow!
+puts "#{s} #{s.area} #{Shape.unit.area} #{Shape.Dot.area}"
+
+# failing in loops frees its garbage
+kept = ["start"]
+total = 0
+i = 0
+while i < 60_000
+  begin
+    part = ["a#{i}", "b#{i}"]
+    kept = part + [kept[0]]
+    total += part[i % 3].size
+  rescue => e
+    kept.push!(e)
+  end
+  i += 1
+end
+puts "#{kept} #{total}"
+puts (1..60_000).reduce("") { |acc, k|
+  begin
+    raise "#{acc.size} #{k}" if k % 2 == 0
+    acc + "x"
+  rescue => e
+    e
+  end
+}
+
+# files
+dir = env("TMPDIR") || "/tmp"
+path = "#{dir}/lume-test-#{random(1_000_000_000)}.txt"
+puts File.exists?(path)
+File.write(path, "uno\n")
+File.append(path, "dós\n")
+puts File.read(path).lines
+puts File.list(dir).include?(path.split("/")[-1])
+File.delete(path)
+begin
+  File.read(path)
+rescue => e
+  puts e.replace(path, "FILE")
+end
+puts "#{env("NO_SUCH_THING")} #{env("")} #{env("A=B")} #{arguments}"
+sleep(0.001)
+puts "#{now.size} #{random(1)} #{gets}"

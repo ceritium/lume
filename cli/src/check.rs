@@ -217,6 +217,9 @@ pub enum TKind {
     /// Condition, body and what the loop has to keep when it frees its garbage.
     While(Box<TExpr>, Box<TExpr>, Option<Vec<Var>>),
     Return(Box<TExpr>),
+    Raise(Box<TExpr>),
+    /// Body, variable with the message and what to do after an error.
+    Rescue(Box<TExpr>, Var, Box<TExpr>),
     Call(String, Vec<TExpr>),
     CallBang(String, Place, Vec<TExpr>),
     Push(Place, Box<TExpr>),
@@ -278,7 +281,7 @@ impl Program {
 }
 pub fn def_key(d: &Def) -> String {
     match &d.owner {
-        Some(o) => format!("{o}#{}", d.name),
+        Some(o) => format!("{o}{}{}", if d.on_type { "." } else { "#" }, d.name),
         None => d.name.clone(),
     }
 }
@@ -433,7 +436,7 @@ impl<'a> Checker<'a> {
         }
         let d = &self.prog.defs[key];
         let mut params = vec![];
-        if let Some(o) = &d.owner {
+        if let Some(o) = d.owner.as_ref().filter(|_| !d.on_type) {
             params.push(("self".to_string(), self.struct_ty(o, d.line)?));
         }
         for (n, ty) in &d.params {
@@ -443,7 +446,7 @@ impl<'a> Checker<'a> {
             params.push((n.clone(), self.ty(ty, d.line)?));
         }
         let declared = d.ret.as_ref().map(|r| self.ty(r, d.line)).transpose()?;
-        let bang_self = d.owner.is_some() && d.name.ends_with('!');
+        let bang_self = d.owner.is_some() && !d.on_type && d.name.ends_with('!');
         if !self.in_progress.insert(key.into()) {
             return match declared {
                 Some(ret) => Ok(Sig { params, ret, bang_self }),
@@ -906,6 +909,26 @@ impl<'a> Checker<'a> {
                 self.join(line, c, a, b, expected)
             }
             Kind::Case(subject, arms, other) => self.case(line, subject, arms, other.as_ref(), expected),
+            Kind::Rescue(body, name, other) => {
+                let before = self.f.known.clone();
+                let a = self.body(body, expected)?;
+                let after = std::mem::replace(&mut self.f.known, before);
+                self.forget_assigned(body);
+                self.f.scopes.push(HashMap::new());
+                let message = self.new_var(name, Ty::Str, VarKind::Param);
+                let b = self.statements(other, expected);
+                self.f.scopes.pop();
+                let b = b?;
+                if b.ty == Ty::Never {
+                    self.f.known = after;
+                } else if a.ty != Ty::Never {
+                    self.f.known = &self.f.known & &after;
+                }
+                // The branches have to agree like those of an `if`.
+                let both = self.join(line, t(Ty::Bool, line, TKind::Bool(true)), a, b, expected)?;
+                let TKind::If(_, a, b) = both.kind else { unreachable!() };
+                ok(both.ty, TKind::Rescue(a, message, b))
+            }
             Kind::While(c, body) => {
                 let base = self.f.vars.len();
                 self.forget_assigned(body.iter().chain([&**c]));
@@ -1372,11 +1395,30 @@ impl<'a> Checker<'a> {
                 }
                 ("puts", []) => ok(Ty::Nil, TKind::Puts(bx(t(Ty::Str, line, TKind::Str(vec![]))))),
                 ("clock", []) => ok(Ty::Float, TKind::Clock),
+                ("raise", [(None, e)]) => {
+                    let v = self.want(e, &Ty::Str)?;
+                    ok(Ty::Never, TKind::Raise(bx(v)))
+                }
+                (_, _) if natives::function(name).is_some() => self.native(line, natives::function(name).unwrap(), vec![], args),
                 _ => err(line, format!("unknown name '{name}'")),
             };
         };
         if let Kind::Const(n) = &recv.kind {
+            if !self.prog.structs.contains_key(n) {
+                if let Some(native) = natives::NATIVES.iter().find(|f| f.on == n && f.name == name) {
+                    return self.native(line, native, vec![], args);
+                }
+                if natives::NATIVES.iter().any(|f| f.on == n && f.name.starts_with(char::is_alphabetic)) {
+                    return err(line, format!("{n} has no function '{name}'"));
+                }
+            }
             let ty = self.struct_ty(n, line)?;
+            let key = format!("{n}.{name}");
+            if self.prog.defs.contains_key(&key) {
+                let sig = self.func(&key, line)?;
+                let args = self.args(line, &key, &sig.params, args, false)?;
+                return ok(sig.ret, TKind::Call(key, detach_all(args)));
+            }
             if let Ty::Enum(_, variants) = &ty {
                 let Some(tag) = variants.iter().position(|v| v.0 == name) else {
                     return err(line, format!("{n} has no variant '{name}'"));
@@ -1406,7 +1448,7 @@ impl<'a> Checker<'a> {
                     ok(Ty::Opt(v.clone()), TKind::HashDelete(p, bx(k)))
                 }
                 (Ty::Array(elem), "pop!", []) => ok((**elem).clone(), TKind::Pop(p)),
-                (Ty::Struct(s, _), _, _) if self.prog.defs.contains_key(&format!("{s}#{name}")) => {
+                (Ty::Struct(s, _) | Ty::Enum(s, _), _, _) if self.prog.defs.contains_key(&format!("{s}#{name}")) => {
                     let key = format!("{s}#{name}");
                     let sig = self.func(&key, line)?;
                     let args = self.args(line, name, &sig.params[1..], args, true)?;
@@ -1420,7 +1462,7 @@ impl<'a> Checker<'a> {
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
             return ok(ty, TKind::Field(bx(r), off));
         }
-        if let Ty::Struct(s, _) = &r.ty {
+        if let Ty::Struct(s, _) | Ty::Enum(s, _) = &r.ty {
             let key = format!("{s}#{name}");
             if self.prog.defs.contains_key(&key) {
                 let sig = self.func(&key, line)?;
@@ -1434,10 +1476,7 @@ impl<'a> Checker<'a> {
         }
         let no_block = args.is_empty() && block.is_none();
         if let (Some(n), None) = (natives::find(&r.ty, name), block) {
-            let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
-            let mut all = vec![r];
-            all.extend(self.args(line, name, &params, args, false)?);
-            return ok(natives::ty(n.ret), TKind::Native(n.symbol, detach_all(all)));
+            return self.native(line, n, vec![r], args);
         }
         match (&r.ty.clone(), name) {
             (Ty::Int, "to_f") if no_block => Ok(to_float(r)),
@@ -1499,6 +1538,11 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
+        let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
+        all.extend(self.args(line, n.name, &params, args, false)?);
+        Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
+    }
     fn sort(&self, first: TExpr, a: TExpr, keys: TExpr) -> Res<TExpr> {
         let (ty, line) = (a.ty.clone(), a.line);
         let kind = match keys.ty.elem() {
@@ -1711,6 +1755,10 @@ fn consume(mut e: TExpr) -> TExpr {
             e.kind = TKind::If(c, bx(consume(*a)), bx(consume(*b)));
             e
         }
+        TKind::Rescue(a, v, b) => {
+            e.kind = TKind::Rescue(bx(consume(*a)), v, bx(consume(*b)));
+            e
+        }
         _ => e,
     }
 }
@@ -1753,6 +1801,8 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     let (mut allocs, mut escapes) = (false, BTreeSet::new());
     scan(e, &mut |x| match &x.kind {
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
+        // The body may leave regions open, and the message is a new string.
+        TKind::Rescue(..) => allocs = true,
         TKind::Hash(_) | TKind::HashDelete(..) | TKind::NewArray(..) => allocs = true,
         TKind::Native(..) => allocs |= x.ty.heap(),
         TKind::Parallel(..) => allocs = true,
@@ -1793,7 +1843,7 @@ fn borrows(e: &TExpr) -> Vec<(Var, Range<usize>)> {
         }
         TKind::Index(a, _) | TKind::HashGet(a, _) | TKind::Region(a) | TKind::Some(a) | TKind::Slots(a, _) => borrows(a),
         TKind::Seq(items) => borrows(items.last().unwrap()),
-        TKind::If(_, a, b) => [borrows(a), borrows(b)].concat(),
+        TKind::If(_, a, b) | TKind::Rescue(a, _, b) => [borrows(a), borrows(b)].concat(),
         _ => vec![],
     }
 }
@@ -1859,7 +1909,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(a, f);
             scan(b, f);
         }),
-        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) => {
+        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) | TKind::Rescue(a, _, b) => {
             scan(a, f);
             scan(b, f);
         }
@@ -1898,7 +1948,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(r, f);
         }
         TKind::Field(a, _) | TKind::Slots(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
-        TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
+        TKind::Raise(a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
         TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock => {}
     }

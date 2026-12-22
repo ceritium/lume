@@ -27,6 +27,7 @@ jobs:
             target
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --release --locked
+      - run: cargo test --release --locked
       - run: tests/run.sh
       - name: Parallel test, 20 times
         run: |

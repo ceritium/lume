@@ -13,12 +13,12 @@ fi
 check() { if diff "$2" "$3" > "$tmp/diff"; then echo "ok    $1"; else echo "FAIL  $1"; cat "$tmp/diff"; bad=1; fi; }
 for f in *.lume; do
   n=${f%.lume}
-  $lume run "$f" > "$tmp/got" 2>&1; check "$n (jit)" "$n.out" "$tmp/got"
-  $lume build "$f" -o "$tmp/bin" && "$tmp/bin" > "$tmp/got" 2>&1; check "$n (binary)" "$n.out" "$tmp/got"
+  $lume run "$f" < /dev/null > "$tmp/got" 2>&1; check "$n (jit)" "$n.out" "$tmp/got"
+  $lume build "$f" -o "$tmp/bin" && "$tmp/bin" < /dev/null > "$tmp/got" 2>&1; check "$n (binary)" "$n.out" "$tmp/got"
 done
 while IFS='~' read -r code want; do
   printf '%b\n' "$code" > "$tmp/e.lume"
-  $lume run "$tmp/e.lume" > "$tmp/got" 2>&1
+  $lume run "$tmp/e.lume" < /dev/null > "$tmp/got" 2>&1
   if grep -qF -- "$want" "$tmp/got"; then echo "ok    $want"; else echo "FAIL  $code"; echo "  want: $want"; cat "$tmp/got"; bad=1; fi
 done < errors.txt
 $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
