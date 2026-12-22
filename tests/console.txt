@@ -30,4 +30,19 @@ nope
 [1, 2].map { |v|
   v + 1
 }
+names = ["n#{1}", "n#{2}"]
+(1..100_000).each { |i| names[0] = "changed #{i}"; names = ["other #{i}"]; puts 1 / 0 if i == 90_000 }
+names
+struct Bag
+  items: [String]
+  def churn!(n: Int)
+    (1..n).each { |i| self.items[0] = "changed #{i}"; self.items = ["other #{i}"] }
+    puts 1 / 0
+  end
+end
+bag = Bag.new(["b#{1}", "b#{2}"])
+bag.churn!(100_000)
+bag
+(1..100_000).each { |i| names = ["kept #{i}"] }
+names
 :quit

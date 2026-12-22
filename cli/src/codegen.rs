@@ -12,11 +12,15 @@ type Vals = Vec<Value>;
 const PTR: Type = I64;
 /// Size of the arena position that `rt_mark` saves.
 const MARK_BYTES: u32 = 16;
+/// Size of `Loop` in the runtime. Its last field is the limit.
+const LOOP_BYTES: u32 = 24;
 
 /// name, parameters, results
 const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_mark", &[PTR, PTR], &[]),
     ("rt_reset", &[PTR, PTR], &[]),
+    ("rt_loop", &[PTR, PTR], &[]),
+    ("rt_evacuate", &[PTR, PTR, PTR, PTR], &[]),
     ("rt_array_new", &[PTR, I64, I64], &[PTR]),
     ("rt_array_grow", &[PTR, PTR, I64], &[]),
     ("rt_array_copy", &[PTR, PTR, I64], &[PTR]),
@@ -77,6 +81,15 @@ fn types_of(ty: &Ty) -> Vec<Type> {
         Ty::Range => vec![I64, I64],
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| types_of(&t.1)).collect(),
         _ => vec![I64],
+    }
+}
+/// Tells the runtime where the pointers of a value are. See `values` there.
+fn layout(ty: &Ty) -> String {
+    match ty {
+        Ty::Str => "s".into(),
+        Ty::Array(t) => format!("[{}]", layout(t)),
+        Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
+        _ => ".".repeat(ty.slots()),
     }
 }
 
@@ -178,6 +191,7 @@ impl<M: Module> Backend<M> {
             self_ptr: None,
             out_ptr: None,
             region: None,
+            cells: vec![],
         };
         f(&mut g, params);
         // The shared exit for runtime errors: return a non-zero status.
@@ -210,6 +224,8 @@ struct Gen<'a, 'b, M: Module> {
     self_ptr: Option<Value>,
     out_ptr: Option<Value>,
     region: Option<StackSlot>,
+    /// Console variables and the memory that keeps their value if the line fails.
+    cells: Vec<(Var, usize)>,
 }
 enum Loc {
     Vars(Vec<Variable>),
@@ -327,10 +343,11 @@ impl<M: Module> Gen<'_, '_, M> {
         if f.sig.ret.slots() > 1 {
             self.out_ptr = Some(params[at]);
         }
-        for (v, addr) in cells.iter().filter(|c| c.0 < f.globals) {
-            let p = self.int(*addr as i64);
-            let vals = self.load_all(&f.vars[*v].ty, p, 0);
-            self.set_var(*v, &vals);
+        self.cells = cells.iter().filter(|c| c.0 < f.globals).copied().collect();
+        for (v, addr) in self.cells.clone() {
+            let p = self.int(addr as i64);
+            let vals = self.load_all(&f.vars[v].ty, p, 0);
+            self.set_var(v, &vals);
         }
         let mut calls = false;
         scan(&f.body, &mut |e| calls |= matches!(e.kind, TKind::Call(..) | TKind::CallBang(..)));
@@ -368,6 +385,57 @@ impl<M: Module> Gen<'_, '_, M> {
     fn close_region(&mut self, s: StackSlot) {
         let p = self.b.ins().stack_addr(PTR, s, 0);
         self.rt_ctx("rt_reset", &[p]);
+    }
+    fn open_loop(&mut self) -> StackSlot {
+        let s = self.new_slot(LOOP_BYTES);
+        let p = self.b.ins().stack_addr(PTR, s, 0);
+        self.rt_ctx("rt_loop", &[p]);
+        s
+    }
+    /// Between two turns of a loop: frees its garbage if there is enough of it.
+    /// `acc` is the value that the loop is building.
+    fn end_turn(&mut self, s: StackSlot, keep: &[Var], acc: (&Ty, &[Variable])) {
+        let (full, next) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(full);
+        let state = self.b.ins().stack_addr(PTR, s, 0);
+        let (bytes, limit) = (self.load(I64, self.ctx, 8), self.load(I64, state, 16));
+        let over = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, bytes, limit);
+        self.b.ins().brif(over, full, &[], next, &[]);
+        self.b.switch_to_block(full);
+        let mut roots = vec![(acc.0.clone(), Loc::Vars(acc.1.to_vec()))];
+        for v in keep {
+            let ty = self.infos[*v].ty.clone();
+            // After an error the caller or the console go on with the value from
+            // before, whose arrays may have been modified in place.
+            if let (0, Some(p)) = (*v, self.self_ptr) {
+                roots.push((ty.clone(), Loc::Mem(p, 0)));
+            }
+            if let Some((_, addr)) = self.cells.iter().find(|c| c.0 == *v) {
+                let p = self.b.ins().iconst(PTR, *addr as i64);
+                roots.push((ty.clone(), Loc::Mem(p, 0)));
+            }
+            roots.push((ty, Loc::Vars(self.var(*v))));
+        }
+        let slots: usize = roots.iter().map(|r| r.0.slots()).sum();
+        let buf = self.slot(8 * slots as u32);
+        let mut at = 0;
+        for (ty, loc) in &roots {
+            let vals = self.read(loc, ty);
+            self.store_all(&vals, buf, at);
+            at += 8 * vals.len() as i32;
+        }
+        let layout = self.str_lit(&roots.iter().map(|r| layout(&r.0)).collect::<String>());
+        self.rt_ctx("rt_evacuate", &[state, buf, layout]);
+        let mut at = 0;
+        for (ty, loc) in &roots {
+            let vals = self.load_all(ty, buf, at);
+            at += 8 * vals.len() as i32;
+            if let Loc::Vars(_) = loc {
+                self.write(loc, &vals);
+            }
+        }
+        self.b.ins().jump(next, &[]);
+        self.b.switch_to_block(next);
     }
     fn ret(&mut self, vals: &[Value]) {
         if let Some(s) = self.region {
@@ -530,13 +598,21 @@ impl<M: Module> Gen<'_, '_, M> {
 
     // ---- places ----
     fn place(&mut self, p: &Place) -> Loc {
+        // The indexes go first because computing them may modify the arrays.
+        let mut at = vec![];
+        for s in &p.steps {
+            if let Step::Index(i, ..) = s {
+                at.push(self.expr(i)[0]);
+            }
+        }
+        let mut at = at.into_iter();
         let mut loc = Loc::Vars(self.var(p.root));
         for s in &p.steps {
             loc = match (s, loc) {
                 (Step::Field(o), Loc::Vars(v)) => Loc::Vars(v[*o..].to_vec()),
                 (Step::Field(o), Loc::Mem(p, off)) => Loc::Mem(p, off + 8 * *o as i32),
-                (Step::Index(i, line, slots), loc) => {
-                    let i = self.expr(i)[0];
+                (Step::Index(_, line, slots), loc) => {
+                    let i = at.next().unwrap();
                     let a = self.read(&loc, &Ty::Str)[0];
                     Loc::Mem(self.index(a, i, *slots, *line), 0)
                 }
@@ -801,7 +877,12 @@ impl<M: Module> Gen<'_, '_, M> {
             }
             TKind::Field(a, off) => self.expr(a)[*off..off + e.ty.slots()].to_vec(),
             TKind::Index(a, i) => {
-                let (a, i) = (self.expr(a)[0], self.expr(i)[0]);
+                let (a, i) = if clashes(a, i) {
+                    let i = self.expr(i)[0];
+                    (self.expr(a)[0], i)
+                } else {
+                    (self.expr(a)[0], self.expr(i)[0])
+                };
                 let p = self.index(a, i, e.ty.slots(), e.line);
                 self.load_all(&e.ty, p, 0)
             }
@@ -887,7 +968,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.b.switch_to_block(end);
                 self.b.block_params(end).to_vec()
             }
-            TKind::While(c, body) => {
+            TKind::While(c, body, keep) => {
+                let state = keep.as_ref().map(|_| self.open_loop());
                 let (head, inner, exit) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(head);
@@ -895,6 +977,9 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.b.ins().brif(c, inner, &[], exit, &[]);
                 self.b.switch_to_block(inner);
                 self.expr(body);
+                if let (Some(s), Some(keep)) = (state, keep) {
+                    self.end_turn(s, keep, (&Ty::Nil, &[]));
+                }
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(exit);
                 vec![]
@@ -966,7 +1051,9 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.show(&a.ty, &v, false, None);
                 vec![self.rt_ctx("rt_buf_finish", &[]).unwrap()]
             }
-            TKind::Iter { op, over, params, init, body } => self.iterate(e, *op, over, params, init.as_deref(), body),
+            TKind::Iter { op, over, params, init, body, keep } => {
+                self.iterate(e, *op, over, params, init.as_deref(), body, keep.as_deref())
+            }
             TKind::ParMap(over, task) => {
                 let v = self.expr(over);
                 let n = self.size_of(&over.ty, &v);
@@ -1047,7 +1134,17 @@ impl<M: Module> Gen<'_, '_, M> {
             }
         }
     }
-    fn iterate(&mut self, e: &TExpr, op: IterOp, over: &TExpr, params: &[Var], init: Option<&TExpr>, body: &TExpr) -> Vals {
+    #[allow(clippy::too_many_arguments)]
+    fn iterate(
+        &mut self,
+        e: &TExpr,
+        op: IterOp,
+        over: &TExpr,
+        params: &[Var],
+        init: Option<&TExpr>,
+        body: &TExpr,
+        keep: Option<&[Var]>,
+    ) -> Vals {
         let v = self.expr(over);
         // The accumulator: an array, a number, a Bool or the value of reduce.
         let start: Vals = match (op, &e.ty) {
@@ -1066,6 +1163,7 @@ impl<M: Module> Gen<'_, '_, M> {
         };
         let acc: Vec<Variable> = types_of(&e.ty).into_iter().map(|t| self.b.declare_var(t)).collect();
         acc.iter().zip(&start).for_each(|(a, s)| self.b.def_var(*a, *s));
+        let state = keep.map(|_| self.open_loop());
         self.each(&over.ty, &v, |g, x, i, exit| {
             let now: Vals = acc.iter().map(|a| g.b.use_var(*a)).collect();
             if op == IterOp::Reduce {
@@ -1104,6 +1202,14 @@ impl<M: Module> Gen<'_, '_, M> {
                     g.b.ins().brif(r[0], yes, &[], no, &[]);
                     g.b.switch_to_block(go);
                 }
+            }
+            if let (Some(s), Some(keep)) = (state, keep) {
+                if op == IterOp::Map {
+                    // The runtime needs to know which elements exist already.
+                    let done = g.b.ins().iadd_imm_s(i, 1);
+                    g.store(done, now[0], 0);
+                }
+                g.end_turn(s, keep, (&e.ty, &acc));
             }
         });
         let out: Vals = acc.iter().map(|a| self.b.use_var(*a)).collect();
