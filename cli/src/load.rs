@@ -1,6 +1,7 @@
 //! Finds the files of a program: those that it requires and the packages that
 //! it imports.
 use crate::check::{def_key, Program};
+use crate::package::Packages;
 use crate::syntax::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -8,15 +9,27 @@ use std::path::{Path, PathBuf};
 /// Packages that come with the compiler.
 const STANDARD: &[(&str, &str)] = &[("http", include_str!("../std/http.lume"))];
 
-#[derive(Default, Clone)]
+const LOOSE: &str = "only the main file can have statements outside of a function";
+
+pub fn is_standard(name: &str) -> bool {
+    STANDARD.iter().any(|p| p.0 == name)
+}
+
+#[derive(Default)]
 pub struct Loader {
     /// Names to show in errors. The first one is the main file or the console.
     pub names: Vec<String>,
     ids: HashMap<PathBuf, u32>,
-    packages: HashMap<String, u32>,
+    /// The file that each package starts with.
+    loaded: HashMap<String, u32>,
+    /// What the project can import, besides the standard packages.
+    packages: Packages,
 }
 
 impl Loader {
+    pub fn new(packages: Packages) -> Self {
+        Loader { packages, ..Default::default() }
+    }
     /// Adds a source file and everything it needs to `prog`. Returns its loose
     /// statements. `dir` is where its `require`s start from.
     pub fn main(&mut self, src: &str, dir: &Path, prog: &mut Program) -> Res<Body> {
@@ -32,6 +45,11 @@ impl Loader {
         self.add(&file, prog)?;
         Ok(file.main)
     }
+    /// The main file of a package, to check it on its own.
+    pub fn library(&mut self, src: &str, dir: &Path, prog: &mut Program) -> Res<()> {
+        let body = self.main(src, dir, prog)?;
+        body.first().map_or(Ok(()), |e| err(e.line, LOOSE))
+    }
     /// The file at `path`, once.
     fn file(&mut self, path: &Path, line: u32, package: &str, prog: &mut Program) -> Res<()> {
         let read = |p: &Path| Ok::<_, std::io::Error>((p.canonicalize()?, std::fs::read_to_string(p)?));
@@ -39,7 +57,10 @@ impl Loader {
         if self.ids.contains_key(&real) {
             return Ok(());
         }
-        let id = self.id(&path.display().to_string(), line)?;
+        // Without the folder of the cache, which is private and differs elsewhere.
+        let inside = self.packages.get(package).filter(|_| !package.is_empty()).and_then(|p| path.strip_prefix(&p.dir).ok());
+        let name = inside.map_or(path.display().to_string(), |p| format!("{package}/{}", p.display()));
+        let id = self.id(&name, line)?;
         self.ids.insert(real, id);
         self.source(&src, id, path.parent().unwrap_or(Path::new("")), package, prog)
     }
@@ -57,7 +78,7 @@ impl Loader {
     fn source(&mut self, src: &str, id: u32, dir: &Path, package: &str, prog: &mut Program) -> Res<()> {
         let mut file = parse(src, id)?;
         if let Some(e) = file.main.first() {
-            return err(e.line, "only the main file can have statements outside of a function");
+            return err(e.line, LOOSE);
         }
         self.requires(&file, dir, package, prog)?;
         let imports = file.imports.iter().map(|i| (i.alias.clone(), i.name.clone())).collect();
@@ -99,19 +120,29 @@ impl Loader {
             self.file(&dir.join(format!("{}.lume", path.trim_end_matches(".lume"))), *line, package, prog)?;
         }
         for i in &file.imports {
-            self.package(&i.name, i.line, prog)?;
+            self.package(&i.name, i.line, package, prog)?;
         }
         Ok(())
     }
-    fn package(&mut self, name: &str, line: u32, prog: &mut Program) -> Res<()> {
-        if self.packages.get(name).is_some_and(|id| prog.files.contains_key(id)) {
+    /// Loads the package `name`, which `by` imports.
+    fn package(&mut self, name: &str, line: u32, by: &str, prog: &mut Program) -> Res<()> {
+        let declared = self.packages.get(by).is_some_and(|p| p.dependencies.contains(name));
+        if !is_standard(name) && !declared {
+            return err(line, format!("unknown package '{name}': add it with lume add {name}"));
+        }
+        if self.loaded.get(name).is_some_and(|id| prog.files.contains_key(id)) {
             return Ok(());
         }
         let Some((_, src)) = STANDARD.iter().find(|p| p.0 == name) else {
-            return err(line, format!("unknown package '{name}'"));
+            let path = self.packages[name].dir.join("src/lib.lume");
+            // Before its files, because packages may import each other.
+            let id = self.id(&format!("{name}/src/lib.lume"), line)?;
+            self.loaded.insert(name.into(), id);
+            prog.files.insert(id, Scope { package: name.into(), ..Default::default() });
+            return self.file(&path, line, name, prog);
         };
         let id = self.id(&format!("{name} package"), line)?;
-        self.packages.insert(name.into(), id);
+        self.loaded.insert(name.into(), id);
         self.source(src, id, Path::new(""), name, prog)
     }
 }
