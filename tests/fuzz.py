@@ -87,6 +87,9 @@ class G:
                 b=g.stmts(vs+[(x,el,False)]+fields,depth+1,4); g.locked.pop()
                 show=x if el!=REC else x+'.tags'
                 return f'{o}.each {{ |{x}|\n{b}\nputs {show}\n}}'
+        if depth<3 and g.budget>0 and r<.36:
+            fail=R.choice(['raise '+g.s(vs),f'puts at([{g.s(vs)}, {g.s(vs)}], 0)[99]',f'puts {g.int(vs)} / 0'])
+            return f'begin\n{g.stmts(vs,depth+1,3)}\n{fail} if {g.int(vs)} % 2 == 0\n{g.stmts(vs,depth+1,2)}\nrescue => e\nputs e\n{g.stmts(vs+[("e",STR,False)],depth+1,3)}\nend'
         if r<.4 and depth>0:
             v=g.id(); ty,f=R.choice([(STR,g.s),(ARR,g.a),(REC,g.c)]); e=f(vs); vs.append((v,ty,True))
             if ty==REC: vs+=g.fields(v)

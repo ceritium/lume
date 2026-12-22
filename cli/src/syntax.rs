@@ -280,6 +280,8 @@ pub enum Kind {
     If(Box<Expr>, Body, Option<Body>),
     While(Box<Expr>, Body),
     Case(Box<Expr>, Vec<Arm>, Option<Body>),
+    /// Body, name of the message and what to do after an error.
+    Rescue(Body, String, Body),
     Assign(Box<Expr>, Box<Expr>),
     Declare(String, TypeAst, Box<Expr>),
     Destructure(Vec<String>, Box<Expr>),
@@ -304,6 +306,8 @@ pub struct Def {
     pub line: u32,
     pub name: String,
     pub owner: Option<String>,
+    /// Declared as `def self.name`, so it has no `self`.
+    pub on_type: bool,
     pub params: Vec<(String, TypeAst)>,
     pub ret: Option<TypeAst>,
     pub body: Body,
@@ -325,7 +329,7 @@ pub struct File {
 
 const KEYWORDS: &[&str] = &[
     "def", "end", "struct", "if", "elsif", "else", "unless", "while", "do", "return", "true", "false", "spawn",
-    "parallel", "and", "or", "not", "then", "nil", "enum", "case", "when",
+    "parallel", "and", "or", "not", "then", "nil", "enum", "case", "when", "begin", "rescue",
 ];
 
 pub struct Parser {
@@ -344,7 +348,7 @@ pub fn parse(src: &str) -> Res<File> {
         if p.kw("struct") {
             p.struct_def(&mut file)?;
         } else if p.kw("enum") {
-            let e = p.enum_def()?;
+            let e = p.enum_def(&mut file)?;
             file.structs.push(e);
         } else if p.kw("def") {
             let d = p.def(None)?;
@@ -447,7 +451,7 @@ impl Parser {
             _ => self.unexpected(what),
         }
     }
-    fn enum_def(&mut self) -> Res<StructDef> {
+    fn enum_def(&mut self, file: &mut File) -> Res<StructDef> {
         let line = self.line();
         let name = self.constant("a name for the enum")?;
         self.end_of_statement()?;
@@ -456,6 +460,12 @@ impl Parser {
             self.newlines();
             if self.kw("end") {
                 break;
+            }
+            if self.kw("def") {
+                let d = self.def(Some(name.clone()))?;
+                file.defs.push(d);
+                self.end_of_statement()?;
+                continue;
             }
             let v = self.constant("a variant, which starts with a capital letter,")?;
             if variants.iter().any(|(n, _)| *n == v) {
@@ -563,13 +573,18 @@ impl Parser {
     }
     fn def(&mut self, owner: Option<String>) -> Res<Def> {
         let line = self.line();
+        let on_type = owner.is_some() && self.is_kw("self") && self.peek2() == &Tok::Op(".");
+        if on_type {
+            self.next();
+            self.next();
+        }
         let name = self.ident("a function name")?;
         let params = if self.op("(") { self.params()? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
         self.end_of_statement()?;
         let body = self.body(&["end"])?;
         self.next();
-        Ok(Def { line, name, owner, params, ret, body })
+        Ok(Def { line, name, owner, on_type, params, ret, body })
     }
     fn type_ast(&mut self) -> Res<TypeAst> {
         let t = self.plain_type()?;
@@ -641,7 +656,7 @@ impl Parser {
         self.space()
             && match self.peek() {
                 Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Const(_) => true,
-                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel", "case"].contains(&s.as_str()),
+                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel", "case", "begin"].contains(&s.as_str()),
                 Tok::Op("[") | Tok::Op("(") | Tok::Op("!") => true,
                 Tok::Op("-") => !self.toks[self.pos + 1].space,
                 _ => false,
@@ -996,6 +1011,18 @@ impl Parser {
                     let c = self.case()?;
                     e(c)
                 }
+                "begin" => {
+                    self.next();
+                    let body = self.body(&["rescue", "end"])?;
+                    if !self.kw("rescue") {
+                        return self.unexpected("'rescue'");
+                    }
+                    let name = if self.op("=>") { self.ident("a name for the message")? } else { "_".into() };
+                    self.kw("then");
+                    let other = self.body(&["end"])?;
+                    self.next();
+                    e(Kind::Rescue(body, name, other))
+                }
                 "while" => {
                     self.next();
                     let cond = self.expr()?;
@@ -1078,6 +1105,10 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
             all(a);
             all(b.as_deref().unwrap_or(&[]));
             assigned(c, out);
+        }
+        Kind::Rescue(body, _, other) => {
+            all(body);
+            all(other);
         }
         Kind::While(c, body) => {
             all(body);

@@ -1,0 +1,22 @@
+["-10", "failed: division by zero", "10", "failed: three", "3"]
+rescued three
+no error
+ana only has 70
+Account(owner: "ana", moves: [100, -30])
+INNER AGAIN
+50 nil -1
+true
+80
+bad port x
+stack overflow
+three
+index 9 out of bounds for array of size 3 [1, 2, 3]
+Square(side: 2.0) 4.0 1.0 0.0
+["a59999", "b59999", "a59998", "index 2 out of bounds for array of size 2"] 232592
+8 60000
+false
+["uno", "dós"]
+true
+FILE: not found
+nil nil nil []
+20 0 nil

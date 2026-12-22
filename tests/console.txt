@@ -72,4 +72,9 @@ page = <<~HTML
   <p>#{ages.size}</p>
 HTML
 page.strip.split(">")
+begin
+  raise "oops" if ages.size > 0
+rescue => e
+  e
+end
 :quit

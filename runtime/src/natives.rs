@@ -1,6 +1,9 @@
 //! Functions that programs call by name. The compiler has their types in its own
 //! `natives.rs`. All take the slots of their arguments and write those of the
 //! result, and return a non-zero status after an error.
+use std::io::Write;
+use std::sync::OnceLock;
+
 use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
 
 pub type Native = unsafe extern "C" fn(&mut Ctx, *const u64, *mut u64, i64) -> i64;
@@ -44,10 +47,44 @@ impl Call<'_> {
         self.set(0, v.is_some() as u64);
         self.set(1, v.unwrap_or(0))
     }
+    unsafe fn ret_opt_str(&mut self, s: Option<&str>) -> i64 {
+        let s = s.map(|s| new_str(self.ctx, &[s]) as u64);
+        self.ret_opt(s)
+    }
+    fn io<T>(&mut self, path: &str, r: std::io::Result<T>) -> Result<T, i64> {
+        r.map_err(|e| self.fail(format!("{path}: {}", why(&e))))
+    }
     pub fn fail(&mut self, msg: impl Into<String>) -> i64 {
         self.ctx.error = Some(Failure { line: self.line, msg: msg.into() });
         1
     }
+}
+
+fn why(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        NotFound => "not found".into(),
+        PermissionDenied => "permission denied".into(),
+        InvalidData => "is not UTF-8 text".into(),
+        _ => e.to_string(),
+    }
+}
+/// What `lume run` passes to the program. Binaries use their own.
+pub static ARGUMENTS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// A date and time in UTC, such as 2026-12-23T10:30:00Z.
+fn iso(seconds: u64) -> String {
+    let (days, s) = ((seconds / 86400) as i64, seconds % 86400);
+    // Howard Hinnant's algorithm: years start in March, so leap days go last.
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let year = yoe + era * 400 + (month <= 2) as i64;
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
 }
 
 macro_rules! natives {
@@ -146,13 +183,12 @@ natives! {
         c.ret_str(&out)
     }
     rt_n_url_encode(c) {
-        use std::fmt::Write;
         let mut out = String::new();
         for b in c.str(0).bytes() {
             if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
                 out.push(b as char);
             } else {
-                let _ = write!(out, "%{b:02X}");
+                out.push_str(&format!("%{b:02X}"));
             }
         }
         c.ret_str(&out)
@@ -181,5 +217,91 @@ natives! {
         let part = &s[bytes(s, c.int(1), c.int(2), c.int(3) != 0)];
         c.ret_str(part)
     }
+    rt_n_file_read(c) {
+        let path = c.str(0);
+        match c.io(path, std::fs::read_to_string(path)) {
+            Ok(s) => c.ret_str(&s),
+            Err(e) => e,
+        }
+    }
+    rt_n_file_write(c) { let path = c.str(0); let r = std::fs::write(path, c.str(1)); c.io(path, r).err().unwrap_or(0) }
+    rt_n_file_append(c) {
+        let path = c.str(0);
+        // A single write, so that tasks can append to the same file.
+        let file = std::fs::OpenOptions::new().append(true).create(true).open(path);
+        let r = file.and_then(|mut f| f.write_all(c.str(1).as_bytes()));
+        c.io(path, r).err().unwrap_or(0)
+    }
+    rt_n_file_delete(c) { let path = c.str(0); c.io(path, std::fs::remove_file(path)).err().unwrap_or(0) }
+    rt_n_file_exists(c) { let v = std::path::Path::new(c.str(0)).exists(); c.set(0, v as u64) }
+    rt_n_file_list(c) {
+        let path = c.str(0);
+        let names = std::fs::read_dir(path).and_then(|d| {
+            d.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect::<std::io::Result<Vec<_>>>()
+        });
+        match c.io(path, names) {
+            Ok(mut names) => {
+                names.sort();
+                c.ret_strs(names.iter().map(|s| s.as_str()))
+            }
+            Err(e) => e,
+        }
+    }
+    rt_n_gets(c) {
+        let mut line = String::new();
+        match std::io::stdin().read_line(&mut line) {
+            Ok(0) => c.ret_opt(None),
+            Ok(_) => c.ret_opt_str(Some(line.trim_end_matches(['\n', '\r']))),
+            Err(e) => c.fail(format!("standard input: {}", why(&e))),
+        }
+    }
+    rt_n_env(c) {
+        let name = c.str(0);
+        // The standard library panics on names that cannot exist.
+        let valid = !name.is_empty() && !name.contains(['=', '\0']);
+        let v = if valid { std::env::var(name).ok() } else { None };
+        c.ret_opt_str(v.as_deref())
+    }
+    rt_n_arguments(c) {
+        let own = ARGUMENTS.get_or_init(|| std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect());
+        c.ret_strs(own.iter().map(|s| s.as_str()))
+    }
+    rt_n_sleep(c) {
+        match std::time::Duration::try_from_secs_f64(f64::from_bits(c.int(0) as u64)) {
+            Ok(d) => std::thread::sleep(d),
+            Err(_) => return c.fail("cannot sleep for that long"),
+        }
+        0
+    }
+    rt_n_random(c) {
+        let n = c.int(0);
+        if n <= 0 {
+            return c.fail(format!("random needs a positive number, not {n}"));
+        }
+        let mut bytes = [0u8; 16];
+        if libc::getentropy(bytes.as_mut_ptr() as *mut _, 16) != 0 {
+            return c.fail("the system has no random numbers");
+        }
+        c.set(0, (u128::from_le_bytes(bytes) % n as u128) as u64)
+    }
+    rt_n_now(c) {
+        let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        c.ret_str(&iso(s))
+    }
     rt_n_join(c) { let s = c.strs(0).join(c.str(1)); c.ret_str(&s) }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dates() {
+        for (s, want) in [
+            (0, "1970-01-01T00:00:00Z"),
+            (951_782_400, "2000-02-29T00:00:00Z"),
+            (1798017645, "2026-12-23T09:20:45Z"),
+            (4_102_444_799, "2099-12-31T23:59:59Z"),
+        ] {
+            assert_eq!(super::iso(s), want);
+        }
+    }
 }

@@ -31,7 +31,7 @@ fn jit() -> Backend<JITModule> {
         rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_cmp rt_str_size
         rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
         rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_clock
-        rt_error rt_parallel);
+        rt_error rt_raise rt_buf_depth rt_rescue rt_parallel);
     rt::NATIVES.iter().for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
 }
@@ -278,7 +278,8 @@ fn main() {
                 Console::new().run()
             });
         }
-        ["run", file] => {
+        ["run", file, ref rest @ ..] => {
+            let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
             let mut be = jit();
             let id = compile_file(&mut be, &read(file)).unwrap_or_else(|e| fail(file, &e));
             be.module.finalize_definitions().unwrap();
@@ -290,7 +291,7 @@ fn main() {
             build(&read(file), &out).unwrap_or_else(|e| fail(file, &e));
         }
         _ => {
-            eprintln!("usage: lume                      open the console\n       lume run FILE             compile in memory and run\n       lume build FILE [-o OUT]  create a standalone binary");
+            eprintln!("usage: lume                      open the console\n       lume run FILE [ARGS...]   compile in memory and run\n       lume build FILE [-o OUT]  create a standalone binary");
             std::process::exit(2);
         }
     }

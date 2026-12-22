@@ -2,7 +2,7 @@
 use crate::check::Ty;
 
 pub struct Native {
-    /// The type of the receiver.
+    /// The type of the receiver, a name such as `File` or nothing.
     pub on: &'static str,
     pub name: &'static str,
     pub params: &'static [&'static str],
@@ -43,6 +43,18 @@ pub const NATIVES: &[Native] = &[
     n("String", "[]", &["Int"], "String", "rt_n_char_at"),
     n("String", "[..]", &["Int", "Int", "Bool"], "String", "rt_n_slice"),
     n("[String]", "join", &["String"], "String", "rt_n_join"),
+    n("File", "read", &["String"], "String", "rt_n_file_read"),
+    n("File", "write", &["String", "String"], "Nil", "rt_n_file_write"),
+    n("File", "append", &["String", "String"], "Nil", "rt_n_file_append"),
+    n("File", "delete", &["String"], "Nil", "rt_n_file_delete"),
+    n("File", "exists?", &["String"], "Bool", "rt_n_file_exists"),
+    n("File", "list", &["String"], "[String]", "rt_n_file_list"),
+    n("", "gets", &[], "String?", "rt_n_gets"),
+    n("", "env", &["String"], "String?", "rt_n_env"),
+    n("", "arguments", &[], "[String]", "rt_n_arguments"),
+    n("", "sleep", &["Float"], "Nil", "rt_n_sleep"),
+    n("", "random", &["Int"], "Int", "rt_n_random"),
+    n("", "now", &[], "String", "rt_n_now"),
 ];
 
 pub fn ty(s: &str) -> Ty {
@@ -62,5 +74,9 @@ pub fn ty(s: &str) -> Ty {
     }
 }
 pub fn find(on: &Ty, name: &str) -> Option<&'static Native> {
-    NATIVES.iter().find(|n| n.name == name && ty(n.on) == *on)
+    let on = on.to_string();
+    NATIVES.iter().find(|n| n.name == name && n.on == on)
+}
+pub fn function(name: &str) -> Option<&'static Native> {
+    NATIVES.iter().find(|n| n.name == name && n.on.is_empty())
 }

@@ -47,6 +47,9 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_buf_print", &[PTR], &[]),
     ("rt_clock", &[], &[F64]),
     ("rt_error", &[PTR, I64, I64, I64, I64], &[]),
+    ("rt_raise", &[PTR, I64, PTR], &[]),
+    ("rt_buf_depth", &[PTR], &[I64]),
+    ("rt_rescue", &[PTR, I64], &[PTR]),
     ("rt_parallel", &[PTR, I64, PTR, PTR, I64, I64], &[I64]),
 ];
 const OVERFLOW: i64 = 0;
@@ -1172,12 +1175,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 for (block, x) in [(yes, a), (no, b)] {
                     self.b.switch_to_block(block);
                     let v = self.expr(x);
-                    if x.ty == Ty::Never {
-                        self.b.ins().trap(TrapCode::unwrap_user(1));
-                    } else {
-                        let args: Vec<BlockArg> = v.into_iter().map(BlockArg::Value).collect();
-                        self.b.ins().jump(end, &args);
-                    }
+                    self.leave(x, v, end);
                 }
                 self.b.switch_to_block(end);
                 self.b.block_params(end).to_vec()
@@ -1204,6 +1202,32 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.ret(&v);
                 self.new_block_here();
                 vec![]
+            }
+            TKind::Raise(a) => {
+                let (msg, line) = (self.expr(a)[0], self.int(e.line as i64));
+                self.rt_ctx("rt_raise", &[line, msg]);
+                self.b.ins().jump(self.fail, &[]);
+                self.new_block_here();
+                vec![]
+            }
+            TKind::Rescue(body, message, other) => {
+                let depth = self.rt_ctx("rt_buf_depth", &[]).unwrap();
+                let (failed, end) = (self.b.create_block(), self.b.create_block());
+                self.b.set_cold_block(failed);
+                for t in types_of(&e.ty) {
+                    self.b.append_block_param(end, t);
+                }
+                let outer = std::mem::replace(&mut self.fail, failed);
+                let v = self.expr(body);
+                self.fail = outer;
+                self.leave(body, v, end);
+                self.b.switch_to_block(failed);
+                let text = self.rt_ctx("rt_rescue", &[depth]).unwrap();
+                self.set_var(*message, &[text]);
+                let v = self.expr(other);
+                self.leave(other, v, end);
+                self.b.switch_to_block(end);
+                self.b.block_params(end).to_vec()
             }
             TKind::Call(name, args) => {
                 let args = self.all(args);
@@ -1336,6 +1360,15 @@ impl<M: Module> Gen<'_, '_, M> {
                 vec![]
             }
             TKind::Clock => vec![self.rt("rt_clock", &[]).unwrap()],
+        }
+    }
+    /// Ends a branch whose value goes to `end`.
+    fn leave(&mut self, branch: &TExpr, v: Vals, end: Block) {
+        if branch.ty == Ty::Never {
+            self.b.ins().trap(TrapCode::unwrap_user(1));
+        } else {
+            let args: Vec<BlockArg> = v.into_iter().map(BlockArg::Value).collect();
+            self.b.ins().jump(end, &args);
         }
     }
     fn str_parts(&mut self, parts: &[TStr]) {

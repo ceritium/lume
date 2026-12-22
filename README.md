@@ -94,12 +94,27 @@ needs a type: `ages: {String => Int} = {}`. They keep the order of insertion.
 Methods that change a string or an array return a new one, except those that end
 in `!`. `cli/src/natives.rs` lists those of strings.
 
+## Errors and files
+
+    def load(path: String) -> String
+      raise "no path" if path.empty?
+      File.read(path)
+    end
+    text = begin
+      load("notes.txt")
+    rescue => e
+      "could not read it: #{e}"
+    end
+
+`File` has `read`, `write`, `append`, `delete`, `exists?` and `list`. There are also
+`gets`, `env`, `arguments`, `now`, `random` and `sleep`.
+
 ## Not there yet
 
-- Methods on enums, `rescue`, `break`, user-defined
+- `break`, user-defined
   functions with blocks, generics, modules, channels.
 - `parallel` blocks may only contain spawns.
-- No IO beyond `puts`, so there is no HTTP server.
+- There is no HTTP server.
 - A `map` whose block returns strings or arrays keeps the temporary values of
   the block until its function returns, unless the block modifies outer variables.
 - The console never frees replaced functions or values of its variables.
