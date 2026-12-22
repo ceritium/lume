@@ -1,0 +1,143 @@
+"""Creates packages in local git repositories and uses them from a project."""
+import os, shutil, subprocess, sys, tempfile
+LUME = os.path.abspath("../target/release/lume")
+tmp = os.path.realpath(tempfile.mkdtemp(prefix="lume-packages-"))
+env = dict(os.environ, LUME_HOME=f"{tmp}/home", LUME_INDEX=f"file://{tmp}/index", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+           **{f"GIT_{who}_{what}": "test@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")})
+
+def run(*command, cwd, ok=True):
+    r = subprocess.run(command, cwd=f"{tmp}/{cwd}", env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if (r.returncode == 0) != ok:
+        sys.exit(f"{command} in {cwd} ended with {r.returncode}:\n{r.stdout}{r.stderr}")
+    return r.stdout + r.stderr
+def lume(*args, cwd="app", ok=True):
+    return run(LUME, *args, cwd=cwd, ok=ok)
+def expect(what, got, want):
+    if want not in got:
+        sys.exit(f"{what}: expected {want!r} in:\n{got}")
+def write(path, text):
+    os.makedirs(os.path.dirname(f"{tmp}/{path}"), exist_ok=True)
+    with open(f"{tmp}/{path}", "w") as f:
+        f.write(text)
+def read(path):
+    with open(f"{tmp}/{path}") as f:
+        return f.read()
+def commit(repo):
+    if not os.path.exists(f"{tmp}/{repo}/.git"):
+        run("git", "init", "-q", cwd=repo)
+    run("git", "add", "-A", cwd=repo)
+    run("git", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+def release(name, version, code, needs=""):
+    write(f"{name}/lume.toml", f'[package]\nname = "{name}"\nversion = "{version}"\n[dependencies]\n{needs}')
+    write(f"{name}/src/lib.lume", code)
+    commit(name)
+    run("git", "tag", "-a", f"v{version}", "-m", version, cwd=name)
+def url(name):
+    return f"file://{tmp}/{name}"
+
+release("words", "1.0.0", 'def shout(s: String) -> String\n  s.upcase\nend\n')
+release("words", "1.2.0", 'require "./marks"\ndef shout(s: String) -> String\n  s.upcase + mark\nend\ndef fail(n: Int) -> Int\n  1 / n\nend\n')
+# The file that 1.2.0 needs was missing: 1.2.1 has it.
+write("words/src/marks.lume", 'struct Mark\n  text: String\nend\ndef mark -> String\n  Mark.new("!").text\nend\n')
+release("words", "1.2.1", read("words/src/lib.lume"))
+release("words", "2.0.0", 'def shout(s: String) -> String\n  "two"\nend\n')
+release("greet", "0.1.0", 'import words\ndef hello(name: String) -> String\n  words.shout("hello " + name)\nend\n', 'words = "1.0"\n')
+write("index/packages/words.toml", f'git = "{url("words")}"\n')
+write("index/packages/greet.toml", f'git = "{url("greet")}"\n')
+commit("index")
+
+os.makedirs(f"{tmp}/x")
+expect("new", lume("new", "app", cwd="."), "Created app")
+expect("run", lume("run"), "Hello\n")
+expect("new twice", lume("new", "app", cwd=".", ok=False), "app already exists")
+expect("bad name", lume("new", "My-App", cwd=".", ok=False), "is not a name for a package")
+expect("standard name", lume("add", "http", ok=False), "comes with Lume")
+expect("no project", lume("run", cwd="x", ok=False), "there is no lume.toml here")
+
+expect("add", lume("add", "greet"), "Added greet 0.1.0")
+expect("manifest", read("app/lume.toml"), 'greet = "0.1"\n')
+expect("lock", read("app/lume.lock"), 'name = "words"\nversion = "1.2.1"')
+write("app/src/main.lume", 'import greet\nputs greet.hello("ana")\nputs arguments\n')
+expect("use", lume("run", "a", "b"), 'HELLO ANA!\n["a", "b"]\n')
+expect("list", lume("packages"), f"words 1.2.1 ({url('words')})")
+lume("build")
+expect("binary", run(f"{tmp}/app/build/app", cwd="x"), "HELLO ANA!")
+write("app/src/main.lume", 'import words\n')
+expect("only declared packages", lume("run", ok=False), "unknown package 'words': add it with lume add words")
+
+# The lock keeps versions until lume update, and works without the network.
+release("words", "1.3.0", 'def shout(s: String) -> String\n  "three"\nend\n')
+write("app/src/main.lume", 'import greet\nputs greet.hello("ana")\n')
+os.rename(f"{tmp}/words", f"{tmp}/away")
+expect("offline", lume("run"), "HELLO ANA!")
+before = read("app/lume.lock")
+lume("update", ok=False)
+os.rename(f"{tmp}/away", f"{tmp}/words")
+if read("app/lume.lock") != before:
+    sys.exit("a failed update changed the lock")
+expect("update", lume("update", "words"), "words: 1.2.1 -> 1.3.0")
+expect("updated", lume("run"), "three")
+expect("update again", lume("update"), "Everything is up to date")
+
+# A single version for everybody.
+manifest = read("app/lume.toml")
+expect("conflict", lume("add", "words", "--version", "2.0", ok=False), "no version of words fits: app wants 2.0, greet wants 1.0. There are: 1.0.0, 1.2.0, 1.2.1, 1.3.0, 2.0.0")
+if read("app/lume.toml") != manifest:
+    sys.exit("a failed add changed the manifest")
+expect("exact", lume("add", "words", "--version", "=1.2.1"), "Added words 1.2.1")
+write("app/src/main.lume", 'import words as w\nimport greet\nputs greet.hello(w.shout("x"))\nputs w.fail(0)\n')
+expect("error in a package", lume("run", ok=False), "HELLO X!!\nerror: words/src/lib.lume: line 6: division by zero")
+expect("remove", lume("remove", "words"), "Removed words")
+expect("remove twice", lume("remove", "words", ok=False), "words is not in the [dependencies]")
+expect("unknown", lume("add", "nope", ok=False), "there is no package 'nope' in the index")
+shutil.copytree(f"{tmp}/words", f"{tmp}/other")
+expect("two places", lume("add", "words", "--git", url("other"), ok=False), "words comes from two places")
+expect("no commands in addresses", lume("add", "words", "--git", "ext::sh -c id", ok=False), "is not an https, ssh or file address")
+
+# A tag that moves does not change what the lock says.
+lock = read("app/lume.lock")
+write("greet/src/lib.lume", 'def hello(name: String) -> String\n  "changed"\nend\n')
+commit("greet")
+run("git", "tag", "-f", "-a", "v0.1.0", "-m", "x", cwd="greet")
+write("app/src/main.lume", 'import greet\nputs greet.hello("ana")\n')
+shutil.rmtree(f"{tmp}/home/packages")
+expect("moved tag", lume("run"), "HELLO ANA")
+shutil.rmtree(f"{tmp}/home")
+expect("moved tag in a new machine", lume("run"), "HELLO ANA")
+run("git", "checkout", "-q", "--orphan", "rewritten", cwd="greet")
+commit("greet")
+run("git", "tag", "-f", "-a", "v0.1.0", "-m", "x", cwd="greet")
+shutil.rmtree(f"{tmp}/home")
+expect("rewritten history", lume("run", ok=False), "no longer has the commit")
+if read("app/lume.lock") != lock:
+    sys.exit("a moved tag changed the lock")
+
+# Two packages that need each other, by path.
+for name, other in (("left", "right"), ("right", "left")):
+    write(f"{name}/lume.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n[dependencies]\n{other} = {{ path = "../{other}" }}\n')
+write("left/src/lib.lume", 'import right\nstruct Box\n  n: Int\nend\ndef one -> Int\n  1\nend\ndef both -> Int\n  right.two(Box.new(5))\nend\n')
+write("right/src/lib.lume", 'import left\ndef two(b: left.Box) -> Int\n  left.one + b.n\nend\n')
+lume("new", "local", cwd=".")
+lume("add", "left", "--path", "../left", cwd="local")
+write("local/src/main.lume", "import left\nputs left.both\n")
+expect("cycle", lume("run", cwd="local"), "6\n")
+
+# Publishing is a tag.
+lume("new", "tools", "--lib", cwd=".")
+expect("check", lume("run", cwd="tools", ok=False), "this package is a library")
+lume("check", cwd="tools")
+commit("tools")
+os.makedirs(f"{tmp}/remote.git")
+run("git", "init", "-q", "--bare", cwd="remote.git")
+run("git", "remote", "add", "origin", url("remote.git"), cwd="tools")
+write("tools/src/lib.lume", "def broken -> Int\n  nope\nend\n")
+expect("publish broken code", lume("publish", cwd="tools", ok=False), "line 2: unknown name 'nope'")
+write("tools/src/lib.lume", "def fine -> Int\n  7\nend\n")
+expect("publish without a commit", lume("publish", cwd="tools", ok=False), "not in git yet")
+commit("tools")
+expect("publish", lume("publish", cwd="tools"), "Published tools 0.1.0")
+expect("publish again", lume("publish", cwd="tools", ok=False), "v0.1.0 is already published")
+lume("add", "tools", "--git", url("remote.git"), cwd="local")
+write("local/src/main.lume", "import tools\nputs tools.fine\n")
+expect("use what was published", lume("run", cwd="local"), "7\n")
+shutil.rmtree(tmp)

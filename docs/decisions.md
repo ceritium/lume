@@ -79,3 +79,27 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - Limits: 1000 connections, 64 KB of headers, 10 MB of body, 30 seconds to
   receive a request. Forms with files (`multipart`) are not supported.
 - `http.static(folder, path)` never leaves the folder or shows hidden files.
+
+## Packages
+
+- A project has a `lume.toml`, in the format of Cargo, with `[package]` and
+  `[dependencies]`. Programs start in `src/main.lume` and libraries in
+  `src/lib.lume`.
+- There is no server to run. A package is a git repository and its versions are
+  tags such as `v1.2.0`, so publishing is pushing a tag.
+- Names come from an index: a file for each package in the `packages` folder of
+  this repository. It only says where the package lives. `LUME_INDEX` changes it.
+- `"1.2"` means 1.2 or later without reaching 2.0, as in Cargo. Before 1.0, the
+  second number is the one that may break things.
+- A program has a single version of each package. With two, a value of one could
+  not be used with the other, although their types have the same name. The price
+  is that some combinations are refused, with an error that says who wants what.
+- `lume.lock` has the exact commit of each package. Only `lume update`, or a
+  change in the manifest that needs it, moves to other versions. A tag that moves
+  does not change what a project gets.
+- Code can only import the packages that its own `lume.toml` names, not those
+  that come with others.
+- Packages run no code when they are installed.
+- Fetched packages are kept in `~/.lume`, or in `LUME_HOME`. Lume uses the `git`
+  program, so private repositories work with its credentials.
+- `toml` is a new dependency of the compiler, not of the runtime.

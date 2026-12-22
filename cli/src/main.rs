@@ -2,6 +2,7 @@ mod check;
 mod codegen;
 mod load;
 mod natives;
+mod package;
 mod syntax;
 
 use check::*;
@@ -137,11 +138,11 @@ struct Console {
 }
 
 impl Console {
-    fn new() -> Self {
+    fn new(files: Loader) -> Self {
         rt::catch_interrupts();
         let mut be = jit();
         be.interrupt = Some(rt::INTERRUPTED.as_ptr() as usize);
-        Console { be, prog: Program::default(), files: Loader::default(), globals: BTreeMap::new(), ctx: rt::Ctx::new() }
+        Console { be, prog: Program::default(), files, globals: BTreeMap::new(), ctx: rt::Ctx::new() }
     }
     /// `dir` is where the `require`s of the code start from.
     fn eval(&mut self, src: &str, dir: &Path) -> syntax::Res<()> {
@@ -277,6 +278,21 @@ fn describe(name: &str, sig: &Sig) -> String {
     format!("{name}({}) -> {}", params.join(", "), sig.ret)
 }
 
+const USAGE: &str = "usage: lume                       open the console
+       lume run FILE [ARGS...]    compile in memory and run
+       lume build FILE [-o OUT]   create a standalone binary
+
+in a project, which has a lume.toml:
+       lume new NAME [--lib]      create one, for a program or a library
+       lume run [ARGS...]         run src/main.lume
+       lume build                 create build/NAME
+       lume check                 look for errors without running
+       lume add NAME              use a package: [--version 1.2] [--git URL | --path DIR]
+       lume remove NAME           stop using it
+       lume update [NAME...]      move to newer versions
+       lume packages              list the versions in use
+       lume publish               tag this version of a library";
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
@@ -290,30 +306,83 @@ fn main() {
         eprintln!("{msg}");
         std::process::exit(1)
     };
-    let mut files = Loader::default();
+    // Code in a project can import its packages.
+    let packages = |dir: &Path| package::packages_for(dir).unwrap_or_else(|e| fail(format!("error: {e}")));
+    let folder = |file: &str| Path::new(file).parent().unwrap_or(Path::new("")).to_path_buf();
+    let run = |file: &str, rest: &[&str]| -> ! {
+        let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
+        let mut files = Loader::new(packages(&folder(file)));
+        let mut be = jit();
+        let id = compile_file(&mut be, Path::new(file), &read(file), &mut files)
+            .unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
+        rt::set_files(files.names);
+        be.module.finalize_definitions().unwrap();
+        let entry: Entry = unsafe { std::mem::transmute(be.module.get_finalized_function(id)) };
+        std::process::exit(rt::run_main(entry))
+    };
+    let compile = |file: &str, out: &Path| {
+        let mut files = Loader::new(packages(&folder(file)));
+        build(Path::new(file), &read(file), out, &mut files).unwrap_or_else(|e| fail(e));
+    };
+    // Checks a library by importing it as a program would.
+    let check = |m: &package::Manifest, file: &Path| {
+        let mut files = Loader::new(packages(&m.dir));
+        let mut prog = Program::default();
+        let checked = if file.ends_with("src/lib.lume") {
+            files.library(&read(&file.display().to_string()), &folder(&file.display().to_string()), &mut prog).and_then(|_| check_all(&prog).map(|_| ()))
+        } else {
+            compile_file(&mut jit(), file, &read(&file.display().to_string()), &mut files).map(|_| ())
+        };
+        checked.unwrap_or_else(|e| fail(show(file, &e, &files)));
+    };
+    let project = || package::entry().unwrap_or_else(|e| fail(format!("error: {e}")));
+    let done = |r: package::Res<()>| r.unwrap_or_else(|e| fail(format!("error: {e}")));
     match args[..] {
         [] | ["console"] => {
+            let files = Loader::new(packages(Path::new("")));
             rt::init_threads();
             rt::with_big_stack(|| {
                 println!("Lume 0.1 console. Type :help for commands, :quit to leave.");
-                Console::new().run()
+                Console::new(files).run()
             });
         }
-        ["run", file, ref rest @ ..] => {
-            let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
-            let mut be = jit();
-            let id = compile_file(&mut be, Path::new(file), &read(file), &mut files).unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
-            rt::set_files(files.names);
-            be.module.finalize_definitions().unwrap();
-            let entry: Entry = unsafe { std::mem::transmute(be.module.get_finalized_function(id)) };
-            std::process::exit(rt::run_main(entry));
+        ["run", file, ref rest @ ..] if file.ends_with(".lume") => run(file, rest),
+        ["run", ref rest @ ..] => {
+            let (_, file) = project();
+            if !file.ends_with("src/main.lume") {
+                fail("error: this package is a library: use lume check, or lume run FILE".into());
+            }
+            run(&file.display().to_string(), rest)
         }
-        ["build", file] | ["build", file, "-o", _] => {
-            let out = if args.len() == 4 { args[3].into() } else { Path::new(file).with_extension("") };
-            build(Path::new(file), &read(file), &out, &mut files).unwrap_or_else(|e| fail(e));
+        ["build"] => {
+            let (m, file) = project();
+            if !file.ends_with("src/main.lume") {
+                fail("error: this package is a library, so there is nothing to build: use lume check".into());
+            }
+            let out = m.dir.join("build");
+            std::fs::create_dir_all(&out).unwrap_or_else(|e| fail(format!("error: {}: {e}", out.display())));
+            compile(&file.display().to_string(), &out.join(&m.name));
+            println!("Built build/{}", m.name);
+        }
+        ["build", file] => compile(file, &Path::new(file).with_extension("")),
+        ["build", file, "-o", out] => compile(file, Path::new(out)),
+        ["check"] => {
+            let (m, file) = project();
+            check(&m, &file);
+        }
+        ["new", name] => done(package::new(name, false)),
+        ["new", name, "--lib"] | ["new", "--lib", name] => done(package::new(name, true)),
+        ["add", name, ref options @ ..] => done(package::add(name, options)),
+        ["remove", name] => done(package::remove(name)),
+        ["update", ref names @ ..] => done(package::update(names)),
+        ["packages"] => done(package::list()),
+        ["publish"] => {
+            let (m, file) = project();
+            check(&m, &file);
+            done(package::publish(&m));
         }
         _ => {
-            eprintln!("usage: lume                      open the console\n       lume run FILE [ARGS...]   compile in memory and run\n       lume build FILE [-o OUT]  create a standalone binary");
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
     }

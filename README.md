@@ -126,6 +126,19 @@ Every request has its own arena. `examples/web` is a guestbook with a form, and
 `cli/std/http.lume` has the types and functions of the package. There is no TLS:
 to be on the internet it needs a proxy in front.
 
+## Projects
+
+    lume new shop && cd shop
+    lume add words                  # by its name in the index
+    lume add greet --git https://github.com/you/greet
+    lume run
+    lume build                      # creates build/shop
+
+`lume.toml` says which packages a project uses and `lume.lock` the exact commit of
+each one. A package is a git repository with a `src/lib.lume`, created with `lume
+new NAME --lib` and published with `lume publish`, which pushes a version tag.
+`packages/README.md` explains how to give it a name. The index is still empty.
+
 ## Not there yet
 
 - `break`, user-defined functions with blocks, generics, channels.
@@ -144,6 +157,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 
 - `cli/src/syntax.rs`: lexer and parser
 - `cli/src/load.rs`: files and packages of a program
+- `cli/src/package.rs`: `lume.toml`, versions and fetching packages
 - `cli/src/check.rs`: types, value semantics, race checks, regions
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`

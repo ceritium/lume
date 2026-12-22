@@ -347,7 +347,7 @@ pub struct Scope {
     pub imports: std::collections::HashMap<String, String>,
 }
 
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "def", "end", "struct", "if", "elsif", "else", "unless", "while", "do", "return", "true", "false", "spawn",
     "parallel", "and", "or", "not", "then", "nil", "enum", "case", "when", "begin", "rescue",
 ];
