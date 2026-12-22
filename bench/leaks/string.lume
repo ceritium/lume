@@ -1,0 +1,8 @@
+# A string outside the loop is replaced on every turn.
+s = ""
+i = 0
+while i < 20_000
+  s = s + "x"
+  i += 1
+end
+puts s.size

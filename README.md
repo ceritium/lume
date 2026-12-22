@@ -41,6 +41,10 @@ memory arena per task and parallelism without data races.
 - The console never frees replaced functions or values of its variables.
 - Blocking work in `spawn` would occupy a core: tasks are not suspendable.
 
+## Contributing
+
+Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
+
 ## Source
 
 - `cli/src/syntax.rs`: lexer and parser

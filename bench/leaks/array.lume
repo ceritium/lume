@@ -1,0 +1,8 @@
+# An array outside the loop is replaced on every turn.
+xs = [0]
+i = 0
+while i < 200_000
+  xs = (0..100).map { |n| n + i }
+  i += 1
+end
+puts xs.sum

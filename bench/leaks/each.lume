@@ -1,0 +1,4 @@
+# The same problem through a block instead of `while`.
+last = ""
+(1..1_000_000).each { |i| last = "job #{i}" }
+puts last

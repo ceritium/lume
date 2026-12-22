@@ -1,0 +1,17 @@
+# The heap value lives inside a struct and is modified by a method.
+struct Session
+  user: String
+  hits: [Int]
+
+  def visit!(n: Int)
+    self.user = "user #{n}"
+    self.hits = [n, n + 1, n + 2]
+  end
+end
+session = Session.new("", [])
+i = 0
+while i < 1_000_000
+  session.visit!(i)
+  i += 1
+end
+puts session

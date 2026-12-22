@@ -1,0 +1,9 @@
+# A queue of constant size: memory use should be constant too.
+queue = ["start"]
+i = 0
+while i < 1_000_000
+  queue.push!("job #{i}")
+  queue.pop!
+  i += 1
+end
+puts queue
