@@ -1,0 +1,2 @@
+# The value that the loop replaces has no name outside of it.
+puts (1..1_000_000).reduce("") { |acc, i| "job #{i}" }

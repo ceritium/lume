@@ -16,8 +16,10 @@ memory arena per task and parallelism without data races.
     target/release/lume build examples/tour.lume -o tour   # standalone binary (needs cc)
     tests/run.sh                                     # tests
     cd bench && python3 run.py                       # benchmarks (needs go and ruby)
+    python3 bench/leaks.py                           # memory limits of long loops
 
-`LUME_THREADS=n` limits the number of cores.
+`LUME_THREADS=n` limits the number of cores. `LUME_ARENA_DEBUG=1` overwrites
+freed memory and makes loops free theirs on every turn, to expose bugs.
 
 ## How memory works
 
@@ -26,7 +28,12 @@ memory arena per task and parallelism without data races.
 - Strings and arrays live in the arena of the current task. There is no GC.
 - A function, loop body or block that cannot leak anything it allocated frees
   it all when it finishes. The compiler works that out (`Region` in `check.rs`).
+- A loop that replaces values held outside of it frees its garbage between
+  turns: after 1 MB, or as much as is alive, the live values move to new memory
+  and the rest is dropped (`runtime/src/evacuate.rs`).
 - Arrays are copied when stored somewhere else, so two variables never alias.
+  They are also copied when a block modifies the array it iterates over, or an
+  argument modifies an earlier one.
 - `par_map` and `spawn` give each task its own arena. Memory that results point
   to moves to the caller without copying; the rest is freed.
 
@@ -36,8 +43,8 @@ memory arena per task and parallelism without data races.
   functions with blocks, generics, modules, channels.
 - `parallel` blocks may only contain spawns.
 - No IO beyond `puts`, so there is no HTTP server.
-- A long loop that keeps replacing a string or array held outside the loop
-  accumulates garbage until its function returns. This is the main open problem.
+- A `map` whose block returns strings or arrays keeps the temporary values of
+  the block until its function returns, unless the block modifies outer variables.
 - The console never frees replaced functions or values of its variables.
 - Blocking work in `spawn` would occupy a core: tasks are not suspendable.
 
@@ -52,3 +59,4 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`
 - `runtime/src/lib.rs`: arenas, scheduler, strings
+- `runtime/src/evacuate.rs`: frees the garbage of long loops

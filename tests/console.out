@@ -20,3 +20,11 @@ error: line 1: index 200 out of bounds for array of size 100
 error: line 1: unknown name 'nope'
 error: line 1: division by zero
 => [2, 3]
+=> ["n1", "n2"]
+error: line 1: division by zero
+=> ["changed 1", "n2"]
+=> Bag#churn!(n: Int) -> Nil
+=> Bag(items: ["b1", "b2"])
+error: line 5: division by zero
+=> Bag(items: ["changed 1", "b2"])
+=> ["kept 100000"]

@@ -1,0 +1,259 @@
+# Loops that replace heap values held outside of them. Every loop allocates
+# more than 1 MB, so the runtime moves the live values at least once.
+struct Log
+  title: String
+  lines: [String]
+  rows: [[Int]]
+
+  def add!(n: Int)
+    self.title = "log #{n}"
+    self.lines[n % 3] = "line #{n}"
+    self.rows[0] = [n, n + 1]
+  end
+
+  # The loop runs inside the method and replaces what self points to.
+  def fill!(n: Int) -> String
+    i = 0
+    last = ""
+    while i < n
+      self.lines[0] = "first #{i}"
+      last = "last #{i}"
+      self.lines = [lines[0], "second #{i}"]
+      self.add_row!(i)
+      i += 1
+    end
+    last
+  end
+
+  def add_row!(i: Int)
+    self.rows.push!([i])
+    self.rows = [rows[-1]]
+  end
+
+  def bump_all!
+    lines.each { |l| self.lines.push!(l + "!") }
+  end
+end
+
+def join(a: [String], b: String) -> String
+  a.reduce(b) { |acc, x| acc + " " + x }
+end
+
+def find(limit: Int) -> String
+  s = ""
+  i = 0
+  while true
+    s = "found #{i}"
+    return s if i == limit
+    i += 1
+  end
+  s
+end
+
+n = 60_000
+# 1 KB, for loops whose live values grow: they need few turns
+pad = (1..7).reduce("01234567") { |acc, _| acc + acc }
+
+# an old array whose buffer and elements are new
+names = ["a", "b"]
+i = 0
+while i < n
+  names[i % 2] = "name #{i}"
+  names.push!("extra #{i}")
+  names.pop!
+  i += 1
+end
+puts names
+
+# a buffer extended in place from old into new memory
+packed = [7]
+last = ""
+i = 0
+while i < n
+  packed.push!(i) if i < 3
+  last = "after #{i}"
+  i += 1
+end
+puts "#{packed} #{last}"
+
+# an array that outgrows its buffer many times
+grown = ["zero"]
+grown.push!("one")
+i = 0
+while i < 2000
+  grown.push!("#{i} #{pad}")
+  i += 1
+end
+puts "#{grown.size} #{grown.sum(&.size)} #{grown[0]} #{grown[1]}"
+puts grown[1001] == "999 #{pad}" and grown[-1] == "1999 #{pad}"
+
+# nested values, with memory from before, during and after moves
+nested = [{id: 1, tags: ["old"]}, {id: 2, tags: ["old too"]}]
+i = 0
+while i < n
+  nested[i % 2] = {id: i, tags: [nested[(i + 1) % 2].tags[0], "new #{i}"]}
+  nested[0].tags.pop!
+  nested[0].tags.push!("pushed #{i}")
+  i += 1
+end
+puts nested
+
+# the array being iterated is modified and replaced
+xs = (1..50).map { |k| "x#{k}" }
+seen = ""
+xs.each { |x|
+  k = 0
+  while k < 2000
+    xs[k % xs.size] = "changed #{k}"
+    xs = ["replaced #{k}", "by #{x}"]
+    k += 1
+  end
+  seen = seen + x + " "
+}
+puts seen
+puts xs
+
+# parameters of enclosing blocks stay valid
+groups = [["a#{1}", "b#{1}"], ["a#{2}", "b#{2}"]]
+groups.each { |g|
+  (1..n).each { |k|
+    groups[0] = ["group #{k}"]
+    groups[1][0] = "changed #{k}"
+  }
+  puts g
+}
+puts groups
+
+# so do arguments that wait for the next one
+words = ["w#{1}", "w#{2}"]
+puts join(words, (1..n).reduce("") { |acc, k|
+  words[0] = "word #{k}"
+  words = ["other #{k}", acc]
+  "arg #{k}"
+})
+puts words
+puts words[(1..n).sum { |k|
+  words = ["index #{k}"]
+  0
+}]
+table = [["t#{0}"], ["t#{1}"]]
+table[(1..n).sum { |k|
+  table = [["row #{k}"], ["other row #{k}"]]
+  0
+}][0] = "written"
+puts table
+
+# an inner loop keeps what the outer one still needs
+outer = ""
+kept = [""]
+i = 0
+while i < 40
+  label = "label #{i}"
+  inner = ""
+  j = 0
+  while j < 3000
+    inner = "#{label} inner #{j}"
+    outer = inner
+    j += 1
+  end
+  kept.push!(label + "/" + inner)
+  i += 1
+end
+puts outer
+puts "#{kept.size} #{kept[1]} #{kept[40]}"
+
+# methods that modify self, from outside and inside the loop
+log = Log.new("", ["l0", "l1", "l2"], [[0]])
+logs = [log, log]
+i = 0
+while i < n
+  log.add!(i)
+  logs[i % 2].add!(i)
+  i += 1
+end
+puts log
+puts logs
+puts logs[1].fill!(n)
+puts logs[1]
+logs[1].bump_all!
+puts logs[1].lines
+
+# memory that finished tasks hand over
+results = [""]
+total = 0
+i = 0
+while i < 300
+  results = (1..20).par_map { |k| "result #{i} #{k}" }
+  a, b = parallel do
+    {spawn results.map { |r| r + "!" }, spawn find(50)}
+  end
+  results = [a[0], b, results[19]]
+  total += a.size
+  i += 1
+end
+puts "#{results} #{total}"
+
+# loops inside tasks
+puts (1..4).par_map { |t|
+  s = "task #{t}"
+  own = [s]
+  (1..n).each { |k| own = [s, "turn #{k}"] }
+  own
+}
+
+# leaving early
+puts find(n)
+last = ""
+puts (1..n).any? { |k|
+  last = "any #{k}"
+  k == 50_000
+}
+puts last
+
+# the value that a loop builds
+acc = (1..n).reduce({"", [0]}) { |acc, k| {"turn #{k}", [k, acc[1][0]]} }
+puts acc
+before = ""
+mapped = (1..2000).map { |k|
+  old = before
+  before = "#{k} #{pad}"
+  old
+}
+puts "#{mapped.size} #{mapped.sum(&.size)} #{mapped[0].size}"
+puts mapped[1000] == "1000 #{pad}" and mapped[-1] == "1999 #{pad}" and before == "2000 #{pad}"
+odd = ["o#{1}", "o#{2}", "o#{3}"].select { |o|
+  (1..n).each { |k| before = "s#{k}" }
+  before = before + o
+  o != "o2"
+}
+puts "#{odd} #{before}"
+
+# a string shared by many elements is moved once
+big = (1..11).reduce("0123456789") { |acc, _| acc + acc }
+shared = (1..500).map { |_| big }
+i = 0
+while i < n
+  shared[i % 500] = shared[(i + 1) % 500]
+  shared.push!("tmp #{i}")
+  shared.pop!
+  i += 1
+end
+puts shared.sum(&.size)
+
+# a condition that allocates
+i = 0
+while "turn #{i}" != "turn 60000"
+  i += 1
+end
+puts i
+# values large enough to have memory of their own
+numbers = (1..200_000).to_a
+text = (1..11).reduce(pad) { |acc, _| acc + acc }
+i = 0
+while i < 20
+  numbers = numbers.map { |k| k + 1 }
+  numbers.push!(i)
+  text = text + "x"
+  i += 1
+end
+puts "#{numbers.size} #{numbers.sum} #{numbers[0]} #{numbers[-1]} #{text.size}"

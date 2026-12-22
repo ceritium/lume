@@ -1,10 +1,15 @@
 #!/bin/sh
 # Runs every program both in memory and as a standalone binary, then the
-# compile-time and run-time errors and a console session.
+# compile-time and run-time errors and a console session. A second pass at the
+# same time uses the arena's debug mode, which exposes uses of freed memory.
 cd "$(dirname "$0")" || exit 1
 lume=../target/release/lume
 tmp=$(mktemp -d)
 bad=0
+if [ -z "$LUME_ARENA_DEBUG" ]; then
+  LUME_ARENA_DEBUG=1 ./run.sh > "$tmp/debug" 2>&1 &
+  debug=$!
+fi
 check() { if diff "$2" "$3" > "$tmp/diff"; then echo "ok    $1"; else echo "FAIL  $1"; cat "$tmp/diff"; bad=1; fi; }
 for f in *.lume; do
   n=${f%.lume}
@@ -17,5 +22,9 @@ while IFS='~' read -r code want; do
   if grep -qF -- "$want" "$tmp/got"; then echo "ok    $want"; else echo "FAIL  $code"; echo "  want: $want"; cat "$tmp/got"; bad=1; fi
 done < errors.txt
 $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
+if [ -n "$debug" ]; then
+  wait "$debug" || bad=1
+  sed -E 's/^(ok   |FAIL )/& [arena debug]/' "$tmp/debug"
+fi
 rm -rf "$tmp"
 exit $bad

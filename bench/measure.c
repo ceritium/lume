@@ -15,6 +15,9 @@ int main(int argc, char **argv) {
     if (p == 0) { execvp(argv[1], argv + 1); _exit(127); }
     wait4(p, &st, 0, &u);
     clock_gettime(CLOCK_MONOTONIC, &b);
+#ifdef __APPLE__
+    u.ru_maxrss /= 1024; /* macOS counts bytes */
+#endif
     fprintf(stderr, "%f %ld\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) / 1e9, u.ru_maxrss);
     return st != 0;
 }

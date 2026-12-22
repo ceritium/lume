@@ -6,8 +6,12 @@ use std::alloc::{alloc, dealloc, Layout};
 use std::cell::Cell;
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+mod evacuate;
+pub use evacuate::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;
 const MAX_CHUNK: usize = 4 * 1024 * 1024;
@@ -18,22 +22,48 @@ struct Chunk {
     size: usize,
 }
 unsafe impl Send for Chunk {}
+impl Chunk {
+    fn range(&self) -> Range<usize> {
+        self.base as usize..self.base as usize + self.size
+    }
+}
 impl Drop for Chunk {
     fn drop(&mut self) {
+        poison(self.range());
         unsafe { dealloc(self.base, Layout::from_size_align_unchecked(self.size, 16)) }
     }
 }
 
-/// Execution context of one task. Generated code reads `stack_limit` directly,
-/// so it must stay the first field.
+/// `LUME_ARENA_DEBUG=1` exposes uses of freed memory: it is overwritten, and
+/// loops free theirs on every turn.
+fn debug() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LUME_ARENA_DEBUG").is_some())
+}
+/// Small chunks make overwriting cheap and spread values over more of them.
+fn max_chunk() -> usize {
+    if debug() { FIRST_CHUNK } else { MAX_CHUNK }
+}
+fn poison(freed: Range<usize>) {
+    if debug() && !freed.is_empty() {
+        unsafe { std::ptr::write_bytes(freed.start as *mut u8, 0x5A, freed.len()) }
+    }
+}
+
+/// Execution context of one task. Generated code reads `stack_limit` and
+/// `bytes` directly, so they must stay the first fields.
 #[repr(C)]
 pub struct Ctx {
     stack_limit: usize,
+    /// Total size of `chunks`.
+    bytes: usize,
+    /// How much a loop may allocate before it has to free its garbage.
+    quota: usize,
     ptr: usize,
     end: usize,
     next_size: usize,
     chunks: Vec<Chunk>,
-    spare: Option<Chunk>,
+    spare: Vec<Chunk>,
     buffers: Vec<String>,
     pub error: Option<String>,
 }
@@ -75,11 +105,13 @@ impl Ctx {
     pub fn new() -> Self {
         Ctx {
             stack_limit: stack_limit(),
+            bytes: 0,
+            quota: MIN_QUOTA,
             ptr: 0,
             end: 0,
             next_size: FIRST_CHUNK,
             chunks: vec![],
-            spare: None,
+            spare: vec![],
             buffers: vec![],
             error: None,
         }
@@ -96,11 +128,11 @@ impl Ctx {
     }
     #[cold]
     fn add_chunk(&mut self, size: usize) {
-        let chunk = match self.spare.take() {
+        let chunk = match self.spare.pop() {
             Some(c) if c.size >= size => c,
             _ => {
                 let size = size.max(self.next_size);
-                self.next_size = (self.next_size * 2).min(MAX_CHUNK);
+                self.next_size = (self.next_size * 2).min(max_chunk());
                 let layout = Layout::from_size_align(size, 16).expect("allocation too large");
                 let base = unsafe { alloc(layout) };
                 if base.is_null() {
@@ -111,30 +143,37 @@ impl Ctx {
         };
         self.ptr = chunk.base as usize;
         self.end = self.ptr + chunk.size;
+        self.bytes += chunk.size;
         self.chunks.push(chunk);
     }
     fn mark(&self) -> (usize, usize) {
         (self.chunks.len(), self.ptr)
     }
     fn reset(&mut self, (count, ptr): (usize, usize)) {
+        let mut used = self.ptr;
         if self.chunks.len() > count {
+            self.bytes -= self.chunks[count..].iter().map(|c| c.size).sum::<usize>();
             let first = self.chunks.drain(count..).next();
             // Keep one small chunk around so that loops do not hit malloc.
-            self.spare = first.filter(|c| c.size <= MAX_CHUNK);
+            self.spare = first.into_iter().filter(|c| c.size <= MAX_CHUNK).collect();
+            self.spare.iter().for_each(|c| poison(c.range()));
+            used = self.chunks.last().map_or(0, |c| c.range().end);
         }
+        poison(ptr..used);
         self.ptr = ptr;
-        self.end = self.chunks.last().map_or(0, |c| c.base as usize + c.size);
+        self.end = self.chunks.last().map_or(0, |c| c.range().end);
     }
     /// Takes ownership of memory that a finished child task handed over.
     fn adopt(&mut self, chunks: Vec<Chunk>, ptr: usize) {
         if let Some(last) = chunks.last() {
             self.end = last.base as usize + last.size;
             self.ptr = ptr;
+            self.bytes += chunks.iter().map(|c| c.size).sum::<usize>();
             self.chunks.extend(chunks);
         }
     }
     pub fn arena_bytes(&self) -> usize {
-        self.chunks.iter().map(|c| c.size).sum()
+        self.bytes
     }
     pub fn clear_buffers(&mut self) {
         self.buffers.clear();

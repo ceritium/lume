@@ -1,6 +1,6 @@
 # 01. Stop long loops from accumulating memory
 
-Status: open
+Status: done
 
 ## Problem
 
@@ -56,12 +56,31 @@ If evacuation fails, write down why before trying another approach.
 
 ## Acceptance criteria
 
-- [ ] Every program in `bench/leaks/` meets its target and prints the same as before.
-- [ ] New `tests/loop_memory.lume` covers each trap above, with enough iterations
+- [x] Every program in `bench/leaks/` meets its target and prints the same as before.
+- [x] New `tests/loop_memory.lume` covers each trap above, with enough iterations
       to trigger the freeing code. Check the values, not just the memory.
-- [ ] A debug mode of the runtime fills freed memory with a pattern and frees at
+- [x] A debug mode of the runtime fills freed memory with a pattern and frees at
       every opportunity. All tests pass with it, which exposes use-after-free.
-- [ ] A script fails when a program in `bench/leaks/` exceeds its target.
-- [ ] The general definition of done in `AGENTS.md`.
+- [x] A script fails when a program in `bench/leaks/` exceeds its target.
+- [x] The general definition of done in `AGENTS.md`.
 
 Out of scope: garbage kept by the console between lines.
+
+## Result
+
+Evacuation works. Measured on an Apple Silicon Mac with 8 cores, best time of 5
+runs and highest peak memory. Linux has not been measured.
+
+| Program | Before | After | x10 iterations |
+|---|---|---|---|
+| `string.lume` | 193.9 MB, 0.024 s | 5.9 MB, 0.008 s | grows with its string |
+| `array.lume` | 161.2 MB, 0.029 s | 5.9 MB, 0.018 s | 5.9 MB |
+| `struct.lume` | 70.9 MB, 0.076 s | 6.0 MB, 0.073 s | 5.9 MB |
+| `queue.lume` | 24.9 MB, 0.068 s | 6.0 MB, 0.067 s | 6.0 MB |
+| `each.lume` | 24.9 MB, 0.068 s | 5.9 MB, 0.066 s | 6.0 MB |
+
+What makes it sound: at the end of a turn, only variables that the loop modifies
+can reach memory newer than the loop. Values without a name cannot, because
+`detach` in `check.rs` copies them if something modifies the array they come
+from. The exception is the previous value of `self` or of a console variable,
+which is visible again after an error, so it counts as alive too.

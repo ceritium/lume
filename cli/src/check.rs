@@ -1,8 +1,9 @@
 //! Type checker: turns the AST into a typed tree and enforces value
 //! semantics, read-only parameters and data-race freedom.
 use crate::syntax::*;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
@@ -136,7 +137,8 @@ pub enum TKind {
     Sqrt(Box<TExpr>),
     Abs(Box<TExpr>),
     If(Box<TExpr>, Box<TExpr>, Box<TExpr>),
-    While(Box<TExpr>, Box<TExpr>),
+    /// Condition, body and what the loop has to keep when it frees its garbage.
+    While(Box<TExpr>, Box<TExpr>, Option<Vec<Var>>),
     Return(Box<TExpr>),
     Call(String, Vec<TExpr>),
     CallBang(String, Place, Vec<TExpr>),
@@ -146,7 +148,7 @@ pub enum TKind {
     StrSize(Box<TExpr>),
     ToArray(Box<TExpr>),
     ToStr(Box<TExpr>),
-    Iter { op: IterOp, over: Box<TExpr>, params: Vec<Var>, init: Option<Box<TExpr>>, body: Box<TExpr> },
+    Iter { op: IterOp, over: Box<TExpr>, params: Vec<Var>, init: Option<Box<TExpr>>, body: Box<TExpr>, keep: Option<Vec<Var>> },
     ParMap(Box<TExpr>, Box<Task>),
     /// Runs every task, then evaluates the result, which reads the tasks'
     /// outputs from the paired variables.
@@ -645,10 +647,11 @@ impl<'a> Checker<'a> {
                 ok(ty, TKind::If(bx(c), bx(a), bx(b)))
             }
             Kind::While(c, body) => {
-                let c = self.want(c, &Ty::Bool)?;
                 let base = self.f.vars.len();
+                let c = self.want(c, &Ty::Bool)?;
                 let body = discard(self.body(body, None)?);
-                ok(Ty::Nil, TKind::While(bx(c), bx(region(body, base))))
+                let keep = survivors(&[&c, &body], base);
+                ok(Ty::Nil, TKind::While(bx(region(c, base)), bx(region(body, base)), keep))
             }
             Kind::Declare(n, ty, v) => {
                 let ty = self.ty(ty, line)?;
@@ -834,7 +837,7 @@ impl<'a> Checker<'a> {
             if self.prog.defs.contains_key(name) {
                 let sig = self.func(name, line)?;
                 let args = self.args(line, name, &sig.params, args, false)?;
-                return ok(sig.ret, TKind::Call(name.into(), args));
+                return ok(sig.ret, TKind::Call(name.into(), detach_all(args)));
             }
             return match (name, args) {
                 ("puts", [(None, e)]) => {
@@ -886,7 +889,7 @@ impl<'a> Checker<'a> {
                 let sig = self.func(&key, line)?;
                 let mut all = vec![r];
                 all.extend(self.args(line, name, &sig.params[1..], args, false)?);
-                return ok(sig.ret, TKind::Call(key, all));
+                return ok(sig.ret, TKind::Call(key, detach_all(all)));
             }
         }
         if name == "to_s" && args.is_empty() && !matches!(r.ty, Ty::Nil | Ty::Never) {
@@ -994,8 +997,13 @@ impl<'a> Checker<'a> {
                 if op == IterOp::Select { Ty::Array(Box::new(elem)) } else { Ty::Bool }
             }
         };
+        let mut keep = survivors(&[&body], base);
+        if op == IterOp::Reduce && ty.heap() && effects(&body, base).0 {
+            keep.get_or_insert_default();
+        }
+        let over = detach(over, init.iter().chain([&body]));
         let body = region_if_plain(body, base);
-        Ok(t(ty, line, TKind::Iter { op, over: bx(over), params, init: init.map(bx), body: bx(body) }))
+        Ok(t(ty, line, TKind::Iter { op, over: bx(over), params, init: init.map(bx), body: bx(body), keep }))
     }
 }
 
@@ -1068,31 +1076,106 @@ fn region_if_plain(e: TExpr, base: Var) -> TExpr {
 /// Wraps `e` in a region when it allocates and nothing it allocates can be
 /// reached afterwards through a variable older than `base`.
 fn region(e: TExpr, base: Var) -> TExpr {
-    let (mut allocs, mut escapes) = (false, false);
-    scan(&e, &mut |x| match &x.kind {
+    let (allocs, escapes) = effects(&e, base);
+    if allocs && escapes.is_empty() {
+        t(e.ty.clone(), e.line, TKind::Region(bx(e)))
+    } else {
+        e
+    }
+}
+/// The variables older than `base` that may point to memory allocated by the
+/// `parts` of a loop, or None when regions already free all of it.
+fn survivors(parts: &[&TExpr], base: Var) -> Option<Vec<Var>> {
+    let parts: Vec<_> = parts.iter().map(|e| effects(e, base)).collect();
+    let leaks = parts.iter().any(|(allocs, escapes)| *allocs && !escapes.is_empty());
+    leaks.then(|| parts.into_iter().flat_map(|p| p.1).collect::<BTreeSet<_>>().into_iter().collect())
+}
+/// Does `e` allocate, and which variables older than `base` does it make point
+/// to other memory?
+fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
+    let (mut allocs, mut escapes) = (false, BTreeSet::new());
+    scan(e, &mut |x| match &x.kind {
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
         TKind::Parallel(..) => allocs = true,
         TKind::Str(parts) => allocs |= parts.iter().any(|p| matches!(p, TStr::Code(_))),
         TKind::Bin("+", ..) => allocs |= x.ty == Ty::Str,
         TKind::Iter { op: IterOp::Map | IterOp::Select, .. } => allocs = true,
         TKind::Call(..) => allocs |= x.ty.heap(),
-        TKind::Set(p, v) => escapes |= p.root < base && v.ty.heap(),
-        TKind::Let(v, e) => escapes |= *v < base && e.ty.heap(),
+        TKind::Set(p, v) if v.ty.heap() => _ = escapes.insert(p.root),
+        TKind::Let(v, e) if e.ty.heap() => _ = escapes.insert(*v),
         TKind::Push(p, _) => {
             allocs = true;
-            escapes |= p.root < base;
+            escapes.insert(p.root);
         }
         TKind::CallBang(_, p, _) => {
             allocs = true;
-            escapes |= p.root < base && p.ty.heap();
+            if p.ty.heap() {
+                escapes.insert(p.root);
+            }
         }
         _ => {}
     });
-    if allocs && !escapes {
-        t(e.ty.clone(), e.line, TKind::Region(bx(e)))
+    escapes.retain(|v| *v < base);
+    (allocs, escapes)
+}
+
+/// The slots of variables that the value of `e` still points into.
+fn borrows(e: &TExpr) -> Vec<(Var, Range<usize>)> {
+    match &e.kind {
+        TKind::Local(v) => vec![(*v, 0..e.ty.slots())],
+        TKind::Field(a, off) => {
+            let mut from = borrows(a);
+            // After an index the slots are those of the whole array.
+            for (_, r) in from.iter_mut().filter(|(_, r)| r.len() == a.ty.slots()) {
+                *r = r.start + off..r.start + off + e.ty.slots();
+            }
+            from
+        }
+        TKind::Index(a, _) | TKind::Region(a) => borrows(a),
+        TKind::Seq(items) => borrows(items.last().unwrap()),
+        TKind::If(_, a, b) => [borrows(a), borrows(b)].concat(),
+        _ => vec![],
+    }
+}
+/// The slots of its variable that writing to `p` changes.
+fn written(p: &Place) -> Range<usize> {
+    let mut at = 0;
+    for s in &p.steps {
+        match s {
+            Step::Field(off) => at += off,
+            Step::Index(..) => return at..at + 1,
+        }
+    }
+    at..at + p.ty.slots()
+}
+/// Can `later` modify an array that the value of `e` points to?
+pub fn clashes(e: &TExpr, later: &TExpr) -> bool {
+    let held = if e.ty.has_array() { borrows(e) } else { vec![] };
+    let mut found = false;
+    scan(later, &mut |x| {
+        if let TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::CallBang(_, p, _) = &x.kind {
+            let w = written(p);
+            found |= held.iter().any(|(v, r)| *v == p.root && r.start < w.end && w.start < r.end);
+        }
+    });
+    found
+}
+/// Copies an array that `later` modifies while the value of `e` is in use.
+/// Loops rely on this: values without a name never point to newer memory.
+fn detach<'a>(e: TExpr, later: impl IntoIterator<Item = &'a TExpr>) -> TExpr {
+    if later.into_iter().any(|l| clashes(&e, l)) {
+        consume(e)
     } else {
         e
     }
+}
+fn detach_all(mut args: Vec<TExpr>) -> Vec<TExpr> {
+    let mut out = vec![];
+    while !args.is_empty() {
+        let e = args.remove(0);
+        out.push(detach(e, &args));
+    }
+    out
 }
 pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
     f(e);
@@ -1110,7 +1193,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             }
         }),
         TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) => v.iter().for_each(|e| scan(e, f)),
-        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b) => {
+        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) => {
             scan(a, f);
             scan(b, f);
         }

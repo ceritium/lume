@@ -1,0 +1,13 @@
+# Many references to one string: moving it must not multiply it.
+all = [""]
+i = 0
+while i < 200_000
+  if i % 2000 == 0
+    long = (1..11).reduce("01234567") { |acc, _| acc + acc }
+    all = (1..1000).map { |_| long }
+  end
+  all.push!("job #{i}")
+  all.pop!
+  i += 1
+end
+puts all.sum(&.size)

@@ -1,0 +1,7 @@
+# The condition of the loop allocates, not its body.
+last = "job #{1_000_000}"
+i = 0
+while "job #{i}" != last
+  i += 1
+end
+puts i
