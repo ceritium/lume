@@ -1,0 +1,8 @@
+10.0
+4
+200 Response(status: 200, headers: {"content-type" => "text/html; charset=utf-8"}, body: "<p>", file: nil) Response(note: "mine") 2
+1 0 1 0
+José 1 nil nil
+15
+division by zero
+error: modules/shapes.lume: line 13: division by zero

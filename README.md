@@ -109,12 +109,28 @@ in `!`. `cli/src/natives.rs` lists those of strings.
 `File` has `read`, `write`, `append`, `delete`, `exists?` and `list`. There are also
 `gets`, `env`, `arguments`, `now`, `random` and `sleep`.
 
+## Files, packages and the web
+
+`require "./orders"` adds a file to the program. `import http` makes a package
+available, and its functions and types are used as `http.name`:
+
+    import http
+    http.serve(3000) { |req|
+      case req.path
+      when "/" then http.html("<h1>Hello #{(req.query["name"] || "you").escape_html}</h1>")
+      else http.static("public", req.path) || http.not_found
+      end
+    }
+
+Every request has its own arena. `examples/web` is a guestbook with a form, and
+`cli/std/http.lume` has the types and functions of the package. There is no TLS:
+to be on the internet it needs a proxy in front.
+
 ## Not there yet
 
-- `break`, user-defined
-  functions with blocks, generics, modules, channels.
+- `break`, user-defined functions with blocks, generics, channels.
 - `parallel` blocks may only contain spawns.
-- There is no HTTP server.
+- Tasks cannot share data that changes, so a server keeps its data in files.
 - A `map` whose block returns strings or arrays keeps the temporary values of
   the block until its function returns, unless the block modifies outer variables.
 - The console never frees replaced functions or values of its variables.
@@ -127,10 +143,12 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 ## Source
 
 - `cli/src/syntax.rs`: lexer and parser
+- `cli/src/load.rs`: files and packages of a program
 - `cli/src/check.rs`: types, value semantics, race checks, regions
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`
 - `runtime/src/lib.rs`: arenas, scheduler, strings
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
+- `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

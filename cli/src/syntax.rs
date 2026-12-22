@@ -1,5 +1,4 @@
 //! Lexer, AST and parser.
-use std::fmt;
 
 pub type Res<T> = Result<T, Error>;
 #[derive(Debug, Clone)]
@@ -9,10 +8,16 @@ pub struct Error {
     /// The input ended too early, so the console should ask for more lines.
     pub incomplete: bool,
 }
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "line {}: {}", self.line, self.msg)
+impl Error {
+    /// `names` are those of the files of the program.
+    pub fn show(&self, names: &[String]) -> String {
+        lume_runtime::place(self.line as i64, &self.msg, names)
     }
+}
+/// Lines carry the number of their file in the highest bits.
+pub const MAX_FILES: usize = 1 << (32 - lume_runtime::LINE_BITS);
+pub fn file_of(line: u32) -> u32 {
+    line >> lume_runtime::LINE_BITS
 }
 pub fn err<T>(line: u32, msg: impl Into<String>) -> Res<T> {
     Err(Error { line, msg: msg.into(), incomplete: false })
@@ -325,6 +330,21 @@ pub struct File {
     pub structs: Vec<StructDef>,
     pub defs: Vec<Def>,
     pub main: Body,
+    pub requires: Vec<(u32, String)>,
+    pub imports: Vec<Import>,
+}
+#[derive(Debug)]
+pub struct Import {
+    pub line: u32,
+    pub name: String,
+    pub alias: String,
+}
+/// What the names in a file refer to.
+#[derive(Debug, Default, Clone)]
+pub struct Scope {
+    /// The package that the file belongs to, or nothing for the program itself.
+    pub package: String,
+    pub imports: std::collections::HashMap<String, String>,
 }
 
 const KEYWORDS: &[&str] = &[
@@ -337,15 +357,26 @@ pub struct Parser {
     pos: usize,
 }
 
-pub fn parse(src: &str) -> Res<File> {
-    let mut p = Parser { toks: lex(src, 1)?, pos: 0 };
+pub fn parse(src: &str, file: u32) -> Res<File> {
+    let mut p = Parser { toks: lex(src, file << lume_runtime::LINE_BITS | 1)?, pos: 0 };
     let mut file = File::default();
     loop {
         p.newlines();
         if p.peek() == &Tok::Eof {
             return Ok(file);
         }
-        if p.kw("struct") {
+        let line = p.line();
+        if let (true, Tok::Str(parts)) = (p.is_kw("require"), p.peek2().clone()) {
+            let [StrTok::Lit(path)] = parts.as_slice() else { return err(line, "the path of a require has to be plain text") };
+            file.requires.push((line, path.clone()));
+            p.next();
+            p.next();
+        } else if let (true, Tok::Ident(name)) = (p.is_kw("import"), p.peek2().clone()) {
+            p.next();
+            p.next();
+            let alias = if p.kw("as") { p.ident("another name for the package")? } else { name.clone() };
+            file.imports.push(Import { line, name, alias });
+        } else if p.kw("struct") {
             p.struct_def(&mut file)?;
         } else if p.kw("enum") {
             let e = p.enum_def(&mut file)?;
@@ -591,6 +622,14 @@ impl Parser {
         Ok(if self.op("?") { TypeAst::Opt(Box::new(t)) } else { t })
     }
     fn plain_type(&mut self) -> Res<TypeAst> {
+        if let (Tok::Ident(package), Tok::Op(".")) = (self.peek().clone(), self.peek2()) {
+            self.next();
+            self.next();
+            let Tok::Const(n) = self.peek().clone() else { return self.unexpected("a type") };
+            self.next();
+            let name = TypeAst::Name(format!("{package}.{}", n.trim_end_matches('?')));
+            return Ok(if n.ends_with('?') { TypeAst::Opt(Box::new(name)) } else { name });
+        }
         match self.peek().clone() {
             Tok::Const(n) => {
                 self.next();
@@ -897,7 +936,12 @@ impl Parser {
         let mut e = self.primary()?;
         loop {
             let line = self.line();
-            if self.op(".") {
+            if let (Kind::Name(package), true, Tok::Const(n)) = (&e.kind, self.is_op("."), self.peek2().clone()) {
+                // A type of a package: http.Response
+                self.next();
+                self.next();
+                e = Expr { line, kind: Kind::Const(format!("{package}.{n}")) };
+            } else if self.op(".") {
                 let name = match self.peek().clone() {
                     // A variant: Payment.Card("4242")
                     Tok::Const(n) if matches!(e.kind, Kind::Const(_)) => {

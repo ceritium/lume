@@ -1,5 +1,6 @@
 mod check;
 mod codegen;
+mod load;
 mod natives;
 mod syntax;
 
@@ -9,6 +10,7 @@ use cranelift_codegen::settings::{self, Configurable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
+use load::Loader;
 use lume_runtime as rt;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -31,18 +33,17 @@ fn jit() -> Backend<JITModule> {
         rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_cmp rt_str_size
         rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
         rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_clock
-        rt_error rt_raise rt_buf_depth rt_rescue rt_parallel);
+        rt_error rt_raise rt_buf_depth rt_rescue rt_serve rt_parallel);
     rt::NATIVES.iter().for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
 }
 
 /// Checks and compiles a whole file with direct calls. Returns its main function.
-fn compile_file<M: Module>(be: &mut Backend<M>, src: &str) -> syntax::Res<cranelift_module::FuncId> {
-    let file = syntax::parse(src)?;
+fn compile_file<M: Module>(be: &mut Backend<M>, path: &Path, src: &str, files: &mut Loader) -> syntax::Res<cranelift_module::FuncId> {
     let mut prog = Program::default();
-    prog.add(&file);
+    let body = files.main(src, path.parent().unwrap_or(Path::new("")), &mut prog)?;
     let funcs = check_all(&prog)?;
-    let main = Checker::new(&prog)?.main(&file.main, &[], false)?;
+    let main = Checker::new(&prog)?.main(&body, &[], false)?;
     let mut ids = vec![];
     for (name, f) in &funcs {
         let id = be.declare(name, &f.sig);
@@ -57,11 +58,17 @@ fn compile_file<M: Module>(be: &mut Backend<M>, src: &str) -> syntax::Res<cranel
     Ok(id)
 }
 
-fn build(src: &str, out: &Path) -> Result<(), String> {
+/// An error with the name of its file.
+fn show(main: &Path, e: &syntax::Error, files: &Loader) -> String {
+    let msg = e.show(&files.names);
+    if syntax::file_of(e.line) == 0 { format!("{}: {msg}", main.display()) } else { msg }
+}
+
+fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), String> {
     let builder = ObjectBuilder::new(isa(true), "lume", default_libcall_names()).map_err(|e| e.to_string())?;
     let mut be = Backend::new(ObjectModule::new(builder));
-    let main = compile_file(&mut be, src).map_err(|e| e.to_string())?;
-    // int main() { return rt_run_main(lume_main); }
+    let main = compile_file(&mut be, path, src, files).map_err(|e| show(path, &e, files))?;
+    // int main() { rt_files(names); return rt_run_main(lume_main); }
     {
         use cranelift_codegen::ir::{types::*, AbiParam, InstBuilder};
         let mut sig = be.module.make_signature();
@@ -76,6 +83,14 @@ fn build(src: &str, out: &Path) -> Result<(), String> {
         let mut b = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fctx);
         let block = b.create_block();
         b.switch_to_block(block);
+        let names = be.literal(&files.names.join("\n"));
+        let mut files_sig = be.module.make_signature();
+        files_sig.params.push(AbiParam::new(I64));
+        let set_files = be.module.declare_function("rt_files", Linkage::Import, &files_sig).unwrap();
+        let names = be.module.declare_data_in_func(names, b.func);
+        let names = b.ins().symbol_value(I64, names);
+        let set_files = be.module.declare_func_in_func(set_files, b.func);
+        b.ins().call(set_files, &[names]);
         let entry = be.module.declare_func_in_func(main, b.func);
         let entry = b.ins().func_addr(I64, entry);
         let run = be.module.declare_func_in_func(run, b.func);
@@ -116,6 +131,7 @@ struct Global {
 struct Console {
     be: Backend<JITModule>,
     prog: Program,
+    files: Loader,
     globals: BTreeMap<String, Global>,
     ctx: rt::Ctx,
 }
@@ -125,14 +141,15 @@ impl Console {
         rt::catch_interrupts();
         let mut be = jit();
         be.interrupt = Some(rt::INTERRUPTED.as_ptr() as usize);
-        Console { be, prog: Program::default(), globals: BTreeMap::new(), ctx: rt::Ctx::new() }
+        Console { be, prog: Program::default(), files: Loader::default(), globals: BTreeMap::new(), ctx: rt::Ctx::new() }
     }
-    fn eval(&mut self, src: &str) -> syntax::Res<()> {
-        let file = syntax::parse(src)?;
+    /// `dir` is where the `require`s of the code start from.
+    fn eval(&mut self, src: &str, dir: &Path) -> syntax::Res<()> {
         let mut prog = self.prog.clone();
-        prog.add(&file);
-        for s in &file.structs {
-            let changed = self.prog.structs.get(&s.name).is_some_and(|old| old.fields != s.fields || old.variants != s.variants);
+        let body = self.files.main(src, dir, &mut prog)?;
+        rt::set_files(self.files.names.clone());
+        for (name, s) in &prog.structs {
+            let changed = self.prog.structs.get(name).is_some_and(|old| old.fields != s.fields || old.variants != s.variants);
             if changed {
                 return syntax::err(s.line, format!("{} already exists with other fields; restart the console to change them", s.name));
             }
@@ -140,10 +157,10 @@ impl Console {
         // Nothing is installed unless the whole program still type checks.
         let funcs = check_all(&prog)?;
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
-        let main = Checker::new(&prog)?.main(&file.main, &globals, true)?;
+        let main = Checker::new(&prog)?.main(&body, &globals, true)?;
         let signature_changed =
             funcs.iter().any(|(n, f)| self.be.funcs.get(n).is_some_and(|(_, old)| *old != f.sig));
-        let defined: Vec<String> = file.defs.iter().map(def_key).collect();
+        let defined = prog.added.clone();
         for (name, f) in &funcs {
             let cell = match self.be.funcs.get(name) {
                 Some((Callee::Cell(c), _)) => *c,
@@ -177,8 +194,8 @@ impl Console {
             let code = self.be.module.get_finalized_function(id) as usize;
             unsafe { (*(cell as *const std::sync::atomic::AtomicUsize)).store(code, std::sync::atomic::Ordering::Release) };
         }
-        for name in defined {
-            println!("=> {}", describe(&name, &self.be.funcs[&name].1));
+        for name in defined.iter().filter(|n| self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
+            println!("=> {}", describe(name, &self.be.funcs[name].1));
         }
         let entry: Entry = unsafe { std::mem::transmute(self.be.module.get_finalized_function(entry)) };
         rt::INTERRUPTED.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -191,7 +208,7 @@ impl Console {
         Ok(())
     }
     fn type_of(&self, src: &str) -> syntax::Res<Ty> {
-        let file = syntax::parse(&format!("({src})"))?;
+        let file = syntax::parse(&format!("({src})"), 0)?;
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
         let f = Checker::new(&self.prog)?.main(&file.main, &globals, true)?;
         let mut ty = Ty::Nil;
@@ -209,10 +226,13 @@ impl Console {
             ":mem" => println!("=> {} KB in the console arena", self.ctx.arena_bytes() / 1024),
             ":type" => match self.type_of(arg) {
                 Ok(t) => println!("=> {t}"),
-                Err(e) => println!("error: {e}"),
+                Err(e) => println!("error: {}", e.show(&self.files.names)),
             },
             ":load" => match std::fs::read_to_string(arg.trim()) {
-                Ok(src) => self.eval(&src).unwrap_or_else(|e| println!("error: {e}")),
+                Ok(src) => {
+                    let dir = Path::new(arg.trim()).parent().unwrap_or(Path::new("")).to_path_buf();
+                    self.eval(&src, &dir).unwrap_or_else(|e| println!("error: {}", e.show(&self.files.names)))
+                }
                 Err(e) => println!("error: {e}"),
             },
             _ => println!(":type EXPR   show a type without running it\n:load FILE   run a file here\n:mem         memory held by the console\n:quit        leave"),
@@ -241,9 +261,9 @@ impl Console {
             }
             pending.push_str(&line);
             pending.push('\n');
-            match self.eval(&pending) {
+            match self.eval(&pending, Path::new("")) {
                 Err(e) if e.incomplete => continue,
-                Err(e) => println!("error: {e}"),
+                Err(e) => println!("error: {}", e.show(&self.files.names)),
                 Ok(()) => {}
             }
             let _ = rl.add_history_entry(pending.trim_end());
@@ -266,10 +286,11 @@ fn main() {
             std::process::exit(2)
         })
     };
-    let fail = |file: &str, e: &dyn std::fmt::Display| -> ! {
-        eprintln!("{file}: {e}");
+    let fail = |msg: String| -> ! {
+        eprintln!("{msg}");
         std::process::exit(1)
     };
+    let mut files = Loader::default();
     match args[..] {
         [] | ["console"] => {
             rt::init_threads();
@@ -281,14 +302,15 @@ fn main() {
         ["run", file, ref rest @ ..] => {
             let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
             let mut be = jit();
-            let id = compile_file(&mut be, &read(file)).unwrap_or_else(|e| fail(file, &e));
+            let id = compile_file(&mut be, Path::new(file), &read(file), &mut files).unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
+            rt::set_files(files.names);
             be.module.finalize_definitions().unwrap();
             let entry: Entry = unsafe { std::mem::transmute(be.module.get_finalized_function(id)) };
             std::process::exit(rt::run_main(entry));
         }
         ["build", file] | ["build", file, "-o", _] => {
             let out = if args.len() == 4 { args[3].into() } else { Path::new(file).with_extension("") };
-            build(&read(file), &out).unwrap_or_else(|e| fail(file, &e));
+            build(Path::new(file), &read(file), &out, &mut files).unwrap_or_else(|e| fail(e));
         }
         _ => {
             eprintln!("usage: lume                      open the console\n       lume run FILE [ARGS...]   compile in memory and run\n       lume build FILE [-o OUT]  create a standalone binary");

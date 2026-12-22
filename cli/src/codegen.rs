@@ -50,6 +50,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_raise", &[PTR, I64, PTR], &[]),
     ("rt_buf_depth", &[PTR], &[I64]),
     ("rt_rescue", &[PTR, I64], &[PTR]),
+    ("rt_serve", &[PTR, I64, PTR, I64, PTR, PTR], &[I64]),
     ("rt_parallel", &[PTR, I64, PTR, PTR, I64, I64], &[I64]),
 ];
 const OVERFLOW: i64 = 0;
@@ -77,6 +78,7 @@ struct Outlined {
 enum OutlinedKind {
     ParMap { over: Ty, task: Box<Task> },
     Spawns(Vec<(Var, Task)>),
+    Serve(Box<Task>),
 }
 
 pub struct Backend<M: Module> {
@@ -169,7 +171,7 @@ impl<M: Module> Backend<M> {
         sig.returns.push(AbiParam::new(I64));
         self.module.declare_function(&format!("task.{}", self.counter), Linkage::Local, &sig).unwrap()
     }
-    fn literal(&mut self, s: &str) -> DataId {
+    pub fn literal(&mut self, s: &str) -> DataId {
         if let Some(id) = self.literals.get(s) {
             return *id;
         }
@@ -517,6 +519,15 @@ impl<M: Module> Gen<'_, '_, M> {
                     g.store_all(&vals, at, 0);
                 });
             }
+            // Here the other parameters are the request and where the response goes.
+            OutlinedKind::Serve(task) => {
+                self.line = task.body.line;
+                let param = task.param.unwrap();
+                let request = self.load_all(&o.vars[param].ty, start, 0);
+                self.set_var(param, &request);
+                let response = self.expr(&task.body);
+                self.store_all(&response, end, 0);
+            }
             OutlinedKind::Spawns(tasks) => {
                 let out = self.load(PTR, env, off);
                 let mut at = 0;
@@ -763,7 +774,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.show(&Ty::Int, &v[1..], true, limit);
             }
             Ty::Tuple(items) | Ty::Struct(_, items) => {
-                let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{n}("), ")") } else { ("{".into(), "}") };
+                let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{}(", n.rsplit('.').next().unwrap()), ")") } else { ("{".into(), "}") };
                 let mut at = 0;
                 for (i, (n, t)) in items.iter().enumerate() {
                     let sep = if i == 0 { open.as_str() } else { ", " };
@@ -1337,6 +1348,23 @@ impl<M: Module> Gen<'_, '_, M> {
                     self.set_var(*v, &vals);
                 }
                 self.expr(result)
+            }
+            TKind::Serve(port, host, task) => {
+                let (port, host) = (self.expr(port)[0], self.expr(host)[0]);
+                let env = self.environment(&task.captures, &[]);
+                let id = self.be.declare_task();
+                self.be.pending.push(Outlined {
+                    id,
+                    vars: self.infos.to_vec(),
+                    captures: task.captures.clone(),
+                    kind: OutlinedKind::Serve(task.clone()),
+                });
+                let f = self.be.module.declare_func_in_func(id, self.b.func);
+                let f = self.b.ins().func_addr(PTR, f);
+                let line = self.int(e.line as i64);
+                let status = self.rt_ctx("rt_serve", &[port, host, line, f, env]).unwrap();
+                self.check_status(status);
+                vec![]
             }
             TKind::Puts(a) => {
                 // Interpolated text goes straight to the output buffer.

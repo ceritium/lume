@@ -7,7 +7,7 @@ them, so that he can overrule any of them.
 ## Order of work
 
 One pull request each: hashes (05), strings and arrays (06), errors and files
-(07), modules (08), HTTP server (09), packages (10).
+(07), modules and HTTP server (08), packages (09).
 
 ## Hashes
 
@@ -50,3 +50,32 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - `File.read` and the like raise an error when they fail. Text has to be UTF-8.
 - `def self.name` defines a function of a type, called `Type.name(...)`.
 - Enums can have methods, declared after their variants.
+
+## Modules
+
+- `require "./orders"` adds a file, as if it were part of the one that asks for
+  it. Its path is relative to that file.
+- `import http` makes a package available as `http.name`, and `import http as web`
+  under another name. Unlike in Ruby, names of packages never mix with those of
+  the program, so two packages can both define `Response`.
+- Only the main file can have loose statements. Otherwise the order in which
+  files load would change what a program does.
+- Everything in a package is public for now.
+
+## HTTP server
+
+- It is a package that comes with the compiler. Its types and helpers are written
+  in Lume, in `cli/std/http.lume`; reading and writing requests is in the runtime.
+- It is written by hand, without new dependencies: HTTP/1.1 with connections
+  that stay open, no TLS and no HTTP/2. In production it goes behind a proxy
+  such as Caddy or nginx.
+- Each connection has a thread and each request an arena. Tasks that can be
+  suspended would allow many more connections, but nothing needs them yet.
+- It listens on 127.0.0.1 unless `host:` says otherwise.
+- The block cannot modify variables from outside, like that of `par_map`. Data
+  that has to last goes to files for now.
+- An error while answering is a 500 and a line on standard error, never the text
+  of the error in the page.
+- Limits: 1000 connections, 64 KB of headers, 10 MB of body, 30 seconds to
+  receive a request. Forms with files (`multipart`) are not supported.
+- `http.static(folder, path)` never leaves the folder or shows hidden files.

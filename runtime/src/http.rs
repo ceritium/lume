@@ -1,0 +1,391 @@
+//! A small HTTP/1.1 server. Every connection has a thread and every request an
+//! arena, which is freed once the response is sent.
+use crate::natives::{url_decode, Call};
+use crate::{new_str, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx, Hash, INTERRUPTED};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MAX_CONNECTIONS: usize = 1000;
+const MAX_HEAD: usize = 64 * 1024;
+const MAX_BODY: usize = 10 * 1024 * 1024;
+/// How long to wait for the next request, for a whole one, and for a client that
+/// does not read its response.
+const IDLE: Duration = Duration::from_secs(10);
+const WHOLE: Duration = Duration::from_secs(30);
+const WRITE: Duration = Duration::from_secs(30);
+/// How often waiting threads look at the clock and at Ctrl+C.
+const TICK: Duration = Duration::from_millis(200);
+
+type Handler = unsafe extern "C" fn(*mut Ctx, *const u64, *const u64, *mut u64) -> i64;
+#[derive(Clone, Copy)]
+struct Job {
+    handler: Handler,
+    env: *const u64,
+}
+/// The variables that the block captures are read-only while the server runs.
+unsafe impl Send for Job {}
+
+struct Request {
+    verb: String,
+    target: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    keep: bool,
+}
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|h| h.0 == name).map(|h| h.1.as_str())
+    }
+}
+enum Stop {
+    /// The client left, or it is better to close without an answer.
+    Close,
+    Refuse(u16),
+}
+
+fn stopped() -> bool {
+    INTERRUPTED.load(Ordering::Relaxed)
+}
+fn token(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+struct Connection {
+    stream: TcpStream,
+    /// What has arrived and is not used yet.
+    data: Vec<u8>,
+}
+impl Connection {
+    fn fill(&mut self, until: Instant) -> Result<(), Stop> {
+        let mut part = [0; 16 * 1024];
+        loop {
+            if stopped() || Instant::now() >= until {
+                return Err(if self.data.is_empty() { Stop::Close } else { Stop::Refuse(408) });
+            }
+            match self.stream.read(&mut part) {
+                Ok(0) => return Err(Stop::Close),
+                Ok(n) => {
+                    self.data.extend(&part[..n]);
+                    return Ok(());
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+                Err(_) => return Err(Stop::Close),
+            }
+        }
+    }
+    fn request(&mut self) -> Result<Request, Stop> {
+        if self.data.is_empty() {
+            self.fill(Instant::now() + IDLE)?;
+        }
+        let until = Instant::now() + WHOLE;
+        let mut seen = 0;
+        let end = loop {
+            if let Some(i) = self.data[seen..].windows(4).position(|w| w == b"\r\n\r\n") {
+                break seen + i;
+            }
+            if self.data.len() > MAX_HEAD {
+                return Err(Stop::Refuse(431));
+            }
+            seen = self.data.len().saturating_sub(3);
+            self.fill(until)?;
+        };
+        if end > MAX_HEAD {
+            return Err(Stop::Refuse(431));
+        }
+        let head = String::from_utf8_lossy(&self.data[..end]).into_owned();
+        self.data.drain(..end + 4);
+        let mut request = parse_head(&head).map_err(Stop::Refuse)?;
+        let size = match request.header("content-length") {
+            None => 0,
+            Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => n.parse().unwrap_or(usize::MAX),
+            Some(_) => return Err(Stop::Refuse(400)),
+        };
+        if size > MAX_BODY {
+            return Err(Stop::Refuse(413));
+        }
+        if size > self.data.len() && request.header("expect").is_some_and(|e| e.eq_ignore_ascii_case("100-continue")) {
+            self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(|_| Stop::Close)?;
+        }
+        while self.data.len() < size {
+            self.fill(until)?;
+        }
+        request.body = self.data.drain(..size).collect();
+        Ok(request)
+    }
+}
+
+/// Strict on purpose: servers and proxies that read a request differently can be
+/// made to see different requests.
+fn parse_head(head: &str) -> Result<Request, u16> {
+    let mut lines = head.split("\r\n");
+    let first: Vec<&str> = lines.next().unwrap_or("").split(' ').collect();
+    let [verb, target, version] = first[..] else { return Err(400) };
+    if !token(verb) || !target.starts_with('/') || head.contains('\0') {
+        return Err(400);
+    }
+    let modern = match version {
+        "HTTP/1.1" => true,
+        "HTTP/1.0" => false,
+        _ => return Err(505),
+    };
+    let mut headers: Vec<(String, String)> = vec![];
+    for line in lines {
+        let (name, value) = line.split_once(':').filter(|(n, _)| token(n)).ok_or(400u16)?;
+        if value.contains(['\r', '\n']) {
+            return Err(400);
+        }
+        let (name, value) = (name.to_ascii_lowercase(), value.trim_matches([' ', '\t']));
+        match headers.iter_mut().find(|h| h.0 == name) {
+            Some(_) if matches!(name.as_str(), "content-length" | "host") => return Err(400),
+            Some(h) => h.1 += &format!("{} {value}", if name == "cookie" { ";" } else { "," }),
+            None => headers.push((name, value.into())),
+        }
+    }
+    let mut request = Request { verb: verb.into(), target: target.into(), headers, body: vec![], keep: modern };
+    if modern && request.header("host").is_none() {
+        return Err(400);
+    }
+    if request.header("transfer-encoding").is_some() {
+        return Err(501);
+    }
+    let connection = request.header("connection").unwrap_or("").to_ascii_lowercase();
+    if connection.split(',').any(|c| c.trim() == "close") {
+        request.keep = false;
+    }
+    Ok(request)
+}
+
+/// `a=1&b=2`. A name that comes twice keeps its last value.
+fn pairs(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
+    s.split('&').filter(|p| !p.is_empty()).map(|p| {
+        let (k, v) = p.split_once('=').unwrap_or((p, ""));
+        (url_decode(k, true), url_decode(v, true))
+    })
+}
+unsafe fn hash(ctx: &mut Ctx, items: impl Iterator<Item = (String, String)>) -> u64 {
+    let h = rt_hash_new(ctx, 0, 2);
+    for (k, v) in items {
+        let (k, v) = (new_str(ctx, &[&k]) as u64, new_str(ctx, &[&v]) as u64);
+        *rt_hash_entry(ctx, &mut *h, k, 1, 2).add(1) = v;
+    }
+    h as u64
+}
+
+fn reason(status: i64) -> &'static str {
+    match status {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        303 => "See Other",
+        304 => "Not Modified",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        413 => "Content Too Large",
+        422 => "Unprocessable Content",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        503 => "Service Unavailable",
+        505 => "HTTP Version Not Supported",
+        _ => "Status",
+    }
+}
+/// `Wed, 23 Dec 2026 09:20:45 GMT`
+fn date(seconds: u64) -> String {
+    let iso = crate::natives::iso(seconds);
+    let month = iso[5..7].parse::<usize>().unwrap_or(1) - 1;
+    let day = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(seconds / 86400 % 7) as usize];
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{day}, {} {} {} {} GMT", &iso[8..10], names[month], &iso[..4], &iso[11..19])
+}
+fn send(stream: &mut TcpStream, status: i64, headers: &str, size: u64, keep: bool, body: Option<&mut dyn Read>) -> bool {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut head = format!("HTTP/1.1 {status} {}\r\ndate: {}\r\n{headers}", reason(status), date(now));
+    if status != 204 && status != 304 {
+        head += &format!("content-length: {size}\r\n");
+    }
+    head += if keep { "\r\n" } else { "connection: close\r\n\r\n" };
+    // Small answers go in one packet.
+    let mut first = head.into_bytes();
+    let Some(body) = body else { return stream.write_all(&first).is_ok() };
+    let mut body = body.take(size);
+    if size <= 16 * 1024 && body.read_to_end(&mut first).is_err() {
+        return false;
+    }
+    stream.write_all(&first).is_ok() && std::io::copy(&mut body, stream).is_ok_and(|_| body.limit() == 0)
+}
+fn refuse(stream: &mut TcpStream, status: u16, keep: bool, head_only: bool) -> bool {
+    let text = format!("{}\n", reason(status as i64));
+    let mut body = text.as_bytes();
+    let headers = "content-type: text/plain; charset=utf-8\r\n";
+    send(stream, status as i64, headers, text.len() as u64, keep, if head_only { None } else { Some(&mut body) })
+}
+
+/// Runs the block of the program. Returns whether the connection stays open.
+unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -> bool {
+    let (path, query) = r.target.split_once('?').unwrap_or((&r.target, ""));
+    let path = url_decode(path, false);
+    let body = String::from_utf8_lossy(&r.body);
+    let is_form = r.header("content-type").is_some_and(|t| t.starts_with("application/x-www-form-urlencoded"));
+    let request = [
+        new_str(ctx, &[&r.verb]) as u64,
+        new_str(ctx, &[&path]) as u64,
+        hash(ctx, pairs(query)),
+        hash(ctx, r.headers.iter().cloned()),
+        new_str(ctx, &[&body]) as u64,
+        hash(ctx, pairs(if is_form { &body } else { "" })),
+    ];
+    // status, headers, body, whether there is a file, file
+    let mut out = [0u64; 5];
+    let head_only = r.verb == "HEAD";
+    let failed = |ctx: &mut Ctx, stream: &mut TcpStream, why: String| {
+        ctx.buffers.clear();
+        eprintln!("error: {} {path:?}: {why}", r.verb);
+        refuse(stream, 500, r.keep, head_only) && r.keep
+    };
+    if (job.handler)(ctx, job.env, request.as_ptr(), out.as_mut_ptr()) != 0 {
+        let why = ctx.error.take().map_or(String::new(), |e| e.to_string());
+        return failed(ctx, stream, why);
+    }
+    let status = out[0] as i64;
+    if !(200..600).contains(&status) {
+        return failed(ctx, stream, format!("{status} is not a valid status"));
+    }
+    let mut headers = String::from("x-content-type-options: nosniff\r\n");
+    let entries = &*(out[1] as *const Hash as *const Array);
+    for i in 0..entries.len {
+        let get = |slot| str_ref(*entries.data.add(i * 2 + slot) as *const usize);
+        let (name, value) = (get(0), get(1));
+        if !token(name) || value.contains(['\r', '\n', '\0']) {
+            return failed(ctx, stream, format!("the header {name:?} has characters that are not allowed"));
+        }
+        if !["content-length", "connection", "transfer-encoding", "date"].contains(&name.to_ascii_lowercase().as_str()) {
+            headers += &format!("{name}: {value}\r\n");
+        }
+    }
+    let no_body = head_only || status == 204 || status == 304;
+    if out[3] == 0 {
+        let mut body = str_ref(out[2] as *const usize).as_bytes();
+        let size = body.len() as u64;
+        return send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut body) }) && r.keep;
+    }
+    let name = str_ref(out[4] as *const usize);
+    match std::fs::File::open(name).and_then(|f| Ok((f.metadata()?.len(), f))) {
+        Ok((size, mut f)) => send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut f) }) && r.keep,
+        Err(e) => failed(ctx, stream, format!("{name}: {e}")),
+    }
+}
+
+fn converse(stream: TcpStream, job: Job) {
+    let ready = stream.set_nonblocking(false).is_ok()
+        && stream.set_read_timeout(Some(TICK)).is_ok()
+        && stream.set_write_timeout(Some(WRITE)).is_ok();
+    let _ = stream.set_nodelay(true);
+    let mut c = Connection { stream, data: vec![] };
+    let mut ctx = Ctx::new();
+    while ready && !stopped() {
+        match c.request() {
+            Ok(r) => {
+                let start = ctx.mark();
+                let keep = unsafe { answer(&mut ctx, job, &r, &mut c.stream) };
+                ctx.reset(start);
+                if !keep {
+                    break;
+                }
+            }
+            Err(Stop::Refuse(status)) => {
+                refuse(&mut c.stream, status, false, false);
+                break;
+            }
+            Err(Stop::Close) => return,
+        }
+    }
+    // Closing with unread data would discard the answer on its way.
+    let _ = c.stream.shutdown(std::net::Shutdown::Write);
+    let until = Instant::now() + Duration::from_secs(1);
+    let mut rest = [0; 4096];
+    while Instant::now() < until && !stopped() && matches!(c.stream.read(&mut rest), Ok(n) if n > 0) {}
+}
+
+/// Only returns after an error or Ctrl+C in the console.
+#[no_mangle]
+pub unsafe extern "C" fn rt_serve(ctx: &mut Ctx, port: i64, host: *const usize, line: i64, handler: Handler, env: *const u64) -> i64 {
+    let host = str_ref(host);
+    let fail = |ctx: &mut Ctx, msg: String| Call::new(ctx, line).fail(msg);
+    let Ok(number) = u16::try_from(port) else { return fail(ctx, format!("{port} is not a port")) };
+    let listener = match TcpListener::bind((host, number)).and_then(|l| l.set_nonblocking(true).map(|_| l)) {
+        Ok(l) => l,
+        Err(e) => return fail(ctx, format!("cannot listen on {host}:{port}: {e}")),
+    };
+    // Otherwise a client that leaves early ends the program.
+    libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    let port = listener.local_addr().map_or(number, |a| a.port());
+    let name = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
+    println!("Listening on http://{name}:{port}");
+    let _ = std::io::stdout().flush();
+    let open = AtomicUsize::new(0);
+    let job = Job { handler, env };
+    std::thread::scope(|scope| {
+        while !stopped() {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    if open.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
+                        refuse(&mut stream, 503, false, false);
+                        open.fetch_sub(1, Ordering::Relaxed);
+                        continue;
+                    }
+                    let open = &open;
+                    let started = std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn_scoped(scope, move || {
+                        converse(stream, job);
+                        open.fetch_sub(1, Ordering::Relaxed);
+                    });
+                    if started.is_err() {
+                        open.fetch_sub(1, Ordering::Relaxed);
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let mut wait = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                    libc::poll(&mut wait, 1, TICK.as_millis() as i32);
+                }
+                // For example too many open files: others will close soon.
+                Err(_) => std::thread::sleep(TICK),
+            }
+        }
+    });
+    fail(ctx, "interrupted".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn heads() {
+        let status = |s: &str| parse_head(&s.replace('\n', "\r\n")).err();
+        assert_eq!(status("GET / HTTP/1.1\nHost: a"), None);
+        assert_eq!(status("GET / HTTP/1.0"), None);
+        assert_eq!(status("GET / HTTP/1.1"), Some(400));
+        assert_eq!(status("GET / HTTP/2.0"), Some(505));
+        assert_eq!(status("GET  / HTTP/1.1\nHost: a"), Some(400));
+        assert_eq!(status("GET http://a/ HTTP/1.1\nHost: a"), Some(400));
+        assert_eq!(status("GET / HTTP/1.1\nHost: a\nHost: b"), Some(400));
+        assert_eq!(status("GET / HTTP/1.1\nHost : a"), Some(400));
+        assert_eq!(status("GET / HTTP/1.1\nHost: a\n folded: b"), Some(400));
+        assert_eq!(status("POST / HTTP/1.1\nHost: a\nContent-Length: 1\nContent-Length: 2"), Some(400));
+        assert_eq!(status("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked"), Some(501));
+    }
+    #[test]
+    fn dates() {
+        assert_eq!(date(1_798_017_645), "Wed, 23 Dec 2026 09:20:45 GMT");
+    }
+}
