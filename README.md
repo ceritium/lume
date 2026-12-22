@@ -72,9 +72,19 @@ has to cover all of them or have an `else`:
     else puts "other"
     end
 
+## Hashes
+
+    ages = {"ana" => 31}
+    ages["bob"] = (ages["bob"] || 0) + 1
+    ages.each { |name, age| puts "#{name} is #{age}" }
+    ages.delete!("ana")
+
+Keys are `Int` or `String`, and looking one up returns an optional. An empty hash
+needs a type: `ages: {String => Int} = {}`. They keep the order of insertion.
+
 ## Not there yet
 
-- Methods on enums, hashes, `rescue`, `break`, user-defined
+- Methods on enums, `rescue`, `break`, user-defined
   functions with blocks, generics, modules, channels.
 - `parallel` blocks may only contain spawns.
 - No IO beyond `puts`, so there is no HTTP server.
@@ -94,4 +104,5 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`
 - `runtime/src/lib.rs`: arenas, scheduler, strings
+- `runtime/src/hash.rs`: hashes
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

@@ -1,6 +1,6 @@
 //! Frees the garbage of long loops: between turns, moves the values that are
 //! still alive to new memory and drops everything else the loop allocated.
-use crate::{debug, max_chunk, poison, str_ref, Array, Chunk, Ctx, FIRST_CHUNK, MAX_CHUNK};
+use crate::{debug, max_chunk, poison, str_ref, Array, Chunk, Ctx, Hash, FIRST_CHUNK, MAX_CHUNK};
 use std::ops::Range;
 
 pub(crate) const MIN_QUOTA: usize = 1024 * 1024;
@@ -63,12 +63,18 @@ impl Evacuation<'_> {
         to
     }
     /// Arrays older than the loop stay, but what they point to may be new.
-    unsafe fn array(&mut self, mut a: usize, elem: &[u8]) -> usize {
+    unsafe fn array(&mut self, mut a: usize, elem: &[u8], hash: bool) -> usize {
         if a == 0 {
             return a; // the array of an optional that is nil
         }
         if self.is_new(a) {
-            a = self.relocate(a, size_of::<Array>());
+            a = self.relocate(a, if hash { size_of::<Hash>() } else { size_of::<Array>() });
+        }
+        if hash {
+            let hash = &mut *(a as *mut Hash);
+            if hash.buckets > 0 && self.is_new(hash.index as usize) {
+                hash.index = self.relocate(hash.index as usize, hash.buckets * 4) as *mut u32;
+            }
         }
         let array = &mut *(a as *mut Array);
         let slots = width(elem);
@@ -86,15 +92,16 @@ impl Evacuation<'_> {
         a
     }
     /// `layout` has a character per slot: `s` for a string, `[...]` for an
-    /// array with the layout of its elements and `.` for anything else.
+    /// array with the layout of its elements, `{...}` for a hash with that of its
+    /// entries and `.` for anything else.
     unsafe fn values(&mut self, mut p: *mut u64, layout: &[u8]) {
         let mut i = 0;
         while i < layout.len() {
             match layout[i] {
                 b's' => *p = self.string(*p as usize) as u64,
-                b'[' => {
+                open @ (b'[' | b'{') => {
                     let end = i + closing(&layout[i..]);
-                    *p = self.array(*p as usize, &layout[i + 1..end]) as u64;
+                    *p = self.array(*p as usize, &layout[i + 1..end], open == b'{') as u64;
                     i = end;
                 }
                 _ => {}
@@ -109,8 +116,8 @@ fn closing(layout: &[u8]) -> usize {
     let mut depth = 0;
     for (i, c) in layout.iter().enumerate() {
         match c {
-            b'[' => depth += 1,
-            b']' => depth -= 1,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth -= 1,
             _ => {}
         }
         if depth == 0 {
@@ -125,8 +132,8 @@ fn width(layout: &[u8]) -> usize {
     for c in layout {
         n += (depth == 0) as usize;
         match c {
-            b'[' => depth += 1,
-            b']' => depth -= 1,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth -= 1,
             _ => {}
         }
     }

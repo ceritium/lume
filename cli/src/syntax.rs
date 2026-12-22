@@ -42,7 +42,7 @@ pub struct Token {
 }
 
 const OPS: &[&str] = &[
-    "...", "&&", "||", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "+", "-", "*",
+    "...", "&&", "||", "=>", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "+", "-", "*",
     "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";", "?",
 ];
 
@@ -185,6 +185,7 @@ pub enum TypeAst {
     Name(String),
     Array(Box<TypeAst>),
     Opt(Box<TypeAst>),
+    Hash(Box<TypeAst>, Box<TypeAst>),
     Tuple(Vec<(Option<String>, TypeAst)>),
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +215,7 @@ pub enum Kind {
     Const(String),
     Array(Vec<Expr>),
     Tuple(Vec<(Option<String>, Expr)>),
+    Hash(Vec<(Expr, Expr)>),
     Range(Box<Expr>, Box<Expr>, bool),
     Call { recv: Option<Box<Expr>>, name: String, args: Vec<(Option<String>, Expr)>, block: Option<Block> },
     Index(Box<Expr>, Box<Expr>),
@@ -546,7 +548,13 @@ impl Parser {
                         }
                         _ => None,
                     };
-                    items.push((name, self.type_ast()?));
+                    let ty = self.type_ast()?;
+                    if items.is_empty() && name.is_none() && self.op("=>") {
+                        let value = self.type_ast()?;
+                        self.expect("}")?;
+                        return Ok(TypeAst::Hash(Box::new(ty), Box::new(value)));
+                    }
+                    items.push((name, ty));
                     if self.op("}") {
                         return Ok(TypeAst::Tuple(items));
                     }
@@ -761,6 +769,38 @@ impl Parser {
             }
         }
     }
+    /// The rest of a tuple or a hash.
+    fn braces(&mut self, line: u32) -> Res<Kind> {
+        let (mut items, mut pairs) = (vec![], vec![]);
+        self.newlines();
+        while !self.op("}") {
+            let name = match (self.peek().clone(), self.peek2()) {
+                (Tok::Ident(n), Tok::Op(":")) => {
+                    self.next();
+                    self.next();
+                    Some(n)
+                }
+                _ => None,
+            };
+            let first = self.expr()?;
+            if name.is_none() && self.op("=>") {
+                self.newlines();
+                pairs.push((first, self.expr()?));
+            } else {
+                items.push((name, first));
+            }
+            self.newlines();
+            if !self.is_op("}") {
+                self.expect(",")?;
+                self.newlines();
+            }
+        }
+        match (items.is_empty(), pairs.is_empty()) {
+            (false, false) => err(line, "this mixes a tuple and a hash: every value needs a key"),
+            (false, true) => Ok(Kind::Tuple(items)),
+            _ => Ok(Kind::Hash(pairs)),
+        }
+    }
     fn block(&mut self) -> Res<Option<Block>> {
         let stop = if self.op("{") {
             "}"
@@ -875,11 +915,8 @@ impl Parser {
             }
             Tok::Op("{") => {
                 self.next();
-                let items = self.args(Some("}"))?;
-                if items.is_empty() {
-                    return err(line, "hashes are not implemented yet");
-                }
-                e(Kind::Tuple(items))
+                let kind = self.braces(line)?;
+                e(kind)
             }
             Tok::Ident(w) => match w.as_str() {
                 "true" | "false" => {
@@ -973,6 +1010,10 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
         }),
         Kind::Array(v) | Kind::Parallel(v) => all(v),
         Kind::Tuple(v) => v.iter().for_each(|(_, e)| assigned(e, out)),
+        Kind::Hash(v) => v.iter().for_each(|(k, e)| {
+            assigned(k, out);
+            assigned(e, out);
+        }),
         Kind::Range(a, b, _) | Kind::Index(a, b) | Kind::Bin(_, a, b) => {
             assigned(a, out);
             assigned(b, out);

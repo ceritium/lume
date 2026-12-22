@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 mod evacuate;
+mod hash;
 pub use evacuate::*;
+pub use hash::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;
 const MAX_CHUNK: usize = 4 * 1024 * 1024;
