@@ -64,9 +64,17 @@ has to cover all of them or have an `else`:
     when Card(last4) then "card #{last4}"
     end
 
+`case` also takes optionals, numbers, strings and `Bool`, with values and ranges:
+
+    case code
+    when 200, 201 then puts "ok"
+    when 400..499 then puts "client error"
+    else puts "other"
+    end
+
 ## Not there yet
 
-- `case` over anything but enums, methods on enums, hashes, `rescue`, `break`, user-defined
+- Methods on enums, hashes, `rescue`, `break`, user-defined
   functions with blocks, generics, modules, channels.
 - `parallel` blocks may only contain spawns.
 - No IO beyond `puts`, so there is no HTTP server.

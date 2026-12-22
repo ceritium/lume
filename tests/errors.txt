@@ -38,7 +38,20 @@ enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\ncase p\nwhen B(n) then
 enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\nputs P.D~P has no variant 'D'
 enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\nputs P.B("x")~expected Int, found String
 enum P\nA\nB(n: Int)\nC(a: Int, b: Int)\nend\np = P.B(1)\nputs P.B~P.B is missing 'n: Int'
-case 3\nwhen A then 1\nend~case only works with enums
+case 3\nwhen A then 1\nend~Int has no variant 'A'
 enum T\nLeaf\nNode(l: T)\nend\nputs T.Leaf~T contains itself
 enum T\nend~needs at least one variant
 enum T\nA\nA\nend~duplicate variant 'A'
+x: Int? = 1\ncase x\nwhen nil then puts 1\nwhen 1 then puts 2\nend~this case does not cover other values
+x: Int? = 1\ncase x\nwhen 1 then puts 2\nend~this case does not cover nil, other values
+x: Int? = 1\ncase x\nwhen 1 then puts 2\nelse puts x + 1\nend~line 4: this Int? may be nil
+x: Int? = 1\ncase x\nwhen (1..2).sum { |k| x = nil; k } then puts x + 1\nelse puts 1\nend~line 3: this Int? may be nil
+b: Bool? = nil\ncase b\nwhen nil then puts 1\nwhen true then puts 2\nend~this case does not cover false
+enum P\nA\nB\nend\np: P? = nil\ncase p\nwhen A, B then puts 1\nend~this case does not cover nil
+enum P\nA\nend\ncase P.A\nwhen 3 then puts 1\nend~expected a variant of P
+y = case 3\nwhen 3 then 1\nend~this case needs an else
+y: Int? = case 3\nwhen 3 then 1\nend~this case needs an else
+case 3\nwhen nil then puts 1\nend~this is never nil
+case 3\nwhen "a" then puts 1\nend~expected Int, found String
+case 3\nwhen 3, 3 then puts 1\nend~this value is already covered
+case [1]\nwhen 3 then puts 1\nend~case does not work with [Int]

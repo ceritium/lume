@@ -1,0 +1,18 @@
+["ok", "ok", "other", "client error", "client error", "server error", "server error", "other", "none"]
+["zero", "low", "low", "high", "out"]
+found ana
+long
+["nil", "zero", "digit 8", "big 100"]
+["nothing", "cash", "card 42"]
+[0, 1, 2]
+Order(id: 1, total: 5.0, tags: ["a", "b"])
+[Order(id: 1, total: 5.0, tags: ["a"]), Order(id: 2, total: 7.5, tags: [])]
+has a value
+5.0
+still 1, now 6
+first
+in range
+w60000!
+["low 1", "low 2", "high 3", "high 4"]
+7.5
+0.0

@@ -1,0 +1,134 @@
+enum Payment
+  Cash
+  Card(last4: String)
+end
+struct Order
+  id: Int
+  total: Float
+  tags: [String]
+end
+
+def status(code: Int) -> String
+  case code
+  when 200, 201 then "ok"
+  when 400..499 then "client error"
+  when 500...600 then "server error"
+  when -1 then "none"
+  else "other"
+  end
+end
+puts [200, 201, 399, 400, 499, 500, 599, 600, -1].map { |c| status(c) }
+
+def grade(x: Float) -> String
+  case x
+  when 0 then "zero"
+  when 0.0..0.5 then "low"
+  when 0.5...1.0 then "high"
+  else "out"
+  end
+end
+puts [0.0, 0.25, 0.5, 0.75, 1.0].map { |x| grade(x) }
+
+name = "an" + "a"
+case name
+when "bob", "eve" then puts "no"
+when "an#{"a"}" then puts "found ana"
+end
+case name
+when "bob" then puts "never"
+end
+puts case name.size > 2
+when true then "long"
+when false then "short"
+end
+
+# optionals
+def show(n: Int?) -> String
+  case n
+  when nil then "nil"
+  when 0 then "zero"
+  when 1..9 then "digit #{n + 1}"
+  else "big #{n * 2}"
+  end
+end
+puts [show(nil), show(0), show(7), show(50)]
+
+def pay(p: Payment?) -> String
+  case p
+  when nil then "nothing"
+  when Cash then "cash"
+  when Card(n) then "card #{n}"
+  end
+end
+puts [pay(nil), pay(Payment.Cash), pay(Payment.Card("42"))]
+
+def flag(b: Bool?) -> Int
+  case b
+  when nil then 0
+  when true then 1
+  when false then 2
+  end
+end
+puts [flag(nil), flag(true), flag(false)]
+
+orders = [Order.new(1, 5.0, ["a"]), Order.new(2, 7.5, [])]
+order = orders.find { |o| o.id == 1 }
+case order
+when nil then puts "none"
+else
+  order.tags.push!("b")
+  puts order
+end
+puts orders
+def total(o: Order?) -> Float
+  case o
+  when nil then return 0.0
+  else puts "has a value"
+  end
+  o.total
+end
+puts total(order) + total(nil)
+
+# the subject is read once, and patterns run only when needed
+n = 1
+case n
+when (1..3).sum { |k|
+  n = 6
+  k
+} then puts "changed"
+when 1 then puts "still 1, now #{n}"
+end
+case 3
+when 3 then puts "first"
+when 1 / 0 then puts "never"
+end
+max = 9223372036854775807
+case max
+when 0..9223372036854775807 then puts "in range"
+end
+
+# as a value inside a loop that allocates
+word: String? = nil
+i = 0
+while i < 60_002
+  word = case word
+  when nil then "w#{i}"
+  when "w0", "w3" then "special #{i}"
+  else if i % 3 == 2 then nil else word + "!" end
+  end
+  i += 1
+end
+puts word
+puts (1..4).par_map { |k| case k when 1..2 then "low #{k}" else "high #{k}" end }
+
+# the programs of docs/tasks/03-optionals-enums-case.md
+def find(orders: [Order], id: Int) -> Order?
+  orders.each { |o| return o if o.id == id }
+  nil
+end
+order = find(orders, 2)
+if order
+  puts order.total
+end
+other = find(orders, 7) || Order.new(0, 0.0, [])
+puts other.total

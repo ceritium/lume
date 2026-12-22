@@ -59,4 +59,9 @@ case light
 when Red then 0
 when Timed(s) then s * 2
 end
+case maybe
+when nil then "none"
+when 1..5 then "small"
+else "big"
+end
 :quit

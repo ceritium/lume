@@ -550,6 +550,10 @@ impl<'a> Checker<'a> {
         if simple(&e) {
             return (t(Ty::Nil, line, TKind::Nil), e);
         }
+        self.keep(e)
+    }
+    fn keep(&mut self, e: TExpr) -> (TExpr, TExpr) {
+        let line = e.line;
         let tmp = self.new_var("(value)", e.ty.clone(), VarKind::Local);
         let ty = e.ty.clone();
         (t(Ty::Nil, line, TKind::Let(tmp, bx(consume(e)))), t(ty, line, TKind::Local(tmp)))
@@ -624,7 +628,8 @@ impl<'a> Checker<'a> {
             return err(e.line, "nil needs a type here, for example x: Int? = nil");
         }
         if v.ty.no_value() {
-            return err(e.line, "this expression has no value");
+            let case = matches!(&e.kind, Kind::Case(_, _, None));
+            return err(e.line, if case { "this case needs an else, because its value is used" } else { "this expression has no value" });
         }
         Ok(consume(v))
     }
@@ -938,51 +943,42 @@ impl<'a> Checker<'a> {
     }
 
     fn case(&mut self, line: u32, subject: &Expr, arms: &[Arm], other: Option<&Body>, expected: Option<&Ty>) -> Res<TExpr> {
+        let name = subject;
         let subject = self.expr(subject, None)?;
-        not_nil(&subject.ty, line)?;
-        let Ty::Enum(name, variants) = subject.ty.clone() else {
-            return err(line, format!("for now, case only works with enums, and this is {}", subject.ty));
+        let ty = subject.ty.clone();
+        let inner = without_nil(&ty).clone();
+        if !matches!(inner, Ty::Enum(..) | Ty::Int | Ty::Float | Ty::Str | Ty::Bool) && inner == ty {
+            return err(line, format!("case does not work with {ty}"));
+        }
+        let (first, value) = if matches!(inner, Ty::Enum(..)) || inner.has_array() {
+            self.reuse(subject)
+        } else {
+            // A pattern can run code that changes the subject.
+            self.keep(subject)
         };
-        let (first, value) = self.reuse(subject);
-        let places = payload(&variants).1;
+        let mut missing: Vec<String> = match &inner {
+            Ty::Enum(_, variants) => variants.iter().map(|v| v.0.clone()).collect(),
+            Ty::Bool => vec!["true".into(), "false".into()],
+            _ => vec!["other values".into()],
+        };
+        if inner != ty {
+            missing.insert(0, "nil".into());
+        }
+        let values: Vec<_> = arms.iter().flat_map(|a| &a.patterns).filter_map(|p| if let Pattern::Value(e) = p { Some(e) } else { None }).collect();
+        self.forget_assigned(values.iter().copied());
         let before = self.f.known.clone();
         let mut after: Option<BTreeSet<Var>> = None;
-        let mut seen = HashSet::new();
+        let mut seen = vec![];
         let mut checked = vec![];
         for arm in arms {
             self.f.known = before.clone();
             self.f.scopes.push(HashMap::new());
             let (mut tests, mut fields) = (vec![], vec![]);
             for p in &arm.patterns {
-                let Some(tag) = variants.iter().position(|v| v.0 == p.name) else {
-                    return err(p.line, format!("{name} has no variant '{}'", p.name));
-                };
-                if !seen.insert(tag) {
-                    return err(p.line, format!("'{}' is already covered", p.name));
-                }
-                let tag_is = t(Ty::Int, p.line, TKind::Field(bx(value.clone()), 0));
-                tests.push(t(Ty::Bool, p.line, TKind::Bin("==", bx(tag_is), bx(t(Ty::Int, p.line, TKind::Int(tag as i64))))));
-                let Some(names) = &p.fields else { continue };
-                let has = &variants[tag].1;
-                if names.len() != has.len() {
-                    return err(p.line, format!("'{}' has {} fields, but there are {} variables", p.name, has.len(), names.len()));
-                }
-                let mut at = 0;
-                for (n, (_, ty)) in names.iter().zip(has) {
-                    let slots = places[tag][at..at + ty.slots()].to_vec();
-                    at += ty.slots();
-                    if n == "_" {
-                        continue;
-                    }
-                    if arm.patterns.len() > 1 {
-                        return err(p.line, "a 'when' with several variants cannot name their fields");
-                    }
-                    if self.f.scopes.last().unwrap().contains_key(n) {
-                        return err(p.line, format!("'{n}' is used twice"));
-                    }
-                    let id = self.new_var(n, ty.clone(), VarKind::Param);
-                    fields.push((id, t(ty.clone(), p.line, TKind::Slots(bx(value.clone()), slots))));
-                }
+                tests.push(self.pattern(p, &value, arm.patterns.len() == 1, &mut seen, &mut missing, &mut fields)?);
+            }
+            if inner != ty && !arm.patterns.iter().any(is_nil) {
+                self.learn_name(name, &values);
             }
             let body = self.statements(&arm.body, expected)?;
             self.f.scopes.pop();
@@ -1003,22 +999,130 @@ impl<'a> Checker<'a> {
             self.merge_known(&mut after, &body);
             checked.push((test.unwrap(), body));
         }
-        let missing: Vec<_> = (0..variants.len()).filter(|i| !seen.contains(i)).map(|i| variants[i].0.as_str()).collect();
+        let must_cover = inner != ty || matches!(inner, Ty::Enum(..));
         let mut result = match other {
             Some(b) => {
                 self.f.known = before;
+                if inner != ty && arms.iter().flat_map(|a| &a.patterns).any(is_nil) {
+                    self.learn_name(name, &values);
+                }
                 let b = self.body(b, expected)?;
                 self.merge_known(&mut after, &b);
                 b
             }
             None if missing.is_empty() => checked.pop().unwrap().1,
-            None => return err(line, format!("this case does not cover {}", missing.join(", "))),
+            None if must_cover => return err(line, format!("this case does not cover {}", missing.join(", "))),
+            None if expected.is_some_and(|t| !t.no_value()) => return err(line, "this case needs an else, because its value is used"),
+            None => {
+                self.f.known = before;
+                let nothing = t(Ty::Nil, line, TKind::Nil);
+                self.merge_known(&mut after, &nothing);
+                nothing
+            }
         };
         self.f.known = after.unwrap_or_default();
         for (test, body) in checked.into_iter().rev() {
             result = self.join(line, test, body, result, expected)?;
         }
         Ok(t(result.ty.clone(), line, TKind::Seq(vec![first, result])))
+    }
+    /// The subject of a `case` is not nil here, unless a pattern assigns to it.
+    fn learn_name(&mut self, subject: &Expr, patterns: &[&Expr]) {
+        if let Kind::Name(_) = subject.kind {
+            self.learn(subject, true);
+            self.forget_assigned(patterns.iter().copied());
+        }
+    }
+    /// Does `value` match? Also collects the variables that the pattern names.
+    fn pattern<'p>(
+        &mut self,
+        p: &'p Pattern,
+        value: &TExpr,
+        alone: bool,
+        seen: &mut Vec<&'p Kind>,
+        missing: &mut Vec<String>,
+        fields: &mut Vec<(Var, TExpr)>,
+    ) -> Res<TExpr> {
+        let optional = matches!(value.ty, Ty::Opt(_));
+        let inner = unwrap(value.clone());
+        let ty = inner.ty.clone();
+        let (line, test) = match p {
+            Pattern::Value(e) => {
+                let line = e.line;
+                if matches!(e.kind, Kind::Int(_) | Kind::Bool(_) | Kind::Str(_) | Kind::Nil) {
+                    if seen.contains(&&e.kind) {
+                        return err(line, "this value is already covered");
+                    }
+                    seen.push(&e.kind);
+                }
+                if e.kind == Kind::Nil {
+                    if !optional {
+                        return err(line, format!("this is never nil: its type is {ty}"));
+                    }
+                    missing.retain(|m| m != "nil");
+                    return Ok(t(Ty::Bool, line, TKind::Not(bx(has_value(value.clone())))));
+                }
+                let compare = |op, a, b| t(Ty::Bool, line, TKind::Bin(op, bx(a), bx(b)));
+                let test = match (&ty, &e.kind) {
+                    (Ty::Enum(name, _), _) => return err(line, format!("expected a variant of {name}")),
+                    (Ty::Int | Ty::Float, Kind::Range(a, b, inclusive)) => {
+                        let (a, b) = (self.want(a, &ty)?, self.want(b, &ty)?);
+                        let below = compare(if *inclusive { "<=" } else { "<" }, inner.clone(), b);
+                        let no = t(Ty::Bool, line, TKind::Bool(false));
+                        t(Ty::Bool, line, TKind::If(bx(compare(">=", inner, a)), bx(below), bx(no)))
+                    }
+                    (Ty::Int | Ty::Float | Ty::Str | Ty::Bool, _) => {
+                        if let Kind::Bool(b) = e.kind {
+                            missing.retain(|m| *m != b.to_string());
+                        }
+                        compare("==", inner, self.want(e, &ty)?)
+                    }
+                    _ => return err(line, format!("cannot compare {ty} in a 'when'")),
+                };
+                (line, test)
+            }
+            Pattern::Variant { line, name, fields: names } => {
+                let line = *line;
+                let Ty::Enum(_, variants) = &ty else { return err(line, format!("{ty} has no variant '{name}'")) };
+                let Some(tag) = variants.iter().position(|v| v.0 == *name) else {
+                    return err(line, format!("{ty} has no variant '{name}'"));
+                };
+                if !missing.contains(name) {
+                    return err(line, format!("'{name}' is already covered"));
+                }
+                missing.retain(|m| m != name);
+                if let Some(names) = names {
+                    let has = &variants[tag].1;
+                    if names.len() != has.len() {
+                        return err(line, format!("'{name}' has {} fields, but there are {} variables", has.len(), names.len()));
+                    }
+                    let places = &payload(variants).1[tag];
+                    let mut at = 0;
+                    for (n, (_, ty)) in names.iter().zip(has) {
+                        let slots = places[at..at + ty.slots()].to_vec();
+                        at += ty.slots();
+                        if n == "_" {
+                            continue;
+                        }
+                        if !alone {
+                            return err(line, "a 'when' with several variants cannot name their fields");
+                        }
+                        if self.f.scopes.last().unwrap().contains_key(n) {
+                            return err(line, format!("'{n}' is used twice"));
+                        }
+                        let id = self.new_var(n, ty.clone(), VarKind::Param);
+                        fields.push((id, t(ty.clone(), line, TKind::Slots(bx(inner.clone()), slots))));
+                    }
+                }
+                let tag_is = t(Ty::Int, line, TKind::Field(bx(inner), 0));
+                (line, t(Ty::Bool, line, TKind::Bin("==", bx(tag_is), bx(t(Ty::Int, line, TKind::Int(tag as i64))))))
+            }
+        };
+        if !optional {
+            return Ok(test);
+        }
+        let no = t(Ty::Bool, line, TKind::Bool(false));
+        Ok(t(Ty::Bool, line, TKind::If(bx(has_value(value.clone())), bx(test), bx(no))))
     }
     /// What is known after several branches is what all that finish agree on.
     fn merge_known(&self, all: &mut Option<BTreeSet<Var>>, branch: &TExpr) {
@@ -1379,6 +1483,9 @@ fn field(ty: &Ty, name: &str) -> Option<(usize, Ty)> {
 }
 fn optional(ty: Ty) -> Ty {
     if let Ty::Opt(_) = ty { ty } else { Ty::Opt(Box::new(ty)) }
+}
+fn is_nil(p: &Pattern) -> bool {
+    matches!(p, Pattern::Value(Expr { kind: Kind::Nil, .. }))
 }
 fn without_nil(ty: &Ty) -> &Ty {
     if let Ty::Opt(t) = ty { t } else { ty }
