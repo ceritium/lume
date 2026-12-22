@@ -1,0 +1,28 @@
+# A tour of what works today. Run it with: lume run examples/tour.lume
+struct Order
+  id: Int
+  total: Float
+
+  def discount!(pct: Float)
+    self.total = total * (1 - pct)
+  end
+end
+
+def fetch_name(id: Int) -> String
+  "user #{id}"
+end
+def fetch_orders(id: Int) -> [Order]
+  (1..3).map { |i| Order.new(id: id * 100 + i, total: i * 20.0) }
+end
+
+data = parallel do
+  {name: spawn fetch_name(7), orders: spawn fetch_orders(7)}
+end
+puts "#{data.name} spent #{data.orders.sum(&.total)}"
+
+sale = data.orders            # a copy: the original never changes
+sale[0].discount!(0.5)
+puts "#{sale[0].total} instead of #{data.orders[0].total}"
+
+roots = (1..1_000_000).par_map { |n| n.sqrt }
+puts roots.sum

@@ -1,0 +1,10 @@
+[package]
+name = "lume-runtime"
+version = "0.1.0"
+edition = "2021"
+[lib]
+name = "lume_runtime"
+crate-type = ["staticlib", "rlib"]
+[dependencies]
+rayon = "1"
+libc = "0.2"

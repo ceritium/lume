@@ -1,0 +1,1118 @@
+//! Generates machine code with Cranelift, for the console (JIT) and for
+//! standalone binaries (object files) alike.
+use crate::check::*;
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::ir::{types::*, *};
+use cranelift_codegen::Context;
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
+use std::collections::HashMap;
+
+type Vals = Vec<Value>;
+const PTR: Type = I64;
+/// Size of the arena position that `rt_mark` saves.
+const MARK_BYTES: u32 = 16;
+
+/// name, parameters, results
+const RUNTIME: &[(&str, &[Type], &[Type])] = &[
+    ("rt_mark", &[PTR, PTR], &[]),
+    ("rt_reset", &[PTR, PTR], &[]),
+    ("rt_array_new", &[PTR, I64, I64], &[PTR]),
+    ("rt_array_grow", &[PTR, PTR, I64], &[]),
+    ("rt_array_copy", &[PTR, PTR, I64], &[PTR]),
+    ("rt_str_concat", &[PTR, PTR, PTR], &[PTR]),
+    ("rt_str_eq", &[PTR, PTR], &[I64]),
+    ("rt_str_size", &[PTR], &[I64]),
+    ("rt_buf_start", &[PTR], &[]),
+    ("rt_buf_int", &[PTR, I64], &[]),
+    ("rt_buf_float", &[PTR, F64], &[]),
+    ("rt_buf_bool", &[PTR, I64], &[]),
+    ("rt_buf_str", &[PTR, PTR, I64], &[]),
+    ("rt_buf_finish", &[PTR], &[PTR]),
+    ("rt_buf_print", &[PTR], &[]),
+    ("rt_clock", &[], &[F64]),
+    ("rt_error", &[PTR, I64, I64, I64, I64], &[]),
+    ("rt_parallel", &[PTR, I64, PTR, PTR, I64, I64], &[I64]),
+];
+const OVERFLOW: i64 = 0;
+const DIV_ZERO: i64 = 1;
+const BOUNDS: i64 = 2;
+const STACK: i64 = 3;
+const EMPTY: i64 = 4;
+const BAD_FLOAT: i64 = 5;
+
+#[derive(Clone, Copy)]
+pub enum Callee {
+    Direct(FuncId),
+    /// Address of a cell that holds the current version of the function.
+    Cell(usize),
+}
+
+struct Outlined {
+    id: FuncId,
+    vars: Vec<VarInfo>,
+    /// Captured variables in the order they appear in the environment.
+    captures: Vec<Var>,
+    kind: OutlinedKind,
+}
+enum OutlinedKind {
+    ParMap { over: Ty, task: Box<Task> },
+    Spawns(Vec<(Var, Task)>),
+}
+
+pub struct Backend<M: Module> {
+    pub module: M,
+    pub funcs: HashMap<String, (Callee, Sig)>,
+    runtime: HashMap<&'static str, FuncId>,
+    literals: HashMap<String, DataId>,
+    pending: Vec<Outlined>,
+    counter: usize,
+    fctx: FunctionBuilderContext,
+}
+
+fn types_of(ty: &Ty) -> Vec<Type> {
+    match ty {
+        Ty::Nil | Ty::Never => vec![],
+        Ty::Float => vec![F64],
+        Ty::Range => vec![I64, I64],
+        Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| types_of(&t.1)).collect(),
+        _ => vec![I64],
+    }
+}
+
+impl<M: Module> Backend<M> {
+    pub fn new(mut module: M) -> Self {
+        let mut runtime = HashMap::new();
+        for (name, params, rets) in RUNTIME {
+            let mut sig = module.make_signature();
+            sig.params.extend(params.iter().map(|t| AbiParam::new(*t)));
+            sig.returns.extend(rets.iter().map(|t| AbiParam::new(*t)));
+            runtime.insert(*name, module.declare_function(name, Linkage::Import, &sig).unwrap());
+        }
+        Backend {
+            module,
+            funcs: HashMap::new(),
+            runtime,
+            literals: HashMap::new(),
+            pending: vec![],
+            counter: 0,
+            fctx: FunctionBuilderContext::new(),
+        }
+    }
+    fn signature(&self, s: &Sig) -> Signature {
+        let mut sig = self.module.make_signature();
+        let mut add = |t| sig.params.push(AbiParam::new(t));
+        add(PTR);
+        for (i, (_, ty)) in s.params.iter().enumerate() {
+            if i == 0 && s.bang_self {
+                add(PTR);
+            } else {
+                types_of(ty).into_iter().for_each(&mut add);
+            }
+        }
+        let ret = types_of(&s.ret);
+        if ret.len() > 1 {
+            add(PTR);
+        } else {
+            sig.returns.extend(ret.iter().map(|t| AbiParam::new(*t)));
+        }
+        sig.returns.push(AbiParam::new(I64));
+        sig
+    }
+    pub fn declare(&mut self, name: &str, sig: &Sig) -> FuncId {
+        self.counter += 1;
+        let unique = format!("{name}.{}", self.counter);
+        let sig = self.signature(sig);
+        self.module.declare_function(&unique, Linkage::Local, &sig).unwrap()
+    }
+    fn declare_task(&mut self) -> FuncId {
+        self.counter += 1;
+        let mut sig = self.module.make_signature();
+        sig.params.extend([PTR, PTR, I64, I64].map(AbiParam::new));
+        sig.returns.push(AbiParam::new(I64));
+        self.module.declare_function(&format!("task.{}", self.counter), Linkage::Local, &sig).unwrap()
+    }
+    fn literal(&mut self, s: &str) -> DataId {
+        if let Some(id) = self.literals.get(s) {
+            return *id;
+        }
+        let id = self.module.declare_anonymous_data(false, false).unwrap();
+        let mut d = DataDescription::new();
+        let mut bytes = (s.len() as u64).to_le_bytes().to_vec();
+        bytes.extend(s.as_bytes());
+        d.define(bytes.into_boxed_slice());
+        d.set_align(8);
+        self.module.define_data(id, &d).unwrap();
+        self.literals.insert(s.into(), id);
+        id
+    }
+
+    /// `cells` pairs console variables with the memory that holds them.
+    pub fn define(&mut self, id: FuncId, f: &TFunc, cells: &[(Var, usize)]) {
+        let mut ctx = self.module.make_context();
+        ctx.func.signature = self.signature(&f.sig);
+        self.build(id, ctx, &f.vars, |g, params| g.function(f, params, cells));
+        while let Some(o) = self.pending.pop() {
+            let mut ctx = self.module.make_context();
+            ctx.func.signature = self.module.declarations().get_function_decl(o.id).signature.clone();
+            self.build(o.id, ctx, &o.vars, |g, params| g.outlined(&o, params));
+        }
+    }
+    fn build(&mut self, id: FuncId, mut ctx: Context, vars: &[VarInfo], f: impl FnOnce(&mut Gen<M>, Vals)) {
+        let mut fctx = std::mem::take(&mut self.fctx);
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let params = b.block_params(entry).to_vec();
+        let fail = b.create_block();
+        b.set_cold_block(fail);
+        let mut g = Gen {
+            b,
+            be: self,
+            infos: vars,
+            vars: vec![None; vars.len()],
+            ctx: params[0],
+            fail,
+            sig: None,
+            self_ptr: None,
+            out_ptr: None,
+            region: None,
+        };
+        f(&mut g, params);
+        // The shared exit for runtime errors: return a non-zero status.
+        g.b.switch_to_block(fail);
+        let mut rets: Vals = vec![];
+        let types: Vec<Type> = g.b.func.signature.returns.iter().map(|p| p.value_type).collect();
+        for (i, ty) in types.iter().enumerate() {
+            let last = i == types.len() - 1;
+            rets.push(if *ty == F64 { g.b.ins().f64const(0.0) } else { g.b.ins().iconst(I64, last as i64) });
+        }
+        g.b.ins().return_(&rets);
+        g.b.seal_all_blocks();
+        let config = g.be.module.target_config();
+        g.b.finalize(config);
+        self.fctx = fctx;
+        if let Err(e) = self.module.define_function(id, &mut ctx) {
+            panic!("internal compiler error: {e:?}\n{}", ctx.func.display());
+        }
+    }
+}
+
+struct Gen<'a, 'b, M: Module> {
+    b: FunctionBuilder<'b>,
+    be: &'a mut Backend<M>,
+    infos: &'a [VarInfo],
+    vars: Vec<Option<Vec<Variable>>>,
+    ctx: Value,
+    fail: Block,
+    sig: Option<Sig>,
+    self_ptr: Option<Value>,
+    out_ptr: Option<Value>,
+    region: Option<StackSlot>,
+}
+enum Loc {
+    Vars(Vec<Variable>),
+    Mem(Value, i32),
+}
+
+impl<M: Module> Gen<'_, '_, M> {
+    // ---- small helpers ----
+    fn int(&mut self, n: i64) -> Value {
+        self.b.ins().iconst(I64, n)
+    }
+    fn load(&mut self, ty: Type, p: Value, off: i32) -> Value {
+        self.b.ins().load(ty, MemFlagsData::trusted(), p, off)
+    }
+    fn store(&mut self, v: Value, p: Value, off: i32) {
+        self.b.ins().store(MemFlagsData::trusted(), v, p, off);
+    }
+    fn load_all(&mut self, ty: &Ty, p: Value, off: i32) -> Vals {
+        types_of(ty).into_iter().enumerate().map(|(i, t)| self.load(t, p, off + 8 * i as i32)).collect()
+    }
+    fn store_all(&mut self, vals: &[Value], p: Value, off: i32) {
+        for (i, v) in vals.iter().enumerate() {
+            self.store(*v, p, off + 8 * i as i32);
+        }
+    }
+    fn slot(&mut self, bytes: u32) -> Value {
+        let s = self.new_slot(bytes);
+        self.b.ins().stack_addr(PTR, s, 0)
+    }
+    fn new_slot(&mut self, bytes: u32) -> StackSlot {
+        self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, bytes.max(8), 3))
+    }
+    fn rt(&mut self, name: &str, args: &[Value]) -> Option<Value> {
+        let f = self.be.module.declare_func_in_func(self.be.runtime[name], self.b.func);
+        let call = self.b.ins().call(f, args);
+        self.b.inst_results(call).first().copied()
+    }
+    fn rt_ctx(&mut self, name: &str, args: &[Value]) -> Option<Value> {
+        let mut all = vec![self.ctx];
+        all.extend(args);
+        self.rt(name, &all)
+    }
+    fn var(&mut self, v: Var) -> Vec<Variable> {
+        if self.vars[v].is_none() {
+            let vars = types_of(&self.infos[v].ty).into_iter().map(|t| self.b.declare_var(t)).collect();
+            self.vars[v] = Some(vars);
+        }
+        self.vars[v].clone().unwrap()
+    }
+    fn set_var(&mut self, v: Var, vals: &[Value]) {
+        for (var, val) in self.var(v).into_iter().zip(vals) {
+            self.b.def_var(var, *val);
+        }
+    }
+    fn get_var(&mut self, v: Var) -> Vals {
+        self.var(v).into_iter().map(|v| self.b.use_var(v)).collect()
+    }
+    fn new_block_here(&mut self) {
+        let b = self.b.create_block();
+        self.b.switch_to_block(b);
+    }
+    /// Stops with a runtime error when `bad` is non-zero.
+    fn check(&mut self, bad: Value, kind: i64, line: u32, a: Option<Value>, b: Option<Value>) {
+        let (err, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(err);
+        self.b.ins().brif(bad, err, &[], ok, &[]);
+        self.b.switch_to_block(err);
+        let zero = self.int(0);
+        let (kind, line) = (self.int(kind), self.int(line as i64));
+        self.rt_ctx("rt_error", &[kind, line, a.unwrap_or(zero), b.unwrap_or(zero)]);
+        self.b.ins().jump(self.fail, &[]);
+        self.b.switch_to_block(ok);
+    }
+    fn check_status(&mut self, status: Value) {
+        let ok = self.b.create_block();
+        self.b.ins().brif(status, self.fail, &[], ok, &[]);
+        self.b.switch_to_block(ok);
+    }
+    fn bool(&mut self, v: Value) -> Value {
+        self.b.ins().uextend(I64, v)
+    }
+    /// Emits `for i in from..to`. The body may leave through `exit`.
+    fn count(&mut self, from: Value, to: Value, body: impl FnOnce(&mut Self, Value, Block)) {
+        let i = self.b.declare_var(I64);
+        self.b.def_var(i, from);
+        let (head, inner, exit) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.ins().jump(head, &[]);
+        self.b.switch_to_block(head);
+        let now = self.b.use_var(i);
+        let more = self.b.ins().icmp(IntCC::SignedLessThan, now, to);
+        self.b.ins().brif(more, inner, &[], exit, &[]);
+        self.b.switch_to_block(inner);
+        body(self, now, exit);
+        let next = self.b.ins().iadd_imm_s(now, 1);
+        self.b.def_var(i, next);
+        self.b.ins().jump(head, &[]);
+        self.b.switch_to_block(exit);
+    }
+
+    // ---- functions ----
+    fn function(&mut self, f: &TFunc, params: Vals, cells: &[(Var, usize)]) {
+        self.sig = Some(f.sig.clone());
+        let mut at = 1;
+        for (i, (_, ty)) in f.sig.params.iter().enumerate() {
+            if i == 0 && f.sig.bang_self {
+                self.self_ptr = Some(params[at]);
+                let vals = self.load_all(ty, params[at], 0);
+                self.set_var(i, &vals);
+                at += 1;
+            } else {
+                self.set_var(i, &params[at..at + ty.slots()]);
+                at += ty.slots();
+            }
+        }
+        if f.sig.ret.slots() > 1 {
+            self.out_ptr = Some(params[at]);
+        }
+        for (v, addr) in cells.iter().filter(|c| c.0 < f.globals) {
+            let p = self.int(*addr as i64);
+            let vals = self.load_all(&f.vars[*v].ty, p, 0);
+            self.set_var(*v, &vals);
+        }
+        let mut calls = false;
+        scan(&f.body, &mut |e| calls |= matches!(e.kind, TKind::Call(..) | TKind::CallBang(..)));
+        if calls {
+            let sp = self.b.ins().get_stack_pointer(PTR);
+            let limit = self.load(PTR, self.ctx, 0);
+            let bad = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, limit);
+            self.check(bad, STACK, f.body.line, None, None);
+        }
+        let body = match &f.body.kind {
+            TKind::Region(inner) => {
+                self.region = Some(self.open_region());
+                inner
+            }
+            _ => &f.body,
+        };
+        let vals = self.expr(body);
+        if body.ty == Ty::Never {
+            self.b.ins().trap(TrapCode::unwrap_user(1));
+            return;
+        }
+        for (v, addr) in cells {
+            let p = self.int(*addr as i64);
+            let vals = self.get_var(*v);
+            self.store_all(&vals, p, 0);
+        }
+        self.ret(&vals);
+    }
+    fn open_region(&mut self) -> StackSlot {
+        let s = self.new_slot(MARK_BYTES);
+        let p = self.b.ins().stack_addr(PTR, s, 0);
+        self.rt_ctx("rt_mark", &[p]);
+        s
+    }
+    fn close_region(&mut self, s: StackSlot) {
+        let p = self.b.ins().stack_addr(PTR, s, 0);
+        self.rt_ctx("rt_reset", &[p]);
+    }
+    fn ret(&mut self, vals: &[Value]) {
+        if let Some(s) = self.region {
+            self.close_region(s);
+        }
+        if let Some(p) = self.self_ptr {
+            let me = self.get_var(0);
+            self.store_all(&me, p, 0);
+        }
+        let ok = self.int(0);
+        if let Some(p) = self.out_ptr {
+            self.store_all(vals, p, 0);
+            self.b.ins().return_(&[ok]);
+        } else {
+            let mut rets = vals.to_vec();
+            rets.push(ok);
+            self.b.ins().return_(&rets);
+        }
+    }
+    fn outlined(&mut self, o: &Outlined, params: Vals) {
+        let (env, start, end) = (params[1], params[2], params[3]);
+        let mut off = 0;
+        for v in &o.captures {
+            let vals = self.load_all(&o.vars[*v].ty, env, off);
+            off += 8 * vals.len() as i32;
+            self.set_var(*v, &vals);
+        }
+        match &o.kind {
+            OutlinedKind::ParMap { over, task } => {
+                let src = self.load(I64, env, off);
+                let out = self.load(PTR, env, off + 8);
+                self.count(start, end, |g, i, _| {
+                    let elem = match over {
+                        Ty::Array(t) => g.element(t, src, i),
+                        _ => vec![g.b.ins().iadd(src, i)],
+                    };
+                    g.set_var(task.param.unwrap(), &elem);
+                    let vals = g.expr(&task.body);
+                    let at = g.offset(out, i, vals.len());
+                    g.store_all(&vals, at, 0);
+                });
+            }
+            OutlinedKind::Spawns(tasks) => {
+                let out = self.load(PTR, env, off);
+                let mut at = 0;
+                for (k, (_, task)) in tasks.iter().enumerate() {
+                    let (run, next) = (self.b.create_block(), self.b.create_block());
+                    let mine = self.b.ins().icmp_imm_s(IntCC::Equal, start, k as i64);
+                    self.b.ins().brif(mine, run, &[], next, &[]);
+                    self.b.switch_to_block(run);
+                    let vals = self.expr(&task.body);
+                    self.store_all(&vals, out, at);
+                    at += 8 * vals.len() as i32;
+                    self.b.ins().jump(next, &[]);
+                    self.b.switch_to_block(next);
+                }
+            }
+        }
+        let ok = self.int(0);
+        self.b.ins().return_(&[ok]);
+    }
+
+    // ---- arrays ----
+    fn offset(&mut self, base: Value, i: Value, slots: usize) -> Value {
+        let bytes = self.b.ins().imul_imm_s(i, 8 * slots as i64);
+        self.b.ins().iadd(base, bytes)
+    }
+    fn element(&mut self, ty: &Ty, data: Value, i: Value) -> Vals {
+        let p = self.offset(data, i, ty.slots());
+        self.load_all(ty, p, 0)
+    }
+    fn len(&mut self, a: Value) -> Value {
+        self.load(I64, a, 0)
+    }
+    fn data(&mut self, a: Value) -> Value {
+        self.load(PTR, a, 16)
+    }
+    fn new_array(&mut self, cap: Value, slots: usize) -> Value {
+        let slots = self.int(slots as i64);
+        self.rt_ctx("rt_array_new", &[cap, slots]).unwrap()
+    }
+    fn push(&mut self, a: Value, vals: &[Value]) {
+        let (len, cap) = (self.len(a), self.load(I64, a, 8));
+        let full = self.b.ins().icmp(IntCC::Equal, len, cap);
+        let (grow, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.ins().brif(full, grow, &[], ok, &[]);
+        self.b.switch_to_block(grow);
+        let slots = self.int(vals.len() as i64);
+        self.rt_ctx("rt_array_grow", &[a, slots]);
+        self.b.ins().jump(ok, &[]);
+        self.b.switch_to_block(ok);
+        let data = self.data(a);
+        let p = self.offset(data, len, vals.len());
+        self.store_all(vals, p, 0);
+        let len = self.b.ins().iadd_imm_s(len, 1);
+        self.store(len, a, 0);
+    }
+    /// Bounds-checked address of an element. Negative indexes count from the end.
+    fn index(&mut self, a: Value, i: Value, slots: usize, line: u32) -> Value {
+        let len = self.len(a);
+        let from_end = self.b.ins().iadd(i, len);
+        let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, i, 0);
+        let at = self.b.ins().select(neg, from_end, i);
+        let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, at, len);
+        self.check(bad, BOUNDS, line, Some(i), Some(len));
+        let data = self.data(a);
+        self.offset(data, at, slots)
+    }
+    /// First position and number of elements of an array or range.
+    fn size_of(&mut self, ty: &Ty, v: &[Value]) -> Value {
+        if *ty == Ty::Range {
+            let n = self.b.ins().isub(v[1], v[0]);
+            let zero = self.int(0);
+            self.b.ins().smax(n, zero)
+        } else {
+            self.len(v[0])
+        }
+    }
+    fn each(&mut self, ty: &Ty, v: &[Value], body: impl FnOnce(&mut Self, Vals, Value, Block)) {
+        let n = self.size_of(ty, v);
+        let zero = self.int(0);
+        let v = v.to_vec();
+        self.count(zero, n, |g, i, exit| {
+            let elem = match ty {
+                Ty::Array(t) => {
+                    let data = g.data(v[0]);
+                    g.element(t, data, i)
+                }
+                _ => vec![g.b.ins().iadd(v[0], i)],
+            };
+            body(g, elem, i, exit)
+        });
+    }
+    fn copy(&mut self, ty: &Ty, v: &[Value]) -> Vals {
+        match ty {
+            Ty::Array(elem) => {
+                let slots = self.int(elem.slots() as i64);
+                let c = self.rt_ctx("rt_array_copy", &[v[0], slots]).unwrap();
+                if elem.has_array() {
+                    self.each(ty, &[c], |g, e, i, _| {
+                        let e = g.copy(elem, &e);
+                        let data = g.data(c);
+                        let p = g.offset(data, i, e.len());
+                        g.store_all(&e, p, 0);
+                    });
+                }
+                vec![c]
+            }
+            Ty::Tuple(items) | Ty::Struct(_, items) => {
+                let mut out = vec![];
+                for (_, t) in items {
+                    let part = &v[out.len()..out.len() + t.slots()];
+                    out.extend(self.copy(t, part));
+                }
+                out
+            }
+            _ => v.to_vec(),
+        }
+    }
+
+    // ---- places ----
+    fn place(&mut self, p: &Place) -> Loc {
+        let mut loc = Loc::Vars(self.var(p.root));
+        for s in &p.steps {
+            loc = match (s, loc) {
+                (Step::Field(o), Loc::Vars(v)) => Loc::Vars(v[*o..].to_vec()),
+                (Step::Field(o), Loc::Mem(p, off)) => Loc::Mem(p, off + 8 * *o as i32),
+                (Step::Index(i, line, slots), loc) => {
+                    let i = self.expr(i)[0];
+                    let a = self.read(&loc, &Ty::Str)[0];
+                    Loc::Mem(self.index(a, i, *slots, *line), 0)
+                }
+            };
+        }
+        loc
+    }
+    fn read(&mut self, loc: &Loc, ty: &Ty) -> Vals {
+        match loc {
+            Loc::Vars(v) => v[..ty.slots()].iter().map(|v| self.b.use_var(*v)).collect(),
+            Loc::Mem(p, off) => self.load_all(ty, *p, *off),
+        }
+    }
+    fn write(&mut self, loc: &Loc, vals: &[Value]) {
+        match loc {
+            Loc::Vars(v) => v.iter().zip(vals).for_each(|(v, x)| self.b.def_var(*v, *x)),
+            Loc::Mem(p, off) => self.store_all(vals, *p, *off),
+        }
+    }
+
+    // ---- text ----
+    fn str_lit(&mut self, s: &str) -> Value {
+        let id = self.be.literal(s);
+        let g = self.be.module.declare_data_in_func(id, self.b.func);
+        self.b.ins().symbol_value(PTR, g)
+    }
+    fn text(&mut self, s: &str) {
+        let (s, plain) = (self.str_lit(s), self.int(0));
+        self.rt_ctx("rt_buf_str", &[s, plain]);
+    }
+    /// Appends a value to the current string buffer.
+    fn show(&mut self, ty: &Ty, v: &[Value], quoted: bool, limit: Option<i64>) {
+        match ty {
+            Ty::Int => _ = self.rt_ctx("rt_buf_int", v),
+            Ty::Float => _ = self.rt_ctx("rt_buf_float", v),
+            Ty::Bool => _ = self.rt_ctx("rt_buf_bool", v),
+            Ty::Str => {
+                let q = self.int(quoted as i64);
+                self.rt_ctx("rt_buf_str", &[v[0], q]);
+            }
+            Ty::Range => {
+                self.show(&Ty::Int, &v[..1], true, limit);
+                self.text("...");
+                self.show(&Ty::Int, &v[1..], true, limit);
+            }
+            Ty::Tuple(items) | Ty::Struct(_, items) => {
+                let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{n}("), ")") } else { ("{".into(), "}") };
+                let mut at = 0;
+                for (i, (n, t)) in items.iter().enumerate() {
+                    let sep = if i == 0 { open.as_str() } else { ", " };
+                    let name = n.as_ref().map_or(String::new(), |n| format!("{n}: "));
+                    self.text(&format!("{sep}{name}"));
+                    self.show(t, &v[at..at + t.slots()], true, limit);
+                    at += t.slots();
+                }
+                self.text(close);
+            }
+            Ty::Array(elem) => {
+                self.text("[");
+                self.each(ty, v, |g, e, i, exit| {
+                    if let Some(max) = limit {
+                        let (stop, go) = (g.b.create_block(), g.b.create_block());
+                        let full = g.b.ins().icmp_imm_s(IntCC::Equal, i, max);
+                        g.b.ins().brif(full, stop, &[], go, &[]);
+                        g.b.switch_to_block(stop);
+                        g.text(", ... ");
+                        let len = g.len(v[0]);
+                        g.show(&Ty::Int, &[len], true, None);
+                        g.text(" items");
+                        g.b.ins().jump(exit, &[]);
+                        g.b.switch_to_block(go);
+                    }
+                    let (comma, go) = (g.b.create_block(), g.b.create_block());
+                    g.b.ins().brif(i, comma, &[], go, &[]);
+                    g.b.switch_to_block(comma);
+                    g.text(", ");
+                    g.b.ins().jump(go, &[]);
+                    g.b.switch_to_block(go);
+                    g.show(elem, &e, true, limit);
+                });
+                self.text("]");
+            }
+            Ty::Nil | Ty::Never => {}
+        }
+    }
+
+    // ---- expressions ----
+    fn arith(&mut self, op: &str, float: bool, a: Value, b: Value, line: u32, safe_div: bool) -> Value {
+        if float {
+            let ins = self.b.ins();
+            return match op {
+                "+" => ins.fadd(a, b),
+                "-" => ins.fsub(a, b),
+                "*" => ins.fmul(a, b),
+                "/" => ins.fdiv(a, b),
+                _ => {
+                    let q = ins.fdiv(a, b);
+                    let q = self.b.ins().floor(q);
+                    let p = self.b.ins().fmul(q, b);
+                    self.b.ins().fsub(a, p)
+                }
+            };
+        }
+        match op {
+            "+" | "-" | "*" => {
+                let (v, over) = match op {
+                    "+" => self.b.ins().sadd_overflow(a, b),
+                    "-" => self.b.ins().ssub_overflow(a, b),
+                    _ => self.b.ins().smul_overflow(a, b),
+                };
+                self.check(over, OVERFLOW, line, None, None);
+                v
+            }
+            _ => {
+                if !safe_div {
+                    let zero = self.b.ins().icmp_imm_s(IntCC::Equal, b, 0);
+                    self.check(zero, DIV_ZERO, line, None, None);
+                    let min = self.b.ins().icmp_imm_s(IntCC::Equal, a, i64::MIN);
+                    let neg = self.b.ins().icmp_imm_s(IntCC::Equal, b, -1);
+                    let bad = self.b.ins().band(min, neg);
+                    self.check(bad, OVERFLOW, line, None, None);
+                }
+                // Round towards negative infinity, like Ruby.
+                let r = self.b.ins().srem(a, b);
+                let inexact = self.b.ins().icmp_imm_s(IntCC::NotEqual, r, 0);
+                let mixed = self.b.ins().bxor(r, b);
+                let mixed = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, mixed, 0);
+                let fix = self.b.ins().band(inexact, mixed);
+                if op == "/" {
+                    let q = self.b.ins().sdiv(a, b);
+                    let down = self.b.ins().iadd_imm_s(q, -1);
+                    self.b.ins().select(fix, down, q)
+                } else {
+                    let up = self.b.ins().iadd(r, b);
+                    self.b.ins().select(fix, up, r)
+                }
+            }
+        }
+    }
+    fn binary(&mut self, op: &str, a: &TExpr, b: &TExpr, line: u32) -> Value {
+        let safe_div = matches!(b.kind, TKind::Int(n) if n != 0 && n != -1);
+        let (x, y) = (self.expr(a)[0], self.expr(b)[0]);
+        let cc = match op {
+            "==" => IntCC::Equal,
+            "!=" => IntCC::NotEqual,
+            "<" => IntCC::SignedLessThan,
+            "<=" => IntCC::SignedLessThanOrEqual,
+            ">" => IntCC::SignedGreaterThan,
+            ">=" => IntCC::SignedGreaterThanOrEqual,
+            _ if a.ty == Ty::Str => return self.rt_ctx("rt_str_concat", &[x, y]).unwrap(),
+            _ => return self.arith(op, a.ty == Ty::Float, x, y, line, safe_div),
+        };
+        let v = match a.ty {
+            Ty::Float => {
+                let cc = match op {
+                    "==" => FloatCC::Equal,
+                    "!=" => FloatCC::NotEqual,
+                    "<" => FloatCC::LessThan,
+                    "<=" => FloatCC::LessThanOrEqual,
+                    ">" => FloatCC::GreaterThan,
+                    _ => FloatCC::GreaterThanOrEqual,
+                };
+                self.b.ins().fcmp(cc, x, y)
+            }
+            Ty::Str => {
+                let eq = self.rt("rt_str_eq", &[x, y]).unwrap();
+                self.b.ins().icmp_imm_s(if op == "==" { IntCC::NotEqual } else { IntCC::Equal }, eq, 0)
+            }
+            _ => self.b.ins().icmp(cc, x, y),
+        };
+        self.bool(v)
+    }
+    fn call(&mut self, name: &str, args: Vals) -> Vals {
+        let (callee, sig) = self.be.funcs[name].clone();
+        let mut all = vec![self.ctx];
+        all.extend(args);
+        let slots = sig.ret.slots();
+        let out = (slots > 1).then(|| self.slot(8 * slots as u32));
+        all.extend(out);
+        let call = match callee {
+            Callee::Direct(id) => {
+                let f = self.be.module.declare_func_in_func(id, self.b.func);
+                self.b.ins().call(f, &all)
+            }
+            Callee::Cell(addr) => {
+                let sig = self.be.signature(&sig);
+                let sig = self.b.import_signature(sig);
+                let cell = self.int(addr as i64);
+                let f = self.load(PTR, cell, 0);
+                self.b.ins().call_indirect(sig, f, &all)
+            }
+        };
+        let mut r = self.b.inst_results(call).to_vec();
+        let status = r.pop().unwrap();
+        self.check_status(status);
+        match out {
+            Some(p) => self.load_all(&sig.ret, p, 0),
+            None => r,
+        }
+    }
+    fn environment(&mut self, captures: &[Var], extra: &[Value]) -> Value {
+        let mut vals: Vals = captures.iter().flat_map(|v| self.get_var(*v)).collect();
+        vals.extend(extra);
+        let env = self.slot(8 * vals.len() as u32);
+        self.store_all(&vals, env, 0);
+        env
+    }
+    fn run_parallel(&mut self, id: FuncId, n: Value, env: Value, single: bool, keep: bool) {
+        let f = self.be.module.declare_func_in_func(id, self.b.func);
+        let f = self.b.ins().func_addr(PTR, f);
+        let (single, keep) = (self.int(single as i64), self.int(keep as i64));
+        let status = self.rt_ctx("rt_parallel", &[n, f, env, single, keep]).unwrap();
+        self.check_status(status);
+    }
+    fn all(&mut self, items: &[TExpr]) -> Vals {
+        items.iter().flat_map(|e| self.expr(e)).collect()
+    }
+
+    fn expr(&mut self, e: &TExpr) -> Vals {
+        match &e.kind {
+            TKind::Int(n) => vec![self.int(*n)],
+            TKind::Float(n) => vec![self.b.ins().f64const(*n)],
+            TKind::Bool(b) => vec![self.int(*b as i64)],
+            TKind::Nil => vec![],
+            TKind::Str(parts) => {
+                if let [] | [TStr::Lit(_)] = parts.as_slice() {
+                    let s = if let [TStr::Lit(s)] = parts.as_slice() { s } else { "" };
+                    return vec![self.str_lit(s)];
+                }
+                self.rt_ctx("rt_buf_start", &[]);
+                self.str_parts(parts);
+                vec![self.rt_ctx("rt_buf_finish", &[]).unwrap()]
+            }
+            TKind::Local(v) => self.get_var(*v),
+            TKind::Seq(items) => {
+                let mut last = vec![];
+                for i in items {
+                    last = self.expr(i);
+                }
+                last
+            }
+            TKind::Array(items) => {
+                let Ty::Array(elem) = &e.ty else { unreachable!() };
+                let vals: Vec<Vals> = items.iter().map(|i| self.expr(i)).collect();
+                let n = self.int(items.len() as i64);
+                let a = self.new_array(n, elem.slots());
+                let data = self.data(a);
+                for (i, v) in vals.iter().enumerate() {
+                    self.store_all(v, data, (i * elem.slots() * 8) as i32);
+                }
+                self.store(n, a, 0);
+                vec![a]
+            }
+            TKind::Group(items) => self.all(items),
+            TKind::Range(a, b, inclusive) => {
+                let (a, mut b) = (self.expr(a)[0], self.expr(b)[0]);
+                if *inclusive {
+                    let one = self.int(1);
+                    b = self.arith("+", false, b, one, e.line, false);
+                }
+                vec![a, b]
+            }
+            TKind::Field(a, off) => self.expr(a)[*off..off + e.ty.slots()].to_vec(),
+            TKind::Index(a, i) => {
+                let (a, i) = (self.expr(a)[0], self.expr(i)[0]);
+                let p = self.index(a, i, e.ty.slots(), e.line);
+                self.load_all(&e.ty, p, 0)
+            }
+            TKind::Copy(a) => {
+                let v = self.expr(a);
+                self.copy(&e.ty, &v)
+            }
+            TKind::Region(a) => {
+                let s = self.open_region();
+                let v = self.expr(a);
+                self.close_region(s);
+                v
+            }
+            TKind::Let(v, a) => {
+                let vals = self.expr(a);
+                self.set_var(*v, &vals);
+                vec![]
+            }
+            TKind::Set(p, a) => {
+                let vals = self.expr(a);
+                let loc = self.place(p);
+                self.write(&loc, &vals);
+                vec![]
+            }
+            TKind::Bin(op, a, b) => vec![self.binary(op, a, b, e.line)],
+            TKind::Neg(a) => {
+                let v = self.expr(a)[0];
+                if a.ty == Ty::Float {
+                    return vec![self.b.ins().fneg(v)];
+                }
+                let zero = self.int(0);
+                vec![self.arith("-", false, zero, v, e.line, false)]
+            }
+            TKind::Not(a) => {
+                let v = self.expr(a)[0];
+                vec![self.b.ins().bxor_imm_s(v, 1)]
+            }
+            TKind::ToFloat(a) => {
+                let v = self.expr(a)[0];
+                vec![self.b.ins().fcvt_from_sint(F64, v)]
+            }
+            TKind::ToInt(a) => {
+                let v = self.expr(a)[0];
+                let size = self.b.ins().fabs(v);
+                let max = self.b.ins().f64const(9.2e18);
+                let ok = self.b.ins().fcmp(FloatCC::LessThan, size, max);
+                let bad = self.b.ins().icmp_imm_s(IntCC::Equal, ok, 0);
+                self.check(bad, BAD_FLOAT, e.line, None, None);
+                vec![self.b.ins().fcvt_to_sint_sat(I64, v)]
+            }
+            TKind::Sqrt(a) => {
+                let v = self.expr(a)[0];
+                vec![self.b.ins().sqrt(v)]
+            }
+            TKind::Abs(a) => {
+                let v = self.expr(a)[0];
+                if a.ty == Ty::Float {
+                    return vec![self.b.ins().fabs(v)];
+                }
+                let zero = self.int(0);
+                let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, v, 0);
+                let from = self.b.ins().select(neg, v, zero);
+                let up = self.arith("-", false, zero, from, e.line, false);
+                vec![self.b.ins().select(neg, up, v)]
+            }
+            TKind::If(c, a, b) => {
+                let c = self.expr(c)[0];
+                let (yes, no, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                for t in types_of(&e.ty) {
+                    self.b.append_block_param(end, t);
+                }
+                self.b.ins().brif(c, yes, &[], no, &[]);
+                for (block, x) in [(yes, a), (no, b)] {
+                    self.b.switch_to_block(block);
+                    let v = self.expr(x);
+                    if x.ty == Ty::Never {
+                        self.b.ins().trap(TrapCode::unwrap_user(1));
+                    } else {
+                        let args: Vec<BlockArg> = v.into_iter().map(BlockArg::Value).collect();
+                        self.b.ins().jump(end, &args);
+                    }
+                }
+                self.b.switch_to_block(end);
+                self.b.block_params(end).to_vec()
+            }
+            TKind::While(c, body) => {
+                let (head, inner, exit) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                self.b.ins().jump(head, &[]);
+                self.b.switch_to_block(head);
+                let c = self.expr(c)[0];
+                self.b.ins().brif(c, inner, &[], exit, &[]);
+                self.b.switch_to_block(inner);
+                self.expr(body);
+                self.b.ins().jump(head, &[]);
+                self.b.switch_to_block(exit);
+                vec![]
+            }
+            TKind::Return(a) => {
+                let v = self.expr(a);
+                self.ret(&v);
+                self.new_block_here();
+                vec![]
+            }
+            TKind::Call(name, args) => {
+                let args = self.all(args);
+                self.call(name, args)
+            }
+            TKind::CallBang(name, p, args) => {
+                let args = self.all(args);
+                let loc = self.place(p);
+                let me = self.read(&loc, &p.ty);
+                let tmp = self.slot(8 * me.len() as u32);
+                self.store_all(&me, tmp, 0);
+                let mut all = vec![tmp];
+                all.extend(args);
+                let r = self.call(name, all);
+                let me = self.load_all(&p.ty, tmp, 0);
+                self.write(&loc, &me);
+                r
+            }
+            TKind::Push(p, a) => {
+                let vals = self.expr(a);
+                let loc = self.place(p);
+                let arr = self.read(&loc, &p.ty)[0];
+                self.push(arr, &vals);
+                vec![]
+            }
+            TKind::Pop(p) => {
+                let loc = self.place(p);
+                let arr = self.read(&loc, &p.ty)[0];
+                let len = self.len(arr);
+                let empty = self.b.ins().icmp_imm_s(IntCC::Equal, len, 0);
+                self.check(empty, EMPTY, e.line, None, None);
+                let last = self.b.ins().iadd_imm_s(len, -1);
+                self.store(last, arr, 0);
+                let data = self.data(arr);
+                self.element(&e.ty, data, last)
+            }
+            TKind::Size(a) => {
+                let v = self.expr(a);
+                vec![self.size_of(&a.ty, &v)]
+            }
+            TKind::StrSize(a) => {
+                let v = self.expr(a);
+                vec![self.rt("rt_str_size", &v).unwrap()]
+            }
+            TKind::ToArray(a) => {
+                let v = self.expr(a);
+                let n = self.size_of(&a.ty, &v);
+                let out = self.new_array(n, 1);
+                let data = self.data(out);
+                self.each(&a.ty, &v, |g, x, i, _| {
+                    let p = g.offset(data, i, 1);
+                    g.store_all(&x, p, 0);
+                });
+                self.store(n, out, 0);
+                vec![out]
+            }
+            TKind::ToStr(a) => {
+                let v = self.expr(a);
+                self.rt_ctx("rt_buf_start", &[]);
+                self.show(&a.ty, &v, false, None);
+                vec![self.rt_ctx("rt_buf_finish", &[]).unwrap()]
+            }
+            TKind::Iter { op, over, params, init, body } => self.iterate(e, *op, over, params, init.as_deref(), body),
+            TKind::ParMap(over, task) => {
+                let v = self.expr(over);
+                let n = self.size_of(&over.ty, &v);
+                let slots = task.body.ty.slots();
+                let out = self.new_array(n, slots);
+                let (src, data) = (if over.ty == Ty::Range { v[0] } else { self.data(v[0]) }, self.data(out));
+                let env = self.environment(&task.captures, &[src, data]);
+                let id = self.be.declare_task();
+                self.be.pending.push(Outlined {
+                    id,
+                    vars: self.infos.to_vec(),
+                    captures: task.captures.clone(),
+                    kind: OutlinedKind::ParMap { over: over.ty.clone(), task: task.clone() },
+                });
+                self.run_parallel(id, n, env, false, task.body.ty.heap());
+                self.store(n, out, 0);
+                vec![out]
+            }
+            TKind::Parallel(tasks, result) => {
+                let mut captures: Vec<Var> = vec![];
+                for v in tasks.iter().flat_map(|t| &t.1.captures) {
+                    if !captures.contains(v) {
+                        captures.push(*v);
+                    }
+                }
+                let slots: usize = tasks.iter().map(|t| t.1.body.ty.slots()).sum();
+                let out = self.slot(8 * slots as u32);
+                let env = self.environment(&captures, &[out]);
+                let id = self.be.declare_task();
+                self.be.pending.push(Outlined {
+                    id,
+                    vars: self.infos.to_vec(),
+                    captures,
+                    kind: OutlinedKind::Spawns(tasks.clone()),
+                });
+                let n = self.int(tasks.len() as i64);
+                self.run_parallel(id, n, env, true, tasks.iter().any(|t| t.1.body.ty.heap()));
+                let mut off = 0;
+                for (v, t) in tasks {
+                    let vals = self.load_all(&t.body.ty, out, off);
+                    off += 8 * vals.len() as i32;
+                    self.set_var(*v, &vals);
+                }
+                self.expr(result)
+            }
+            TKind::Puts(a) => {
+                // Interpolated text goes straight to the output buffer.
+                if let TKind::Str(parts) = &a.kind {
+                    self.rt_ctx("rt_buf_start", &[]);
+                    self.str_parts(parts);
+                } else {
+                    let v = self.expr(a);
+                    self.rt_ctx("rt_buf_start", &[]);
+                    self.show(&a.ty, &v, false, None);
+                }
+                self.rt_ctx("rt_buf_print", &[]);
+                vec![]
+            }
+            TKind::Show(a) => {
+                let v = self.expr(a);
+                self.rt_ctx("rt_buf_start", &[]);
+                self.text("=> ");
+                self.show(&a.ty, &v, true, Some(20));
+                self.rt_ctx("rt_buf_print", &[]);
+                vec![]
+            }
+            TKind::Clock => vec![self.rt("rt_clock", &[]).unwrap()],
+        }
+    }
+    fn str_parts(&mut self, parts: &[TStr]) {
+        for p in parts {
+            match p {
+                TStr::Lit(s) => self.text(s),
+                TStr::Code(e) => {
+                    let v = self.expr(e);
+                    self.show(&e.ty, &v, false, None);
+                }
+            }
+        }
+    }
+    fn iterate(&mut self, e: &TExpr, op: IterOp, over: &TExpr, params: &[Var], init: Option<&TExpr>, body: &TExpr) -> Vals {
+        let v = self.expr(over);
+        // The accumulator: an array, a number, a Bool or the value of reduce.
+        let start: Vals = match (op, &e.ty) {
+            (IterOp::Each, _) => vec![],
+            (IterOp::Map, Ty::Array(t)) => {
+                let n = self.size_of(&over.ty, &v);
+                vec![self.new_array(n, t.slots())]
+            }
+            (IterOp::Select, Ty::Array(t)) => {
+                let n = self.int(0);
+                vec![self.new_array(n, t.slots())]
+            }
+            (IterOp::Reduce, _) => self.expr(init.unwrap()),
+            (_, Ty::Float) => vec![self.b.ins().f64const(0.0)],
+            _ => vec![self.int((op == IterOp::All) as i64)],
+        };
+        let acc: Vec<Variable> = types_of(&e.ty).into_iter().map(|t| self.b.declare_var(t)).collect();
+        acc.iter().zip(&start).for_each(|(a, s)| self.b.def_var(*a, *s));
+        self.each(&over.ty, &v, |g, x, i, exit| {
+            let now: Vals = acc.iter().map(|a| g.b.use_var(*a)).collect();
+            if op == IterOp::Reduce {
+                g.set_var(params[0], &now);
+                g.set_var(params[1], &x);
+            } else {
+                g.set_var(params[0], &x);
+            }
+            let r = g.expr(body);
+            match op {
+                IterOp::Each => {}
+                IterOp::Map => {
+                    let data = g.data(now[0]);
+                    let p = g.offset(data, i, r.len());
+                    g.store_all(&r, p, 0);
+                }
+                IterOp::Reduce => acc.iter().zip(&r).for_each(|(a, s)| g.b.def_var(*a, *s)),
+                IterOp::Sum => {
+                    let s = g.arith("+", e.ty == Ty::Float, now[0], r[0], e.line, false);
+                    g.b.def_var(acc[0], s);
+                }
+                IterOp::Select => {
+                    let (yes, end) = (g.b.create_block(), g.b.create_block());
+                    g.b.ins().brif(r[0], yes, &[], end, &[]);
+                    g.b.switch_to_block(yes);
+                    let Ty::Array(t) = &e.ty else { unreachable!() };
+                    let x = g.copy(t, &x);
+                    g.push(now[0], &x);
+                    g.b.ins().jump(end, &[]);
+                    g.b.switch_to_block(end);
+                }
+                IterOp::Any | IterOp::All => {
+                    g.b.def_var(acc[0], r[0]);
+                    let go = g.b.create_block();
+                    let (yes, no) = if op == IterOp::Any { (exit, go) } else { (go, exit) };
+                    g.b.ins().brif(r[0], yes, &[], no, &[]);
+                    g.b.switch_to_block(go);
+                }
+            }
+        });
+        let out: Vals = acc.iter().map(|a| self.b.use_var(*a)).collect();
+        if op == IterOp::Map {
+            let n = self.size_of(&over.ty, &v);
+            let cap = self.load(I64, out[0], 8);
+            let n = self.b.ins().smin(n, cap);
+            self.store(n, out[0], 0);
+        }
+        out
+    }
+}

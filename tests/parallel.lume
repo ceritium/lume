@@ -1,0 +1,49 @@
+struct User
+  name: String
+  scores: [Int]
+end
+
+def load_user(id: Int) -> User
+  User.new("user #{id}", (1..id).to_a)
+end
+def squares(n: Int) -> [Int]
+  (1..n).map { |x| x * x }
+end
+def slow_sum(n: Int) -> Int
+  (1..n).sum { |x| x % 7 }
+end
+
+base = 10
+xs = (1..100_000).to_a
+puts xs.par_map { |x| x * 2 + base }.sum
+puts xs.map { |x| x * 2 + base }.sum
+
+user, sq = parallel do
+  {spawn load_user(3), spawn squares(4)}
+end
+puts "#{user} #{sq}"
+data = parallel do
+  spawn slow_sum(1000)
+  {a: spawn slow_sum(10), b: spawn load_user(2)}
+end
+puts data.b.name
+puts data
+puts parallel do
+  [spawn slow_sum(10), spawn slow_sum(20)]
+end
+
+# results that live on the heap survive their tasks
+users = (1..5000).par_map { |i| load_user(i % 5) }
+puts users.sum { |u| u.scores.size + u.name.size }
+puts users[4999]
+# nested parallelism
+puts (1..50).par_map { |i| (1..i).par_map { |j| j * base }.sum }.sum
+# memory of loop bodies is released on every turn
+total = 0
+i = 0
+while i < 20000
+  ys = squares(50)
+  total += ys.size
+  i += 1
+end
+puts total

@@ -1,0 +1,828 @@
+//! Lexer, AST and parser.
+use std::fmt;
+
+pub type Res<T> = Result<T, Error>;
+#[derive(Debug, Clone)]
+pub struct Error {
+    pub line: u32,
+    pub msg: String,
+    /// The input ended too early, so the console should ask for more lines.
+    pub incomplete: bool,
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "line {}: {}", self.line, self.msg)
+    }
+}
+pub fn err<T>(line: u32, msg: impl Into<String>) -> Res<T> {
+    Err(Error { line, msg: msg.into(), incomplete: false })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tok {
+    Int(i64),
+    Float(f64),
+    Str(Vec<StrTok>),
+    Ident(String),
+    Const(String),
+    Op(&'static str),
+    Newline,
+    Eof,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum StrTok {
+    Lit(String),
+    Code(Vec<Token>),
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    tok: Tok,
+    line: u32,
+    space: bool,
+}
+
+const OPS: &[&str] = &[
+    "...", "&&", "||", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "+", "-", "*",
+    "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";",
+];
+
+pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
+    let c: Vec<char> = src.chars().collect();
+    let at = |i: usize| c.get(i).copied().unwrap_or('\0');
+    let mut out: Vec<Token> = vec![];
+    let mut i = 0;
+    let mut space = true;
+    'next: while i < c.len() {
+        let ch = c[i];
+        let mut push = |tok, line, space| out.push(Token { tok, line, space });
+        if ch == '\n' {
+            // A line that starts with `.name` continues the previous one.
+            let mut j = i;
+            while at(j).is_whitespace() {
+                j += 1;
+            }
+            if !(at(j) == '.' && at(j + 1) != '.') {
+                push(Tok::Newline, line, space);
+            }
+            line += 1;
+            i += 1;
+            space = true;
+        } else if ch.is_whitespace() {
+            i += 1;
+            space = true;
+        } else if ch == '#' {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if ch.is_ascii_digit() {
+            let start = i;
+            while at(i).is_ascii_digit() || at(i) == '_' {
+                i += 1;
+            }
+            let mut float = false;
+            if at(i) == '.' && at(i + 1).is_ascii_digit() {
+                float = true;
+                i += 1;
+                while at(i).is_ascii_digit() || at(i) == '_' {
+                    i += 1;
+                }
+            }
+            if at(i) == 'e' && (at(i + 1).is_ascii_digit() || (at(i + 1) == '-' && at(i + 2).is_ascii_digit())) {
+                float = true;
+                i += 2;
+                while at(i).is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            let text: String = c[start..i].iter().filter(|c| **c != '_').collect();
+            let tok = if float {
+                Tok::Float(text.parse().unwrap())
+            } else {
+                Tok::Int(text.parse().or_else(|_| err(line, format!("{text} does not fit in Int")))?)
+            };
+            push(tok, line, space);
+            space = false;
+        } else if ch.is_alphabetic() || ch == '_' {
+            let start = i;
+            while at(i).is_alphanumeric() || at(i) == '_' {
+                i += 1;
+            }
+            if (at(i) == '?' || at(i) == '!') && at(i + 1) != '=' {
+                i += 1;
+            }
+            let text: String = c[start..i].iter().collect();
+            push(if ch.is_uppercase() { Tok::Const(text) } else { Tok::Ident(text) }, line, space);
+            space = false;
+        } else if ch == '"' {
+            let start_line = line;
+            let mut parts = vec![];
+            let mut lit = String::new();
+            i += 1;
+            loop {
+                if i >= c.len() {
+                    return Err(Error { line, msg: "unterminated string".into(), incomplete: true });
+                }
+                match c[i] {
+                    '"' => break,
+                    '\\' => {
+                        i += 1;
+                        lit.push(match at(i) {
+                            'n' => '\n',
+                            't' => '\t',
+                            other => other,
+                        });
+                        i += 1;
+                    }
+                    '#' if at(i + 1) == '{' => {
+                        let start = i + 2;
+                        let mut depth = 1;
+                        i = start;
+                        while depth > 0 {
+                            match at(i) {
+                                '\0' => return err(line, "unterminated #{...}"),
+                                '{' => depth += 1,
+                                '}' => depth -= 1,
+                                _ => {}
+                            }
+                            i += 1;
+                        }
+                        let code: String = c[start..i - 1].iter().collect();
+                        parts.push(StrTok::Lit(std::mem::take(&mut lit)));
+                        parts.push(StrTok::Code(lex(&code, line)?));
+                    }
+                    other => {
+                        if other == '\n' {
+                            line += 1;
+                        }
+                        lit.push(other);
+                        i += 1;
+                    }
+                }
+            }
+            i += 1;
+            parts.push(StrTok::Lit(lit));
+            push(Tok::Str(parts), start_line, space);
+            space = false;
+        } else {
+            for op in OPS {
+                if op.chars().enumerate().all(|(k, o)| at(i + k) == o) {
+                    push(if *op == ";" { Tok::Newline } else { Tok::Op(op) }, line, space);
+                    i += op.len();
+                    space = false;
+                    continue 'next;
+                }
+            }
+            return err(line, format!("unexpected character '{ch}'"));
+        }
+    }
+    out.push(Token { tok: Tok::Newline, line, space: true });
+    out.push(Token { tok: Tok::Eof, line, space: true });
+    Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeAst {
+    Name(String),
+    Array(Box<TypeAst>),
+    Tuple(Vec<(Option<String>, TypeAst)>),
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expr {
+    pub line: u32,
+    pub kind: Kind,
+}
+pub type Body = Vec<Expr>;
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub params: Vec<String>,
+    pub body: Body,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum StrPart {
+    Lit(String),
+    Code(Expr),
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Str(Vec<StrPart>),
+    Name(String),
+    Const(String),
+    Array(Vec<Expr>),
+    Tuple(Vec<(Option<String>, Expr)>),
+    Range(Box<Expr>, Box<Expr>, bool),
+    Call { recv: Option<Box<Expr>>, name: String, args: Vec<(Option<String>, Expr)>, block: Option<Block> },
+    Index(Box<Expr>, Box<Expr>),
+    Bin(&'static str, Box<Expr>, Box<Expr>),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    If(Box<Expr>, Body, Option<Body>),
+    While(Box<Expr>, Body),
+    Assign(Box<Expr>, Box<Expr>),
+    Declare(String, TypeAst, Box<Expr>),
+    Destructure(Vec<String>, Box<Expr>),
+    Return(Option<Box<Expr>>),
+    Spawn(Box<Expr>),
+    Parallel(Body),
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Def {
+    pub line: u32,
+    pub name: String,
+    pub owner: Option<String>,
+    pub params: Vec<(String, TypeAst)>,
+    pub ret: Option<TypeAst>,
+    pub body: Body,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructDef {
+    pub line: u32,
+    pub name: String,
+    pub fields: Vec<(String, TypeAst)>,
+}
+#[derive(Debug, Default)]
+pub struct File {
+    pub structs: Vec<StructDef>,
+    pub defs: Vec<Def>,
+    pub main: Body,
+}
+
+const KEYWORDS: &[&str] = &[
+    "def", "end", "struct", "if", "elsif", "else", "unless", "while", "do", "return", "true", "false", "spawn",
+    "parallel", "and", "or", "not", "then",
+];
+
+pub struct Parser {
+    toks: Vec<Token>,
+    pos: usize,
+}
+
+pub fn parse(src: &str) -> Res<File> {
+    let mut p = Parser { toks: lex(src, 1)?, pos: 0 };
+    let mut file = File::default();
+    loop {
+        p.newlines();
+        if p.peek() == &Tok::Eof {
+            return Ok(file);
+        }
+        if p.kw("struct") {
+            p.struct_def(&mut file)?;
+        } else if p.kw("def") {
+            let d = p.def(None)?;
+            file.defs.push(d);
+        } else {
+            let s = p.statement()?;
+            file.main.push(s);
+        }
+        p.end_of_statement()?;
+    }
+}
+
+impl Parser {
+    fn peek(&self) -> &Tok {
+        &self.toks[self.pos].tok
+    }
+    fn peek2(&self) -> &Tok {
+        &self.toks[(self.pos + 1).min(self.toks.len() - 1)].tok
+    }
+    fn space(&self) -> bool {
+        self.toks[self.pos].space
+    }
+    fn line(&self) -> u32 {
+        self.toks[self.pos].line
+    }
+    fn next(&mut self) -> Tok {
+        let t = self.toks[self.pos].tok.clone();
+        if self.pos < self.toks.len() - 1 {
+            self.pos += 1;
+        }
+        t
+    }
+    fn is_kw(&self, k: &str) -> bool {
+        matches!(self.peek(), Tok::Ident(s) if s == k)
+    }
+    fn kw(&mut self, k: &str) -> bool {
+        let yes = self.is_kw(k);
+        if yes {
+            self.next();
+        }
+        yes
+    }
+    fn is_op(&self, o: &str) -> bool {
+        matches!(self.peek(), Tok::Op(s) if *s == o)
+    }
+    fn op(&mut self, o: &str) -> bool {
+        let yes = self.is_op(o);
+        if yes {
+            self.next();
+        }
+        yes
+    }
+    fn unexpected<T>(&self, wanted: &str) -> Res<T> {
+        let found = match self.peek() {
+            Tok::Eof => "end of input".to_string(),
+            Tok::Newline => "end of line".to_string(),
+            Tok::Ident(s) | Tok::Const(s) => format!("'{s}'"),
+            Tok::Op(o) => format!("'{o}'"),
+            Tok::Int(n) => n.to_string(),
+            Tok::Float(n) => n.to_string(),
+            Tok::Str(_) => "a string".into(),
+        };
+        let rest_empty = self.toks[self.pos..].iter().all(|t| matches!(t.tok, Tok::Newline | Tok::Eof));
+        Err(Error { line: self.line(), msg: format!("expected {wanted}, found {found}"), incomplete: rest_empty })
+    }
+    fn expect(&mut self, o: &str) -> Res<()> {
+        if self.op(o) {
+            Ok(())
+        } else {
+            self.unexpected(&format!("'{o}'"))
+        }
+    }
+    fn newlines(&mut self) {
+        while self.peek() == &Tok::Newline {
+            self.next();
+        }
+    }
+    fn end_of_statement(&mut self) -> Res<()> {
+        if matches!(self.peek(), Tok::Newline | Tok::Eof) {
+            Ok(())
+        } else {
+            self.unexpected("end of line")
+        }
+    }
+    fn ident(&mut self, what: &str) -> Res<String> {
+        match self.peek().clone() {
+            Tok::Ident(s) if !KEYWORDS.contains(&s.as_str()) => {
+                self.next();
+                Ok(s)
+            }
+            _ => self.unexpected(what),
+        }
+    }
+    fn struct_def(&mut self, file: &mut File) -> Res<()> {
+        let line = self.line();
+        let Tok::Const(name) = self.peek().clone() else { return self.unexpected("a struct name") };
+        self.next();
+        let mut fields = vec![];
+        loop {
+            self.newlines();
+            if self.kw("end") {
+                break;
+            }
+            if self.kw("def") {
+                let d = self.def(Some(name.clone()))?;
+                file.defs.push(d);
+            } else {
+                let field = self.ident("a field, a method or 'end'")?;
+                self.expect(":")?;
+                fields.push((field, self.type_ast()?));
+            }
+            self.end_of_statement()?;
+        }
+        file.structs.push(StructDef { line, name, fields });
+        Ok(())
+    }
+    fn def(&mut self, owner: Option<String>) -> Res<Def> {
+        let line = self.line();
+        let name = self.ident("a function name")?;
+        let mut params = vec![];
+        if self.op("(") {
+            self.newlines();
+            while !self.op(")") {
+                let p = self.ident("a parameter")?;
+                if !self.op(":") {
+                    return err(line, format!("parameter '{p}' needs a type, for example {p}: Int"));
+                }
+                params.push((p, self.type_ast()?));
+                self.newlines();
+                if !self.is_op(")") {
+                    self.expect(",")?;
+                    self.newlines();
+                }
+            }
+        }
+        let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
+        self.end_of_statement()?;
+        let body = self.body(&["end"])?;
+        self.next();
+        Ok(Def { line, name, owner, params, ret, body })
+    }
+    fn type_ast(&mut self) -> Res<TypeAst> {
+        match self.peek().clone() {
+            Tok::Const(n) => {
+                self.next();
+                Ok(TypeAst::Name(n))
+            }
+            Tok::Op("[") => {
+                self.next();
+                let t = self.type_ast()?;
+                self.expect("]")?;
+                Ok(TypeAst::Array(Box::new(t)))
+            }
+            Tok::Op("{") => {
+                self.next();
+                let mut items = vec![];
+                loop {
+                    let name = match (self.peek().clone(), self.peek2()) {
+                        (Tok::Ident(n), Tok::Op(":")) => {
+                            self.next();
+                            self.next();
+                            Some(n)
+                        }
+                        _ => None,
+                    };
+                    items.push((name, self.type_ast()?));
+                    if self.op("}") {
+                        return Ok(TypeAst::Tuple(items));
+                    }
+                    self.expect(",")?;
+                }
+            }
+            _ => self.unexpected("a type"),
+        }
+    }
+    /// Parses statements up to (not including) one of the `stop` words.
+    fn body(&mut self, stop: &[&str]) -> Res<Body> {
+        let mut out = vec![];
+        loop {
+            self.newlines();
+            if stop.iter().any(|s| if *s == "}" { self.is_op(s) } else { self.is_kw(s) }) {
+                return Ok(out);
+            }
+            if self.peek() == &Tok::Eof {
+                return self.unexpected(&format!("'{}'", stop[0]));
+            }
+            out.push(self.statement()?);
+            let done = stop.iter().any(|s| if *s == "}" { self.is_op(s) } else { self.is_kw(s) });
+            if !done {
+                self.end_of_statement()?;
+            }
+        }
+    }
+    fn starts_expr(&self) -> bool {
+        self.space()
+            && match self.peek() {
+                Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Const(_) => true,
+                Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "not", "parallel"].contains(&s.as_str()),
+                Tok::Op("[") | Tok::Op("(") | Tok::Op("!") => true,
+                Tok::Op("-") => !self.toks[self.pos + 1].space,
+                _ => false,
+            }
+    }
+    fn statement(&mut self) -> Res<Expr> {
+        let mut s = self.simple_statement()?;
+        loop {
+            let line = self.line();
+            let kind = if self.kw("if") {
+                Kind::If(Box::new(self.expr()?), vec![s], None)
+            } else if self.kw("unless") {
+                Kind::If(Box::new(not(self.expr()?)), vec![s], None)
+            } else {
+                return Ok(s);
+            };
+            s = Expr { line, kind };
+        }
+    }
+    fn simple_statement(&mut self) -> Res<Expr> {
+        let line = self.line();
+        let e = |kind| Ok(Expr { line, kind });
+        if self.kw("return") {
+            let v = if matches!(self.peek(), Tok::Newline | Tok::Op("}")) || self.is_kw("if") || self.is_kw("unless") {
+                None
+            } else {
+                Some(Box::new(self.expr()?))
+            };
+            return e(Kind::Return(v));
+        }
+        if let (Tok::Ident(name), next) = (self.peek().clone(), self.peek2().clone()) {
+            if !KEYWORDS.contains(&name.as_str()) {
+                if next == Tok::Op(":") {
+                    self.next();
+                    self.next();
+                    let ty = self.type_ast()?;
+                    self.expect("=")?;
+                    self.newlines();
+                    return e(Kind::Declare(name, ty, Box::new(self.expr()?)));
+                }
+                if next == Tok::Op(",") {
+                    let mut names = vec![name];
+                    self.next();
+                    while self.op(",") {
+                        names.push(self.ident("a variable")?);
+                    }
+                    self.expect("=")?;
+                    self.newlines();
+                    return e(Kind::Destructure(names, Box::new(self.expr()?)));
+                }
+            }
+        }
+        // `puts -1` is a call, while `a -1` stays a subtraction.
+        let puts_neg = matches!(self.peek(), Tok::Ident(s) if s == "puts") && {
+            let save = self.pos;
+            self.next();
+            let yes = self.is_op("-") && self.starts_expr();
+            self.pos = save;
+            yes
+        };
+        let mut left = if puts_neg {
+            self.next();
+            Expr { line, kind: Kind::Name("puts".into()) }
+        } else {
+            self.expr()?
+        };
+        if self.starts_expr() {
+            let (recv, name) = match left.kind {
+                Kind::Name(name) => (None, name),
+                Kind::Call { recv, name, args, block: None } if args.is_empty() => (recv, name),
+                _ => return self.unexpected("end of line"),
+            };
+            let args = self.args(None)?;
+            let block = self.block()?;
+            left = Expr { line, kind: Kind::Call { recv, name, args, block } };
+        }
+        if self.op("=") {
+            self.newlines();
+            let v = self.expr()?;
+            return e(Kind::Assign(Box::new(left), Box::new(v)));
+        }
+        for (op, bin) in [("+=", "+"), ("-=", "-"), ("*=", "*"), ("/=", "/"), ("%=", "%")] {
+            if self.op(op) {
+                self.newlines();
+                let v = self.expr()?;
+                let sum = Expr { line, kind: Kind::Bin(bin, Box::new(left.clone()), Box::new(v)) };
+                return e(Kind::Assign(Box::new(left), Box::new(sum)));
+            }
+        }
+        if self.op("<<") {
+            let v = self.expr()?;
+            return e(Kind::Call { recv: Some(Box::new(left)), name: "push!".into(), args: vec![(None, v)], block: None });
+        }
+        Ok(left)
+    }
+    pub fn expr(&mut self) -> Res<Expr> {
+        self.binary(0)
+    }
+    fn binary(&mut self, level: usize) -> Res<Expr> {
+        const LEVELS: &[&[&str]] = &[
+            &["||", "or"],
+            &["&&", "and"],
+            &["==", "!="],
+            &["<", "<=", ">", ">="],
+            &["..", "..."],
+            &["+", "-"],
+            &["*", "/", "%"],
+        ];
+        if level == LEVELS.len() {
+            return self.unary();
+        }
+        let mut left = self.binary(level + 1)?;
+        loop {
+            let line = self.line();
+            let Some(op) = LEVELS[level].iter().find(|o| self.is_op(o) || (o.starts_with(['o', 'a']) && self.is_kw(o)))
+            else {
+                return Ok(left);
+            };
+            self.next();
+            self.newlines();
+            let right = Box::new(self.binary(level + 1)?);
+            let left_box = Box::new(left);
+            let kind = match *op {
+                ".." => Kind::Range(left_box, right, true),
+                "..." => Kind::Range(left_box, right, false),
+                "or" => Kind::Bin("||", left_box, right),
+                "and" => Kind::Bin("&&", left_box, right),
+                op => Kind::Bin(op, left_box, right),
+            };
+            left = Expr { line, kind };
+        }
+    }
+    fn unary(&mut self) -> Res<Expr> {
+        let line = self.line();
+        if self.op("-") {
+            let e = self.unary()?;
+            let kind = match e.kind {
+                Kind::Int(n) => Kind::Int(-n),
+                Kind::Float(n) => Kind::Float(-n),
+                _ => Kind::Neg(Box::new(e)),
+            };
+            return Ok(Expr { line, kind });
+        }
+        if self.op("!") || self.kw("not") {
+            return Ok(not(self.unary()?));
+        }
+        if self.kw("spawn") {
+            return Ok(Expr { line, kind: Kind::Spawn(Box::new(self.unary()?)) });
+        }
+        self.postfix()
+    }
+    fn args(&mut self, close: Option<&str>) -> Res<Vec<(Option<String>, Expr)>> {
+        let mut args = vec![];
+        loop {
+            if let Some(c) = close {
+                self.newlines();
+                if self.op(c) {
+                    return Ok(args);
+                }
+            }
+            let name = match (self.peek().clone(), self.peek2()) {
+                (Tok::Ident(n), Tok::Op(":")) => {
+                    self.next();
+                    self.next();
+                    Some(n)
+                }
+                _ => None,
+            };
+            args.push((name, self.expr()?));
+            if let Some(c) = close {
+                self.newlines();
+                if self.op(c) {
+                    return Ok(args);
+                }
+                self.expect(",")?;
+            } else if !self.op(",") {
+                return Ok(args);
+            } else {
+                self.newlines();
+            }
+        }
+    }
+    fn block(&mut self) -> Res<Option<Block>> {
+        let stop = if self.op("{") {
+            "}"
+        } else if self.kw("do") {
+            "end"
+        } else {
+            return Ok(None);
+        };
+        let mut params = vec![];
+        if self.op("|") {
+            loop {
+                params.push(self.ident("a block parameter")?);
+                if self.op("|") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        let body = self.body(&[stop])?;
+        self.next();
+        Ok(Some(Block { params, body }))
+    }
+    fn postfix(&mut self) -> Res<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            let line = self.line();
+            if self.op(".") {
+                let name = self.ident("a method name")?;
+                let (args, block) = self.call_rest()?;
+                e = Expr { line, kind: Kind::Call { recv: Some(Box::new(e)), name, args, block } };
+            } else if self.is_op("[") && !self.space() {
+                self.next();
+                self.newlines();
+                let i = self.expr()?;
+                self.newlines();
+                self.expect("]")?;
+                e = Expr { line, kind: Kind::Index(Box::new(e), Box::new(i)) };
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+    #[allow(clippy::type_complexity)]
+    fn call_rest(&mut self) -> Res<(Vec<(Option<String>, Expr)>, Option<Block>)> {
+        let mut args = vec![];
+        if self.is_op("(") && !self.space() {
+            self.next();
+            if self.op("&.") {
+                // xs.map(&.total) is short for xs.map { |it| it.total }
+                let line = self.line();
+                let name = self.ident("a method name")?;
+                self.expect(")")?;
+                let it = Expr { line, kind: Kind::Name("it".into()) };
+                let call = Kind::Call { recv: Some(Box::new(it)), name, args: vec![], block: None };
+                return Ok((vec![], Some(Block { params: vec!["it".into()], body: vec![Expr { line, kind: call }] })));
+            }
+            args = self.args(Some(")"))?;
+        }
+        Ok((args, self.block()?))
+    }
+    fn primary(&mut self) -> Res<Expr> {
+        let line = self.line();
+        let e = |kind| Ok(Expr { line, kind });
+        match self.peek().clone() {
+            Tok::Int(n) => {
+                self.next();
+                e(Kind::Int(n))
+            }
+            Tok::Float(n) => {
+                self.next();
+                e(Kind::Float(n))
+            }
+            Tok::Str(parts) => {
+                self.next();
+                let mut out = vec![];
+                for p in parts {
+                    out.push(match p {
+                        StrTok::Lit(s) => StrPart::Lit(s),
+                        StrTok::Code(toks) => {
+                            let mut p = Parser { toks, pos: 0 };
+                            let e = p.expr()?;
+                            p.end_of_statement()?;
+                            StrPart::Code(e)
+                        }
+                    });
+                }
+                e(Kind::Str(out))
+            }
+            Tok::Const(n) => {
+                self.next();
+                e(Kind::Const(n))
+            }
+            Tok::Op("(") => {
+                self.next();
+                self.newlines();
+                let inner = self.expr()?;
+                self.newlines();
+                self.expect(")")?;
+                Ok(inner)
+            }
+            Tok::Op("[") => {
+                self.next();
+                let items = self.args(Some("]"))?;
+                e(Kind::Array(items.into_iter().map(|(_, e)| e).collect()))
+            }
+            Tok::Op("{") => {
+                self.next();
+                let items = self.args(Some("}"))?;
+                if items.is_empty() {
+                    return err(line, "hashes are not implemented yet");
+                }
+                e(Kind::Tuple(items))
+            }
+            Tok::Ident(w) => match w.as_str() {
+                "true" | "false" => {
+                    self.next();
+                    e(Kind::Bool(w == "true"))
+                }
+                "if" | "unless" => {
+                    self.next();
+                    let mut cond = self.expr()?;
+                    if w == "unless" {
+                        cond = not(cond);
+                    }
+                    self.kw("then");
+                    self.if_rest(line, cond)
+                }
+                "while" => {
+                    self.next();
+                    let cond = self.expr()?;
+                    let body = self.body(&["end"])?;
+                    self.next();
+                    e(Kind::While(Box::new(cond), body))
+                }
+                "parallel" => {
+                    self.next();
+                    if !self.kw("do") {
+                        return self.unexpected("'do'");
+                    }
+                    let body = self.body(&["end"])?;
+                    self.next();
+                    e(Kind::Parallel(body))
+                }
+                _ => {
+                    let name = self.ident("an expression")?;
+                    if self.is_op("(") && !self.space() {
+                        let (args, block) = self.call_rest()?;
+                        return e(Kind::Call { recv: None, name, args, block });
+                    }
+                    e(Kind::Name(name))
+                }
+            },
+            _ => self.unexpected("an expression"),
+        }
+    }
+    fn if_rest(&mut self, line: u32, cond: Expr) -> Res<Expr> {
+        let then = self.body(&["end", "else", "elsif"])?;
+        let other = if self.kw("else") {
+            let b = self.body(&["end"])?;
+            self.next();
+            Some(b)
+        } else if self.is_kw("elsif") {
+            let line = self.line();
+            self.next();
+            let c = self.expr()?;
+            self.kw("then");
+            Some(vec![self.if_rest(line, c)?])
+        } else {
+            self.next();
+            None
+        };
+        Ok(Expr { line, kind: Kind::If(Box::new(cond), then, other) })
+    }
+}
+
+fn not(e: Expr) -> Expr {
+    Expr { line: e.line, kind: Kind::Not(Box::new(e)) }
+}

@@ -1,0 +1,33 @@
+x = 5
+def double(n: Int)
+  n * 2
+end
+def quad(n: Int) -> Int
+  double(double(n))
+end
+quad(x)
+def double(n: Int)
+  n * 3
+end
+quad(x)
+def double(n: Int) -> String
+  "no"
+end
+quad(x)
+xs = (1..100).to_a
+xs[200]
+xs << 7
+xs.size
+x = "now a string"
+x
+s = "a"
+s = s + "b"
+s = s + "c"
+s
+:type xs.map { |v| v * 1.5 }
+nope
+1 / 0
+[1, 2].map { |v|
+  v + 1
+}
+:quit

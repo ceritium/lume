@@ -1,0 +1,22 @@
+Lume 0.1 console. Type :help for commands, :quit to leave.
+=> 5
+=> double(n: Int) -> Int
+=> quad(n: Int) -> Int
+=> 20
+=> double(n: Int) -> Int
+=> 45
+error: line 2: expected Int, found String
+=> 45
+=> [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, ... 100 items]
+error: line 1: index 200 out of bounds for array of size 100
+=> 101
+=> "now a string"
+=> "now a string"
+=> "a"
+=> "ab"
+=> "abc"
+=> "abc"
+=> [Float]
+error: line 1: unknown name 'nope'
+error: line 1: division by zero
+=> [2, 3]

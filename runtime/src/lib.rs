@@ -1,0 +1,362 @@
+//! Runtime for Lume programs: per-task arenas, a work-stealing scheduler
+//! and the few helpers that generated code calls into.
+#![allow(clippy::missing_safety_doc)]
+use rayon::prelude::*;
+use std::alloc::{alloc, dealloc, Layout};
+use std::cell::Cell;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+const FIRST_CHUNK: usize = 32 * 1024;
+const MAX_CHUNK: usize = 4 * 1024 * 1024;
+const STACK_MARGIN: usize = 256 * 1024;
+
+struct Chunk {
+    base: *mut u8,
+    size: usize,
+}
+unsafe impl Send for Chunk {}
+impl Drop for Chunk {
+    fn drop(&mut self) {
+        unsafe { dealloc(self.base, Layout::from_size_align_unchecked(self.size, 16)) }
+    }
+}
+
+/// Execution context of one task. Generated code reads `stack_limit` directly,
+/// so it must stay the first field.
+#[repr(C)]
+pub struct Ctx {
+    stack_limit: usize,
+    ptr: usize,
+    end: usize,
+    next_size: usize,
+    chunks: Vec<Chunk>,
+    spare: Option<Chunk>,
+    buffers: Vec<String>,
+    pub error: Option<String>,
+}
+
+thread_local!(static STACK_LIMIT: Cell<usize> = const { Cell::new(0) });
+
+#[cfg(target_os = "linux")]
+unsafe fn stack_bottom() -> usize {
+    let mut attr: libc::pthread_attr_t = std::mem::zeroed();
+    libc::pthread_getattr_np(libc::pthread_self(), &mut attr);
+    let mut addr = std::ptr::null_mut();
+    let mut size = 0;
+    libc::pthread_attr_getstack(&attr, &mut addr, &mut size);
+    libc::pthread_attr_destroy(&mut attr);
+    addr as usize
+}
+#[cfg(target_os = "macos")]
+unsafe fn stack_bottom() -> usize {
+    let me = libc::pthread_self();
+    libc::pthread_get_stackaddr_np(me) as usize - libc::pthread_get_stacksize_np(me)
+}
+
+fn stack_limit() -> usize {
+    STACK_LIMIT.with(|c| {
+        if c.get() == 0 {
+            c.set(unsafe { stack_bottom() } + STACK_MARGIN);
+        }
+        c.get()
+    })
+}
+
+impl Default for Ctx {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Ctx {
+    pub fn new() -> Self {
+        Ctx {
+            stack_limit: stack_limit(),
+            ptr: 0,
+            end: 0,
+            next_size: FIRST_CHUNK,
+            chunks: vec![],
+            spare: None,
+            buffers: vec![],
+            error: None,
+        }
+    }
+    #[inline]
+    fn alloc(&mut self, size: usize) -> *mut u8 {
+        let size = (size + 7) & !7;
+        if self.ptr + size > self.end {
+            self.add_chunk(size);
+        }
+        let p = self.ptr;
+        self.ptr += size;
+        p as *mut u8
+    }
+    #[cold]
+    fn add_chunk(&mut self, size: usize) {
+        let chunk = match self.spare.take() {
+            Some(c) if c.size >= size => c,
+            _ => {
+                let size = size.max(self.next_size);
+                self.next_size = (self.next_size * 2).min(MAX_CHUNK);
+                let layout = Layout::from_size_align(size, 16).expect("allocation too large");
+                let base = unsafe { alloc(layout) };
+                if base.is_null() {
+                    std::alloc::handle_alloc_error(layout);
+                }
+                Chunk { base, size }
+            }
+        };
+        self.ptr = chunk.base as usize;
+        self.end = self.ptr + chunk.size;
+        self.chunks.push(chunk);
+    }
+    fn mark(&self) -> (usize, usize) {
+        (self.chunks.len(), self.ptr)
+    }
+    fn reset(&mut self, (count, ptr): (usize, usize)) {
+        if self.chunks.len() > count {
+            let first = self.chunks.drain(count..).next();
+            // Keep one small chunk around so that loops do not hit malloc.
+            self.spare = first.filter(|c| c.size <= MAX_CHUNK);
+        }
+        self.ptr = ptr;
+        self.end = self.chunks.last().map_or(0, |c| c.base as usize + c.size);
+    }
+    /// Takes ownership of memory that a finished child task handed over.
+    fn adopt(&mut self, chunks: Vec<Chunk>, ptr: usize) {
+        if let Some(last) = chunks.last() {
+            self.end = last.base as usize + last.size;
+            self.ptr = ptr;
+            self.chunks.extend(chunks);
+        }
+    }
+    pub fn arena_bytes(&self) -> usize {
+        self.chunks.iter().map(|c| c.size).sum()
+    }
+    pub fn clear_buffers(&mut self) {
+        self.buffers.clear();
+    }
+    fn buf(&mut self) -> &mut String {
+        self.buffers.last_mut().expect("string buffer")
+    }
+}
+
+// ---- memory ----
+
+#[repr(C)]
+pub struct Array {
+    len: usize,
+    cap: usize,
+    data: *mut u64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_mark(ctx: &mut Ctx, out: *mut (usize, usize)) {
+    *out = ctx.mark();
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_reset(ctx: &mut Ctx, mark: *const (usize, usize)) {
+    ctx.reset(*mark);
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_new(ctx: &mut Ctx, cap: usize, slots: usize) -> *mut Array {
+    let header = ctx.alloc(size_of::<Array>()) as *mut Array;
+    let data = ctx.alloc(cap * slots * 8) as *mut u64;
+    header.write(Array { len: 0, cap, data });
+    header
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_grow(ctx: &mut Ctx, a: &mut Array, slots: usize) {
+    let cap = (a.cap * 2).max(4);
+    let old_end = a.data as usize + a.cap * slots * 8;
+    let extra = (cap - a.cap) * slots * 8;
+    // Extend in place when the buffer is the last thing in the arena.
+    if a.cap > 0 && old_end == ctx.ptr && ctx.ptr + extra <= ctx.end {
+        ctx.ptr += extra;
+    } else {
+        let data = ctx.alloc(cap * slots * 8) as *mut u64;
+        std::ptr::copy_nonoverlapping(a.data, data, a.len * slots);
+        a.data = data;
+    }
+    a.cap = cap;
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_copy(ctx: &mut Ctx, a: &Array, slots: usize) -> *mut Array {
+    let copy = rt_array_new(ctx, a.len, slots);
+    std::ptr::copy_nonoverlapping(a.data, (*copy).data, a.len * slots);
+    (*copy).len = a.len;
+    copy
+}
+
+// ---- strings: a pointer to a length followed by the UTF-8 bytes ----
+
+unsafe fn str_ref<'a>(s: *const usize) -> &'a str {
+    std::str::from_utf8_unchecked(std::slice::from_raw_parts(s.add(1) as *const u8, *s))
+}
+unsafe fn new_str(ctx: &mut Ctx, parts: &[&str]) -> *mut usize {
+    let len = parts.iter().map(|p| p.len()).sum();
+    let s = ctx.alloc(8 + len) as *mut usize;
+    *s = len;
+    let mut at = s.add(1) as *mut u8;
+    for p in parts {
+        std::ptr::copy_nonoverlapping(p.as_ptr(), at, p.len());
+        at = at.add(p.len());
+    }
+    s
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_str_concat(ctx: &mut Ctx, a: *const usize, b: *const usize) -> *mut usize {
+    new_str(ctx, &[str_ref(a), str_ref(b)])
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_str_eq(a: *const usize, b: *const usize) -> i64 {
+    (str_ref(a) == str_ref(b)) as i64
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_str_size(a: *const usize) -> i64 {
+    str_ref(a).chars().count() as i64
+}
+#[no_mangle]
+pub extern "C" fn rt_buf_start(ctx: &mut Ctx) {
+    ctx.buffers.push(String::new());
+}
+#[no_mangle]
+pub extern "C" fn rt_buf_int(ctx: &mut Ctx, v: i64) {
+    let _ = write!(ctx.buf(), "{v}");
+}
+#[no_mangle]
+pub extern "C" fn rt_buf_float(ctx: &mut Ctx, v: f64) {
+    let _ = write!(ctx.buf(), "{v:?}");
+}
+#[no_mangle]
+pub extern "C" fn rt_buf_bool(ctx: &mut Ctx, v: i64) {
+    ctx.buf().push_str(if v != 0 { "true" } else { "false" });
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_buf_str(ctx: &mut Ctx, s: *const usize, quoted: i64) {
+    let s = str_ref(s);
+    if quoted != 0 {
+        let _ = write!(ctx.buf(), "{s:?}");
+    } else {
+        ctx.buf().push_str(s);
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_buf_finish(ctx: &mut Ctx) -> *mut usize {
+    let s = ctx.buffers.pop().expect("string buffer");
+    new_str(ctx, &[&s])
+}
+#[no_mangle]
+pub extern "C" fn rt_buf_print(ctx: &mut Ctx) {
+    let mut s = ctx.buffers.pop().expect("string buffer");
+    s.push('\n');
+    let _ = std::io::stdout().write_all(s.as_bytes());
+}
+#[no_mangle]
+pub extern "C" fn rt_clock() -> f64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
+// ---- errors ----
+
+#[no_mangle]
+pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) {
+    let msg = match kind {
+        0 => "integer overflow".to_string(),
+        1 => "division by zero".to_string(),
+        2 => format!("index {a} out of bounds for array of size {b}"),
+        3 => "stack overflow".to_string(),
+        4 => "array is empty".to_string(),
+        _ => "float cannot be converted to Int".to_string(),
+    };
+    ctx.error = Some(format!("line {line}: {msg}"));
+}
+
+// ---- parallelism ----
+
+type Task = unsafe extern "C" fn(*mut Ctx, *const u64, i64, i64) -> i64;
+#[derive(Clone, Copy)]
+struct Env(*const u64);
+unsafe impl Send for Env {}
+unsafe impl Sync for Env {}
+impl Env {
+    fn get(self) -> *const u64 {
+        self.0
+    }
+}
+
+pub fn init_threads() {
+    let mut pool = rayon::ThreadPoolBuilder::new().stack_size(64 * 1024 * 1024);
+    if let Some(n) = std::env::var("LUME_THREADS").ok().and_then(|v| v.parse().ok()) {
+        pool = pool.num_threads(n);
+    }
+    let _ = pool.build_global();
+}
+
+/// Runs `task` over `0..n` on every core and waits for all of it. Each piece
+/// gets its own arena. With `keep` those arenas move to the caller, because
+/// the results point into them; otherwise they are freed right away.
+#[no_mangle]
+pub extern "C" fn rt_parallel(ctx: &mut Ctx, n: i64, task: Task, env: *const u64, single: i64, keep: i64) -> i64 {
+    if n <= 0 {
+        return 0;
+    }
+    let pieces = if single != 0 { n } else { n.min(rayon::current_num_threads() as i64 * 8) };
+    let env = Env(env);
+    let failed = AtomicBool::new(false);
+    let error = Mutex::new(None);
+    let kept = Mutex::new(Vec::new());
+    (0..pieces as usize).into_par_iter().with_max_len(1).for_each(|i| {
+        let i = i as i64;
+        if failed.load(Ordering::Relaxed) {
+            return;
+        }
+        let bound = |i: i64| (i as i128 * n as i128 / pieces as i128) as i64;
+        let mut child = Ctx::new();
+        let status = unsafe { task(&mut child, env.get(), bound(i), bound(i + 1)) };
+        if status != 0 {
+            failed.store(true, Ordering::Relaxed);
+            error.lock().unwrap().get_or_insert(child.error.take());
+        } else if keep != 0 {
+            let chunks = std::mem::take(&mut child.chunks);
+            kept.lock().unwrap().push((chunks, child.ptr));
+        }
+    });
+    if failed.into_inner() {
+        ctx.error = error.into_inner().unwrap().flatten();
+        return 1;
+    }
+    for (chunks, ptr) in kept.into_inner().unwrap() {
+        ctx.adopt(chunks, ptr);
+    }
+    0
+}
+
+/// Runs `f` on a thread with a large stack so deep recursion is usable.
+pub fn with_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    std::thread::scope(|s| {
+        std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn_scoped(s, f).unwrap().join().unwrap()
+    })
+}
+
+pub fn run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
+    init_threads();
+    with_big_stack(move || {
+        let mut ctx = Ctx::new();
+        if unsafe { entry(&mut ctx) } != 0 {
+            eprintln!("error: {}", ctx.error.as_deref().unwrap_or("unknown"));
+            return 1;
+        }
+        0
+    })
+}
+
+/// Called by the tiny C `main` that is linked into compiled programs.
+#[no_mangle]
+pub extern "C" fn rt_run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
+    run_main(entry)
+}

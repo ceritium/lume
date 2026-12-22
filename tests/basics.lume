@@ -1,0 +1,114 @@
+struct Order
+  id: Int
+  total: Float
+  paid: Bool
+
+  def label
+    "##{id}: #{total}"
+  end
+
+  def discount!(pct: Float)
+    self.total = total * (1 - pct)
+  end
+end
+
+struct Cart
+  name: String
+  orders: [Order]
+
+  def add!(o: Order)
+    self.orders.push!(o)
+  end
+
+  def total
+    orders.sum(&.total)
+  end
+end
+
+def fib(n: Int) -> Int
+  return n if n < 2
+  fib(n - 1) + fib(n - 2)
+end
+
+def sign(n: Int)
+  if n > 0
+    "positive"
+  elsif n < 0
+    "negative"
+  else
+    "zero"
+  end
+end
+
+def tail_copy(xs: [Int])
+  ys = xs
+  ys << 99
+  ys
+end
+
+puts fib(20)
+puts sign(-4) + "/" + sign(0)
+puts -7 / 2
+puts -7 % 3
+puts 7.5 % 2
+puts (1 + 2) * 3
+puts 1_000_000
+
+o = Order.new(id: 1, total: 90, paid: true)
+o.discount!(0.1)
+puts o
+puts o.label
+
+# value semantics
+a = [1, 2, 3]
+b = a
+b << 4
+b[0] = 100
+b[-1] += 1
+puts "#{a} #{b}"
+puts tail_copy(a)
+puts a
+nested = [[1], [2]]
+other = nested
+other[0].push!(5)
+puts "#{nested} #{other}"
+
+cart = Cart.new("Ana", [])
+cart.add!(o)
+cart.add!(Order.new(2, 10.0, false))
+copy = cart
+copy.orders[0].discount!(0.5)
+puts cart.total
+puts copy.total
+puts cart
+
+pair = {1, "one"}
+puts pair[1]
+n, word = pair
+puts "#{n} #{word}"
+point = {x: 1.5, y: 2.0}
+puts point
+puts point.x + point.y
+
+puts (1..10).select { |x| x % 2 == 0 }
+puts (1...5).map { |x| x * x }.sum
+puts a.reduce(10) { |acc, x| acc + x }
+puts a.reduce("") { |acc, x| acc + x.to_s }
+puts a.any? { |x| x > 2 }
+puts a.all? { |x| x > 2 }
+puts (3..1).size
+names: [String] = []
+names << "x"
+puts names
+puts names.empty?
+i = 0
+while i < 3
+  i += 1
+end
+puts i
+puts b.pop!
+puts b
+puts 2.sqrt
+puts 3.9.to_i
+puts "áé".size
+puts "a" == "a" and not false

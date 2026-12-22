@@ -1,0 +1,36 @@
+6765
+negative/zero
+-4
+2
+1.5
+9
+1000000
+Order(id: 1, total: 81.0, paid: true)
+#1: 81.0
+[1, 2, 3] [100, 2, 3, 5]
+[1, 2, 3, 99]
+[1, 2, 3]
+[[1], [2]] [[1, 5], [2]]
+91.0
+50.5
+Cart(name: "Ana", orders: [Order(id: 1, total: 81.0, paid: true), Order(id: 2, total: 10.0, paid: false)])
+one
+1 one
+{x: 1.5, y: 2.0}
+3.5
+[2, 4, 6, 8, 10]
+30
+16
+123
+true
+false
+0
+["x"]
+false
+3
+5
+[100, 2, 3]
+1.4142135623730951
+3
+2
+true

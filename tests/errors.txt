@@ -1,0 +1,17 @@
+n = 0\nr = (1..9).par_map { |x| n += x; x }~'n' is shared with other tasks here
+xs = [1]\nr = (1..9).par_map { |x| xs << x; x }~'xs' is shared with other tasks here
+def f(xs: [Int])\n  xs << 1\nend~parameters are read-only
+struct P\n  x: Int\n  def go\n    self.x = 2\n  end\nend~only methods ending in '!' can modify self
+def f(n)\nend~parameter 'n' needs a type
+def f(n: Int)\n  f(n)\nend~is recursive, so it needs a return type
+x = 1\nx = "a"~expected Int, found String
+puts 1 + "a"~cannot use '+' with Int and String
+xs = []~an empty array needs a type
+a, b, c = {1, 2}~{Int, Int} has 2 values, but there are 3 variables
+puts 9223372036854775807 + 1~line 1: integer overflow
+puts 0\nx = 0\nputs 5 / x~line 3: division by zero
+xs = [1]\nputs xs[3]~index 3 out of bounds for array of size 1
+def f(n: Int) -> Int\n  f(n + 1) + 1\nend\nputs f(0)~stack overflow
+xs = [1, 0]\nputs xs.par_map { |x| 10 / x }~division by zero
+def f(n: Int) -> Int\n  if n > 0\n    return 1\n  end\nend~expected Int, found Nil
+struct P\n  x: Int\nend\nputs P.new~missing 'x: Int'
