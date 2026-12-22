@@ -235,12 +235,12 @@ pub struct Arm {
     pub patterns: Vec<Pattern>,
     pub body: Body,
 }
-/// `Card(last4)`. Without parentheses the fields are ignored.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Pattern {
-    pub line: u32,
-    pub name: String,
-    pub fields: Option<Vec<String>>,
+pub enum Pattern {
+    /// `Card(last4)`. Without parentheses the fields are ignored.
+    Variant { line: u32, name: String, fields: Option<Vec<String>> },
+    /// `nil`, a range or a value to compare with.
+    Value(Expr),
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Def {
@@ -425,19 +425,7 @@ impl Parser {
         while self.kw("when") {
             let mut patterns = vec![];
             loop {
-                let line = self.line();
-                let name = self.constant("a variant")?;
-                let mut fields = None;
-                if self.op("(") {
-                    let names = fields.insert(vec![]);
-                    while !self.op(")") {
-                        names.push(self.ident("a variable or _")?);
-                        if !self.is_op(")") {
-                            self.expect(",")?;
-                        }
-                    }
-                }
-                patterns.push(Pattern { line, name, fields });
+                patterns.push(self.pattern()?);
                 if !self.op(",") {
                     break;
                 }
@@ -456,6 +444,24 @@ impl Parser {
             return self.unexpected("'end'");
         }
         Ok(Kind::Case(Box::new(subject), arms, other))
+    }
+    fn pattern(&mut self) -> Res<Pattern> {
+        if !matches!(self.peek(), Tok::Const(_)) {
+            return Ok(Pattern::Value(self.expr()?));
+        }
+        let line = self.line();
+        let name = self.constant("a variant")?;
+        let mut fields = None;
+        if self.op("(") {
+            let names = fields.insert(vec![]);
+            while !self.op(")") {
+                names.push(self.ident("a variable or _")?);
+                if !self.is_op(")") {
+                    self.expect(",")?;
+                }
+            }
+        }
+        Ok(Pattern::Variant { line, name, fields })
     }
     fn struct_def(&mut self, file: &mut File) -> Res<()> {
         let line = self.line();
@@ -982,7 +988,14 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
             assigned(c, out);
         }
         Kind::Case(c, arms, other) => {
-            arms.iter().for_each(|a| all(&a.body));
+            for arm in arms {
+                all(&arm.body);
+                arm.patterns.iter().for_each(|p| {
+                    if let Pattern::Value(e) = p {
+                        all(std::slice::from_ref(e))
+                    }
+                });
+            }
             all(other.as_deref().unwrap_or(&[]));
             assigned(c, out);
         }

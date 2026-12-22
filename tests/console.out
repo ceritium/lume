@@ -35,3 +35,4 @@ error: line 5: division by zero
 => nil
 => Timed(s: 5)
 => 10
+=> "small"

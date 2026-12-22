@@ -257,3 +257,25 @@ while i < 20
   i += 1
 end
 puts "#{numbers.size} #{numbers.sum} #{numbers[0]} #{numbers[-1]} #{text.size}"
+
+# an optional and an enum that hold strings and arrays
+enum Job
+  Idle
+  Named(name: String)
+  Batch(names: [String], first: String?)
+end
+job = Job.Idle
+batch: [String]? = nil
+i = 0
+while i < 60_000
+  job = case job
+  when Idle then Job.Named("job #{i}")
+  when Named(n) then Job.Batch([n, "job #{i}"], n)
+  when Batch(all, _)
+    batch = all
+    Job.Idle
+  end
+  batch = nil if i % 7 == 0
+  i += 1
+end
+puts "#{job} #{batch}"

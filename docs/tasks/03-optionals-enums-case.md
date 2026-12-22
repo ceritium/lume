@@ -1,6 +1,6 @@
 # 03. Optionals, enums and `case`
 
-Status: open
+Status: done
 
 ## Why
 
@@ -53,7 +53,8 @@ end
   other way round. There is no `T??`.
 - `if x`, `if !x`, `x == nil` and `x != nil` narrow the type of a **local
   variable** in the branch, and after an early `return`. Assigning to it ends
-  the narrowing. Fields have to be stored in a local first.
+  the narrowing, and a loop that assigns to it anywhere in its body never has
+  it. Fields have to be stored in a local first.
 - A `case` over an enum or an optional has to cover every variant or have an
   `else`; a missing one is a compile error that names it. Over other types,
   `else` is required when the value of the `case` is used.
@@ -98,18 +99,28 @@ Each step is a pull request that leaves the language usable:
 
 1. (Done) Optionals: `T?`, `nil`, narrowing, `||`, `first`, `last` and `find`.
 2. (Done) Enums and `case` over them, with the check that every variant is covered.
-3. `case` over optionals, numbers, strings and ranges.
+3. (Done) `case` over optionals, numbers, strings and ranges.
 
 ## Acceptance criteria
 
-- [ ] The programs above work in the console, in memory and as binaries.
-- [ ] `tests/errors.txt` covers using an optional without checking it, a
+- [x] The programs above work in the console, in memory and as binaries.
+- [x] `tests/errors.txt` covers using an optional without checking it, a
       variant that is not covered, and a narrowing lost by an assignment.
-- [ ] A loop that replaces an optional and an enum holding strings and arrays
+- [x] A loop that replaces an optional and an enum holding strings and arrays
       is in `tests/loop_memory.lume` and in `bench/leaks/`.
-- [ ] An optional or enum with arrays never aliases: modifying a copy leaves
+- [x] An optional or enum with arrays never aliases: modifying a copy leaves
       the original alone.
-- [ ] The general definition of done in `AGENTS.md`.
+- [x] The general definition of done in `AGENTS.md`.
 
 Out of scope: hashes, enums that contain themselves, methods on enums, nested
 patterns and guards (`when Card(n) if ...`).
+
+## Result
+
+Measured on an Apple Silicon Mac; CI also runs the tests on x86-64 Linux.
+
+- `bench/leaks/optional.lume` and `bench/leaks/enum.lume` stay at 6.0 MB, also
+  with ten times as many iterations.
+- Benchmarks before task 01 and after this one: `fib`
+  0.246 s and 0.247 s, `orders` 0.062 s and 0.061 s, `requests` 0.594 s and
+  0.570 s, `primes` on one thread 0.758 s and 0.757 s. Memory is within 2 %.
