@@ -1,6 +1,6 @@
 # 03. Optionals, enums and `case`
 
-Status: proposal. Do not start until Jose has settled the decisions below.
+Status: open
 
 ## Why
 
@@ -77,24 +77,20 @@ A value takes one slot for the tag, followed by the slots of its variants.
 - `effects` needs nothing new to be sound: wrapping a value allocates nothing.
   `borrows` has to see through wrapping and unwrapping, or arrays would alias.
 
-## Decisions for Jose
+## Decisions
 
-1. **How a variant is written.** Proposed: `Payment.Card("4242")`, because `.`
-   is already how types are used. Alternatives: `Payment::Card.new("4242")`, as
-   in Ruby, or `Payment.card("4242")`, shorter but unlike the declaration.
-2. **`when` or `in` for patterns.** Proposed: only `when`. Ruby uses `when` for
-   values and `in` for patterns; one word is enough when types tell them apart.
-3. **A default value.** Proposed: `x || default` on optionals, as in Ruby.
-   The right side only runs when needed. Alternative: a method, `x.or(default)`.
-4. **Forcing a value.** Proposed: nothing at first; `case`, `if` and `||` cover
-   it. Alternative: `x.not_nil!`, as in Crystal, which clashes with `!` meaning
-   "modifies self".
-5. **Which methods return optionals.** Proposed: new `first`, `last` and `find`
-   do; `xs[i]` and `pop!` keep failing with a runtime error, so that loops do
-   not have to unwrap every element.
-6. **`&.` for optionals** (`order&.total`). Proposed: leave it out for now. It
-   already means something else in `map(&.total)`, though the parser can tell
-   them apart.
+Settled by Jose on 2026-12-22.
+
+1. **Variants** are written `Payment.Card("4242")`: `.` is already how types are
+   used.
+2. **Patterns** use `when`, also for values. There is no `in`.
+3. **Default value**: `x || default`. The right side only runs when needed.
+4. **Forcing a value** is not possible for now; `case`, `if` and `||` cover it.
+   `not_nil!` would clash with `!` meaning "modifies self".
+5. **Optionals are returned** by the new `first`, `last` and `find`. `xs[i]` and
+   `pop!` keep failing with a runtime error, so that loops do not have to unwrap
+   every element.
+6. **`order&.total`** is left for later.
 
 ## Order of work
 
