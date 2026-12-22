@@ -68,4 +68,8 @@ ages = {"ana" => 31}
 ages["bob"] = 25
 ages
 :type ages["bob"]
+page = <<~HTML
+  <p>#{ages.size}</p>
+HTML
+page.strip.split(">")
 :quit

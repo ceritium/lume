@@ -82,6 +82,18 @@ has to cover all of them or have an `else`:
 Keys are `Int` or `String`, and looking one up returns an optional. An empty hash
 needs a type: `ages: {String => Int} = {}`. They keep the order of insertion.
 
+## Strings and arrays
+
+    page = <<~HTML
+      <h1>#{title.escape_html}</h1>
+    HTML
+    "a=1&b=2".split("&").map { |pair| pair.split("=")[0] }
+    "42".to_i || 0
+    orders.sort_by(&.total)[0..9]
+
+Methods that change a string or an array return a new one, except those that end
+in `!`. `cli/src/natives.rs` lists those of strings.
+
 ## Not there yet
 
 - Methods on enums, `rescue`, `break`, user-defined
@@ -104,5 +116,6 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`
 - `runtime/src/lib.rs`: arenas, scheduler, strings
+- `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

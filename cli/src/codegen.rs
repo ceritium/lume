@@ -1,6 +1,7 @@
 //! Generates machine code with Cranelift, for the console (JIT) and for
 //! standalone binaries (object files) alike.
 use crate::check::*;
+use crate::natives::NATIVES;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{types::*, *};
 use cranelift_codegen::Context;
@@ -31,6 +32,11 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_hash_copy", &[PTR, PTR, I64], &[PTR]),
     ("rt_str_concat", &[PTR, PTR, PTR], &[PTR]),
     ("rt_str_eq", &[PTR, PTR], &[I64]),
+    ("rt_str_cmp", &[PTR, PTR], &[I64]),
+    ("rt_array_slice", &[PTR, PTR, I64, I64, I64, I64], &[PTR]),
+    ("rt_array_concat", &[PTR, PTR, PTR, I64], &[PTR]),
+    ("rt_array_reverse", &[PTR, PTR, I64], &[PTR]),
+    ("rt_array_sort", &[PTR, PTR, PTR, I64, I64], &[PTR]),
     ("rt_str_size", &[PTR], &[I64]),
     ("rt_buf_start", &[PTR], &[]),
     ("rt_buf_int", &[PTR, I64], &[]),
@@ -109,11 +115,12 @@ fn layout(ty: &Ty) -> String {
 impl<M: Module> Backend<M> {
     pub fn new(mut module: M) -> Self {
         let mut runtime = HashMap::new();
-        for (name, params, rets) in RUNTIME {
+        let natives = NATIVES.iter().map(|n| (n.symbol, &[PTR, PTR, PTR, I64][..], &[I64][..]));
+        for (name, params, rets) in RUNTIME.iter().copied().chain(natives) {
             let mut sig = module.make_signature();
             sig.params.extend(params.iter().map(|t| AbiParam::new(*t)));
             sig.returns.extend(rets.iter().map(|t| AbiParam::new(*t)));
-            runtime.insert(*name, module.declare_function(name, Linkage::Import, &sig).unwrap());
+            runtime.insert(name, module.declare_function(name, Linkage::Import, &sig).unwrap());
         }
         Backend {
             module,
@@ -641,6 +648,18 @@ impl<M: Module> Gen<'_, '_, M> {
     fn zeros(&mut self, ty: &Ty) -> Vals {
         types_of(ty).into_iter().map(|t| if t == F64 { self.b.ins().f64const(0.0) } else { self.int(0) }).collect()
     }
+    /// Makes an array private that still shares those inside of its elements.
+    fn copy_elements(&mut self, ty: &Ty, a: Value) {
+        let elem = ty.elem().unwrap();
+        if elem.has_array() {
+            self.each(ty, &[a], |g, e, i, _| {
+                let e = g.copy(&elem, &e);
+                let data = g.data(a);
+                let p = g.offset(data, i, e.len());
+                g.store_all(&e, p, 0);
+            });
+        }
+    }
     fn copy(&mut self, ty: &Ty, v: &[Value]) -> Vals {
         match ty {
             Ty::Array(_) | Ty::Hash(..) => {
@@ -648,14 +667,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 let slots = self.int(elem.slots() as i64);
                 let copy = if let Ty::Array(_) = ty { "rt_array_copy" } else { "rt_hash_copy" };
                 let c = self.rt_ctx(copy, &[v[0], slots]).unwrap();
-                if elem.has_array() {
-                    self.each(ty, &[c], |g, e, i, _| {
-                        let e = g.copy(&elem, &e);
-                        let data = g.data(c);
-                        let p = g.offset(data, i, e.len());
-                        g.store_all(&e, p, 0);
-                    });
-                }
+                self.copy_elements(ty, c);
                 vec![c]
             }
             Ty::Enum(_, variants) if ty.has_array() => {
@@ -903,6 +915,10 @@ impl<M: Module> Gen<'_, '_, M> {
                 };
                 self.b.ins().fcmp(cc, x, y)
             }
+            Ty::Str if !matches!(op, "==" | "!=") => {
+                let order = self.rt("rt_str_cmp", &[x, y]).unwrap();
+                self.b.ins().icmp_imm_s(cc, order, 0)
+            }
             Ty::Str => {
                 let eq = self.rt("rt_str_eq", &[x, y]).unwrap();
                 self.b.ins().icmp_imm_s(if op == "==" { IntCC::NotEqual } else { IntCC::Equal }, eq, 0)
@@ -1047,6 +1063,22 @@ impl<M: Module> Gen<'_, '_, M> {
                 let (is_str, slots) = self.hash_shape(&p.ty);
                 self.rt("rt_hash_remove", &[h, entry, is_str, slots]);
                 old
+            }
+            TKind::Native(symbol, args) => {
+                let args = self.all(args);
+                let (p, out) = (self.slot(8 * args.len() as u32), self.slot(8 * e.ty.slots() as u32));
+                self.store_all(&args, p, 0);
+                let line = self.int(e.line as i64);
+                let status = self.rt_ctx(symbol, &[p, out, line]).unwrap();
+                self.check_status(status);
+                self.load_all(&e.ty, out, 0)
+            }
+            TKind::NewArray(symbol, args) => {
+                let mut args = self.all(args);
+                args.push(self.int(e.ty.elem().unwrap().slots() as i64));
+                let a = self.rt_ctx(symbol, &args).unwrap();
+                self.copy_elements(&e.ty, a);
+                vec![a]
             }
             TKind::Group(items) => self.all(items),
             TKind::Range(a, b, inclusive) => {

@@ -12,8 +12,10 @@ use std::sync::{Mutex, OnceLock};
 
 mod evacuate;
 mod hash;
+mod natives;
 pub use evacuate::*;
 pub use hash::*;
+pub use natives::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;
 const MAX_CHUNK: usize = 4 * 1024 * 1024;
@@ -67,7 +69,16 @@ pub struct Ctx {
     chunks: Vec<Chunk>,
     spare: Vec<Chunk>,
     buffers: Vec<String>,
-    pub error: Option<String>,
+    pub error: Option<Failure>,
+}
+pub struct Failure {
+    line: i64,
+    msg: String,
+}
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.msg)
+    }
 }
 
 thread_local!(static STACK_LIMIT: Cell<usize> = const { Cell::new(0) });
@@ -232,6 +243,51 @@ pub unsafe extern "C" fn rt_array_copy(ctx: &mut Ctx, a: &Array, slots: usize) -
     copy
 }
 
+/// The positions of a slice, where negative ones count from the end.
+fn cut(len: usize, from: i64, to: i64, inclusive: bool) -> (usize, usize) {
+    let len = len as i64;
+    let at = |i: i64| if i < 0 { i.saturating_add(len) } else { i };
+    let to = at(to).saturating_add(inclusive as i64).clamp(0, len);
+    (at(from).clamp(0, to) as usize, to as usize)
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_slice(ctx: &mut Ctx, a: &Array, from: i64, to: i64, inclusive: i64, slots: usize) -> *mut Array {
+    let (from, to) = cut(a.len, from, to, inclusive != 0);
+    rt_array_copy(ctx, &Array { len: to - from, cap: 0, data: a.data.add(from * slots) }, slots)
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_concat(ctx: &mut Ctx, a: &Array, b: &Array, slots: usize) -> *mut Array {
+    let out = rt_array_new(ctx, a.len + b.len, slots);
+    std::ptr::copy_nonoverlapping(a.data, (*out).data, a.len * slots);
+    std::ptr::copy_nonoverlapping(b.data, (*out).data.add(a.len * slots), b.len * slots);
+    (*out).len = a.len + b.len;
+    out
+}
+unsafe fn pick(ctx: &mut Ctx, a: &Array, order: impl Iterator<Item = usize>, slots: usize) -> *mut Array {
+    let out = rt_array_new(ctx, a.len, slots);
+    for (to, from) in order.enumerate() {
+        std::ptr::copy_nonoverlapping(a.data.add(from * slots), (*out).data.add(to * slots), slots);
+    }
+    (*out).len = a.len;
+    out
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_reverse(ctx: &mut Ctx, a: &Array, slots: usize) -> *mut Array {
+    pick(ctx, a, (0..a.len).rev(), slots)
+}
+/// `kind` is the type of the keys: 0 for Int, 1 for Float and 2 for String.
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_sort(ctx: &mut Ctx, a: &Array, keys: &Array, kind: i64, slots: usize) -> *mut Array {
+    let key = |i: usize| *keys.data.add(i);
+    let mut order: Vec<usize> = (0..a.len).collect();
+    match kind {
+        0 => order.sort_by_key(|i| key(*i) as i64),
+        1 => order.sort_by(|i, j| f64::from_bits(key(*i)).total_cmp(&f64::from_bits(key(*j)))),
+        _ => order.sort_by_key(|i| str_ref(key(*i) as *const usize)),
+    }
+    pick(ctx, a, order.into_iter(), slots)
+}
+
 // ---- strings: a pointer to a length followed by the UTF-8 bytes ----
 
 unsafe fn str_ref<'a>(s: *const usize) -> &'a str {
@@ -255,6 +311,10 @@ pub unsafe extern "C" fn rt_str_concat(ctx: &mut Ctx, a: *const usize, b: *const
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_eq(a: *const usize, b: *const usize) -> i64 {
     (str_ref(a) == str_ref(b)) as i64
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_str_cmp(a: *const usize, b: *const usize) -> i64 {
+    str_ref(a).cmp(str_ref(b)) as i64
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_size(a: *const usize) -> i64 {
@@ -315,7 +375,7 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
         6 => "interrupted".to_string(),
         _ => "float cannot be converted to Int".to_string(),
     };
-    ctx.error = Some(format!("line {line}: {msg}"));
+    ctx.error = Some(Failure { line, msg });
 }
 
 // ---- Ctrl+C ----
@@ -408,7 +468,7 @@ pub fn run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
     with_big_stack(move || {
         let mut ctx = Ctx::new();
         if unsafe { entry(&mut ctx) } != 0 {
-            eprintln!("error: {}", ctx.error.as_deref().unwrap_or("unknown"));
+            eprintln!("error: {}", ctx.error.map_or("unknown".into(), |e| e.to_string()));
             return 1;
         }
         0

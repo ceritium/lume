@@ -1,0 +1,66 @@
+//! Functions of the runtime that programs can call, with their types.
+use crate::check::Ty;
+
+pub struct Native {
+    /// The type of the receiver.
+    pub on: &'static str,
+    pub name: &'static str,
+    pub params: &'static [&'static str],
+    pub ret: &'static str,
+    /// The function in the runtime. See `natives.rs` there.
+    pub symbol: &'static str,
+}
+const fn n(
+    on: &'static str,
+    name: &'static str,
+    params: &'static [&'static str],
+    ret: &'static str,
+    symbol: &'static str,
+) -> Native {
+    Native { on, name, params, ret, symbol }
+}
+pub const NATIVES: &[Native] = &[
+    n("String", "empty?", &[], "Bool", "rt_n_empty"),
+    n("String", "upcase", &[], "String", "rt_n_upcase"),
+    n("String", "downcase", &[], "String", "rt_n_downcase"),
+    n("String", "capitalize", &[], "String", "rt_n_capitalize"),
+    n("String", "strip", &[], "String", "rt_n_strip"),
+    n("String", "reverse", &[], "String", "rt_n_reverse"),
+    n("String", "lines", &[], "[String]", "rt_n_lines"),
+    n("String", "chars", &[], "[String]", "rt_n_chars"),
+    n("String", "split", &["String"], "[String]", "rt_n_split"),
+    n("String", "starts_with?", &["String"], "Bool", "rt_n_starts_with"),
+    n("String", "ends_with?", &["String"], "Bool", "rt_n_ends_with"),
+    n("String", "include?", &["String"], "Bool", "rt_n_include"),
+    n("String", "index", &["String"], "Int?", "rt_n_index"),
+    n("String", "replace", &["String", "String"], "String", "rt_n_replace"),
+    n("String", "to_i", &[], "Int?", "rt_n_to_i"),
+    n("String", "to_f", &[], "Float?", "rt_n_to_f"),
+    n("String", "escape_html", &[], "String", "rt_n_escape_html"),
+    n("String", "url_encode", &[], "String", "rt_n_url_encode"),
+    n("String", "url_decode", &[], "String", "rt_n_url_decode"),
+    n("String", "*", &["Int"], "String", "rt_n_repeat"),
+    n("String", "[]", &["Int"], "String", "rt_n_char_at"),
+    n("String", "[..]", &["Int", "Int", "Bool"], "String", "rt_n_slice"),
+    n("[String]", "join", &["String"], "String", "rt_n_join"),
+];
+
+pub fn ty(s: &str) -> Ty {
+    if let Some(s) = s.strip_suffix('?') {
+        return Ty::Opt(Box::new(ty(s)));
+    }
+    if let Some(s) = s.strip_prefix('[') {
+        return Ty::Array(Box::new(ty(&s[..s.len() - 1])));
+    }
+    match s {
+        "Int" => Ty::Int,
+        "Float" => Ty::Float,
+        "Bool" => Ty::Bool,
+        "String" => Ty::Str,
+        "Nil" => Ty::Nil,
+        _ => unreachable!("{s}"),
+    }
+}
+pub fn find(on: &Ty, name: &str) -> Option<&'static Native> {
+    NATIVES.iter().find(|n| n.name == name && ty(n.on) == *on)
+}

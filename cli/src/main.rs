@@ -1,5 +1,6 @@
 mod check;
 mod codegen;
+mod natives;
 mod syntax;
 
 use check::*;
@@ -27,9 +28,11 @@ fn jit() -> Backend<JITModule> {
     let mut b = JITBuilder::with_isa(isa(false), default_libcall_names());
     macro_rules! export { ($($f:ident)*) => { $(b.symbol(stringify!($f), rt::$f as *const u8);)* } }
     export!(rt_mark rt_reset rt_loop rt_evacuate rt_array_new rt_array_grow rt_array_copy rt_hash_new rt_hash_find rt_hash_entry
-        rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_size
+        rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_cmp rt_str_size
+        rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
         rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_clock
         rt_error rt_parallel);
+    rt::NATIVES.iter().for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
 }
 
@@ -181,7 +184,7 @@ impl Console {
         rt::INTERRUPTED.store(false, std::sync::atomic::Ordering::Relaxed);
         if unsafe { entry(&mut self.ctx) } != 0 {
             self.ctx.clear_buffers();
-            println!("error: {}", self.ctx.error.take().unwrap_or_default());
+            println!("error: {}", self.ctx.error.take().map_or(String::new(), |e| e.to_string()));
         } else {
             self.globals.extend(created);
         }

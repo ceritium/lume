@@ -46,13 +46,97 @@ const OPS: &[&str] = &[
     "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";", "?",
 ];
 
+/// Reads a string from `i` up to its closing quote, or up to the end.
+fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool) -> Res<(Vec<StrTok>, usize)> {
+    let at = |i: usize| c.get(i).copied().unwrap_or('\0');
+    let mut parts = vec![];
+    let mut lit = String::new();
+    loop {
+        if i >= c.len() {
+            if quoted {
+                return Err(Error { line: *line, msg: "unterminated string".into(), incomplete: true });
+            }
+            break;
+        }
+        match c[i] {
+            '"' if quoted => break,
+            '\\' => {
+                i += 1;
+                lit.push(match at(i) {
+                    'n' => '\n',
+                    't' => '\t',
+                    'r' => '\r',
+                    other => other,
+                });
+                i += 1;
+            }
+            '#' if at(i + 1) == '{' => {
+                let start = i + 2;
+                let mut depth = 1;
+                i = start;
+                while depth > 0 {
+                    match at(i) {
+                        '\0' => return err(*line, "unterminated #{...}"),
+                        '{' => depth += 1,
+                        '}' => depth -= 1,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                let code: String = c[start..i - 1].iter().collect();
+                parts.push(StrTok::Lit(std::mem::take(&mut lit)));
+                parts.push(StrTok::Code(lex(&code, *line)?));
+                *line += code.matches('\n').count() as u32;
+            }
+            other => {
+                if other == '\n' {
+                    *line += 1;
+                }
+                lit.push(other);
+                i += 1;
+            }
+        }
+    }
+    parts.push(StrTok::Lit(lit));
+    Ok((parts, i))
+}
+/// Finds the lines of a `<<~NAME` text, which start at `from`. Returns them
+/// without their common indentation, and the position after the closing name.
+fn heredoc(c: &[char], from: usize, name: &str, line: u32) -> Res<(Vec<char>, usize)> {
+    let rest: String = c[from.min(c.len())..].iter().collect();
+    let mut lines: Vec<&str> = vec![];
+    let mut end = from;
+    for l in rest.split_inclusive('\n') {
+        end += l.chars().count();
+        if l.trim() == name {
+            // The end of the last line still has to end the statement.
+            end -= l.ends_with('\n') as usize;
+            let margin = |l: &&str| l.len() - l.trim_start_matches(' ').len();
+            let cut = lines.iter().filter(|l| !l.trim().is_empty()).map(margin).min().unwrap_or(0);
+            let text: String = lines.iter().map(|l| if l.trim().is_empty() { "\n" } else { &l[cut..] }).collect();
+            return Ok((text.chars().collect(), end));
+        }
+        lines.push(l);
+    }
+    Err(Error { line, msg: format!("this text needs a line with {name} at the end"), incomplete: true })
+}
+
 pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
     let c: Vec<char> = src.chars().collect();
     let at = |i: usize| c.get(i).copied().unwrap_or('\0');
     let mut out: Vec<Token> = vec![];
     let mut i = 0;
     let mut space = true;
+    // Where to go on after the line with a `<<~NAME`, and how many lines later.
+    let mut after: Option<(usize, u32)> = None;
     'next: while i < c.len() {
+        if let (true, Some((end, lines))) = (c[i] == '\n', after) {
+            (i, after) = (end, None);
+            line += lines;
+            if i == c.len() {
+                break;
+            }
+        }
         let ch = c[i];
         let mut push = |tok, line, space| out.push(Token { tok, line, space });
         if ch == '\n' {
@@ -113,54 +197,25 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             let text: String = c[start..i].iter().collect();
             push(if ch.is_uppercase() { Tok::Const(text) } else { Tok::Ident(text) }, line, space);
             space = false;
+        } else if ch == '<' && at(i + 1) == '<' && at(i + 2) == '~' && at(i + 3).is_uppercase() {
+            if after.is_some() {
+                return err(line, "only one <<~ text can start on a line");
+            }
+            i += 3;
+            let start = i;
+            while at(i).is_alphanumeric() || at(i) == '_' {
+                i += 1;
+            }
+            let name: String = c[start..i].iter().collect();
+            let next = (i..c.len()).find(|i| c[*i] == '\n').map_or(c.len(), |i| i + 1);
+            let (body, end) = heredoc(&c, next, &name, line)?;
+            after = Some((end, c[next - 1..end].iter().filter(|c| **c == '\n').count() as u32));
+            push(Tok::Str(text(&body, 0, &mut (line + 1), false)?.0), line, space);
+            space = false;
         } else if ch == '"' {
             let start_line = line;
-            let mut parts = vec![];
-            let mut lit = String::new();
-            i += 1;
-            loop {
-                if i >= c.len() {
-                    return Err(Error { line, msg: "unterminated string".into(), incomplete: true });
-                }
-                match c[i] {
-                    '"' => break,
-                    '\\' => {
-                        i += 1;
-                        lit.push(match at(i) {
-                            'n' => '\n',
-                            't' => '\t',
-                            other => other,
-                        });
-                        i += 1;
-                    }
-                    '#' if at(i + 1) == '{' => {
-                        let start = i + 2;
-                        let mut depth = 1;
-                        i = start;
-                        while depth > 0 {
-                            match at(i) {
-                                '\0' => return err(line, "unterminated #{...}"),
-                                '{' => depth += 1,
-                                '}' => depth -= 1,
-                                _ => {}
-                            }
-                            i += 1;
-                        }
-                        let code: String = c[start..i - 1].iter().collect();
-                        parts.push(StrTok::Lit(std::mem::take(&mut lit)));
-                        parts.push(StrTok::Code(lex(&code, line)?));
-                    }
-                    other => {
-                        if other == '\n' {
-                            line += 1;
-                        }
-                        lit.push(other);
-                        i += 1;
-                    }
-                }
-            }
-            i += 1;
-            parts.push(StrTok::Lit(lit));
+            let (parts, end) = text(&c, i + 1, &mut line, true)?;
+            i = end + 1;
             push(Tok::Str(parts), start_line, space);
             space = false;
         } else {
