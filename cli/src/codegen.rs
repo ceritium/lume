@@ -44,6 +44,7 @@ const BOUNDS: i64 = 2;
 const STACK: i64 = 3;
 const EMPTY: i64 = 4;
 const BAD_FLOAT: i64 = 5;
+const INTERRUPT: i64 = 6;
 
 #[derive(Clone, Copy)]
 pub enum Callee {
@@ -67,6 +68,8 @@ enum OutlinedKind {
 pub struct Backend<M: Module> {
     pub module: M,
     pub funcs: HashMap<String, (Callee, Sig)>,
+    /// Address of the flag that stops running code. Only the console has one.
+    pub interrupt: Option<usize>,
     runtime: HashMap<&'static str, FuncId>,
     literals: HashMap<String, DataId>,
     pending: Vec<Outlined>,
@@ -105,6 +108,7 @@ impl<M: Module> Backend<M> {
         Backend {
             module,
             funcs: HashMap::new(),
+            interrupt: None,
             runtime,
             literals: HashMap::new(),
             pending: vec![],
@@ -192,6 +196,7 @@ impl<M: Module> Backend<M> {
             out_ptr: None,
             region: None,
             cells: vec![],
+            line: 0,
         };
         f(&mut g, params);
         // The shared exit for runtime errors: return a non-zero status.
@@ -226,6 +231,8 @@ struct Gen<'a, 'b, M: Module> {
     region: Option<StackSlot>,
     /// Console variables and the memory that keeps their value if the line fails.
     cells: Vec<(Var, usize)>,
+    /// Source line of the expression being compiled.
+    line: u32,
 }
 enum Loc {
     Vars(Vec<Variable>),
@@ -299,6 +306,14 @@ impl<M: Module> Gen<'_, '_, M> {
         self.b.ins().jump(self.fail, &[]);
         self.b.switch_to_block(ok);
     }
+    fn check_interrupt(&mut self, line: u32) {
+        if let Some(flag) = self.be.interrupt {
+            let p = self.int(flag as i64);
+            // Atomic, because the optimizer cannot see that a signal handler changes it.
+            let stop = self.b.ins().atomic_load(I8, MemFlagsData::trusted(), p);
+            self.check(stop, INTERRUPT, line, None, None);
+        }
+    }
     fn check_status(&mut self, status: Value) {
         let ok = self.b.create_block();
         self.b.ins().brif(status, self.fail, &[], ok, &[]);
@@ -309,6 +324,7 @@ impl<M: Module> Gen<'_, '_, M> {
     }
     /// Emits `for i in from..to`. The body may leave through `exit`.
     fn count(&mut self, from: Value, to: Value, body: impl FnOnce(&mut Self, Value, Block)) {
+        let line = self.line;
         let i = self.b.declare_var(I64);
         self.b.def_var(i, from);
         let (head, inner, exit) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
@@ -319,6 +335,7 @@ impl<M: Module> Gen<'_, '_, M> {
         self.b.ins().brif(more, inner, &[], exit, &[]);
         self.b.switch_to_block(inner);
         body(self, now, exit);
+        self.check_interrupt(line);
         let next = self.b.ins().iadd_imm_s(now, 1);
         self.b.def_var(i, next);
         self.b.ins().jump(head, &[]);
@@ -356,6 +373,7 @@ impl<M: Module> Gen<'_, '_, M> {
             let limit = self.load(PTR, self.ctx, 0);
             let bad = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, limit);
             self.check(bad, STACK, f.body.line, None, None);
+            self.check_interrupt(f.body.line);
         }
         let body = match &f.body.kind {
             TKind::Region(inner) => {
@@ -465,6 +483,7 @@ impl<M: Module> Gen<'_, '_, M> {
         }
         match &o.kind {
             OutlinedKind::ParMap { over, task } => {
+                self.line = task.body.line;
                 let src = self.load(I64, env, off);
                 let out = self.load(PTR, env, off + 8);
                 self.count(start, end, |g, i, _| {
@@ -832,6 +851,7 @@ impl<M: Module> Gen<'_, '_, M> {
     }
 
     fn expr(&mut self, e: &TExpr) -> Vals {
+        self.line = e.line;
         match &e.kind {
             TKind::Int(n) => vec![self.int(*n)],
             TKind::Float(n) => vec![self.b.ins().f64const(*n)],
@@ -980,6 +1000,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 if let (Some(s), Some(keep)) = (state, keep) {
                     self.end_turn(s, keep, (&Ty::Nil, &[]));
                 }
+                self.check_interrupt(e.line);
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(exit);
                 vec![]
@@ -1146,6 +1167,7 @@ impl<M: Module> Gen<'_, '_, M> {
         keep: Option<&[Var]>,
     ) -> Vals {
         let v = self.expr(over);
+        self.line = e.line;
         // The accumulator: an array, a number, a Bool or the value of reduce.
         let start: Vals = match (op, &e.ty) {
             (IterOp::Each, _) => vec![],
@@ -1164,6 +1186,7 @@ impl<M: Module> Gen<'_, '_, M> {
         let acc: Vec<Variable> = types_of(&e.ty).into_iter().map(|t| self.b.declare_var(t)).collect();
         acc.iter().zip(&start).for_each(|(a, s)| self.b.def_var(*a, *s));
         let state = keep.map(|_| self.open_loop());
+        self.line = e.line;
         self.each(&over.ty, &v, |g, x, i, exit| {
             let now: Vals = acc.iter().map(|a| g.b.use_var(*a)).collect();
             if op == IterOp::Reduce {

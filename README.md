@@ -11,10 +11,10 @@ memory arena per task and parallelism without data races.
 ## Build and use
 
     cargo build --release
-    target/release/lume                              # console (:help)
+    target/release/lume                              # console (:help, Ctrl+C stops running code)
     target/release/lume run examples/tour.lume       # compile in memory
     target/release/lume build examples/tour.lume -o tour   # standalone binary (needs cc)
-    tests/run.sh                                     # tests
+    tests/run.sh                                     # tests (needs python3)
     cd bench && python3 run.py                       # benchmarks (needs go and ruby)
     python3 bench/leaks.py                           # memory limits of long loops
 

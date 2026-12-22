@@ -1,6 +1,6 @@
 # 02. Let Ctrl+C stop running code in the console
 
-Status: open
+Status: done
 
 ## Problem
 
@@ -21,11 +21,18 @@ already works while typing, because rustyline handles it there.
 
 ## Acceptance criteria
 
-- [ ] In a real terminal, Ctrl+C stops each of these within a second, prints
+- [x] In a real terminal, Ctrl+C stops each of these within a second, prints
       `error: line N: interrupted`, and the console keeps working with its
       variables intact:
       an empty `while true` loop, a long `each`, deep but slow recursion
       (`fib(60)`) and a `par_map` whose block never ends.
-- [ ] An automated test does this through a pseudo-terminal.
-- [ ] Standalone binaries contain no such checks: `bench/run.py` is unchanged.
-- [ ] The general definition of done in `AGENTS.md`.
+- [x] An automated test does this through a pseudo-terminal.
+- [x] Standalone binaries contain no such checks: `bench/run.py` is unchanged.
+- [x] The general definition of done in `AGENTS.md`.
+
+## Result
+
+Measured on an Apple Silicon Mac: every case stops in about a millisecond or
+less (`tests/interrupt.py`). Binaries of the 16 programs in `bench/`,
+`bench/leaks/` and `tests/` are byte for byte the same as before when linked
+with the same runtime.
