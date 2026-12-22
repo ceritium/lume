@@ -41,7 +41,7 @@ impl Loader {
         let file = parse(src, 0)?;
         self.requires(&file, dir, "", prog)?;
         let scope = prog.files.entry(0).or_default();
-        scope.imports.extend(file.imports.iter().map(|i| (i.alias.clone(), i.name.clone())));
+        scope.imports.extend(self.imports(&file, ""));
         self.add(&file, prog)?;
         Ok(file.main)
     }
@@ -81,7 +81,7 @@ impl Loader {
             return err(e.line, LOOSE);
         }
         self.requires(&file, dir, package, prog)?;
-        let imports = file.imports.iter().map(|i| (i.alias.clone(), i.name.clone())).collect();
+        let imports = self.imports(&file, package);
         prog.files.insert(id, Scope { package: package.into(), imports });
         if !package.is_empty() {
             file.structs.iter_mut().for_each(|s| s.name = format!("{package}.{}", s.name));
@@ -124,12 +124,18 @@ impl Loader {
         }
         Ok(())
     }
-    /// Loads the package `name`, which `by` imports.
+    /// What each name that a file of the package `by` imports means.
+    fn imports(&self, file: &File, by: &str) -> HashMap<String, String> {
+        let real = |name: &String| self.packages.get(by).and_then(|p| p.dependencies.get(name)).unwrap_or(name).clone();
+        file.imports.iter().map(|i| (i.alias.clone(), real(&i.name))).collect()
+    }
+    /// Loads the package that `by` imports as `name`.
     fn package(&mut self, name: &str, line: u32, by: &str, prog: &mut Program) -> Res<()> {
-        let declared = self.packages.get(by).is_some_and(|p| p.dependencies.contains(name));
-        if !is_standard(name) && !declared {
+        let declared = self.packages.get(by).and_then(|p| p.dependencies.get(name)).cloned();
+        let Some(name) = declared.or(is_standard(name).then(|| name.to_string())) else {
             return err(line, format!("unknown package '{name}': add it with lume add {name}"));
-        }
+        };
+        let name = name.as_str();
         if self.loaded.get(name).is_some_and(|id| prog.files.contains_key(id)) {
             return Ok(());
         }

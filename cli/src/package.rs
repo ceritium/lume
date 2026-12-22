@@ -32,6 +32,15 @@ impl Version {
     fn parse(s: &str) -> Option<Version> {
         Version::parts(s).filter(|p| p.1 == 3).map(|p| p.0)
     }
+    /// The first version that is compatible with this one, and the first that is
+    /// not. The first number that is not zero is the one that may break things.
+    fn line(self) -> (Version, Version) {
+        match self {
+            Version(0, 0, patch) => (self, Version(0, 0, patch + 1)),
+            Version(0, minor, _) => (Version(0, minor, 0), Version(0, minor + 1, 0)),
+            Version(major, ..) => (Version(major, 0, 0), Version(major + 1, 0, 0)),
+        }
+    }
 }
 /// The versions that a dependency accepts: from the first to before the second.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,14 +59,11 @@ impl Wanted {
             let v = Version::parse(exact.trim()).ok_or_else(bad)?;
             (v, Version(v.0, v.1, v.2 + 1))
         } else {
-            // The first number that is not zero is the one that may break things.
             let (v, given) = Version::parts(text).ok_or_else(bad)?;
             let before = match (v, given) {
                 (Version(0, 0, 0), 1) => Version(1, 0, 0),
                 (Version(0, 0, _), 2) => Version(0, 1, 0),
-                (Version(0, 0, patch), _) => Version(0, 0, patch + 1),
-                (Version(0, minor, _), _) => Version(0, minor + 1, 0),
-                (Version(major, ..), _) => Version(major + 1, 0, 0),
+                _ => v.line().1,
             };
             (v, before)
         };
@@ -65,6 +71,12 @@ impl Wanted {
     }
     fn accepts(&self, v: Version) -> bool {
         self.from <= v && v < self.before
+    }
+    /// Where the only line of compatible versions that it accepts starts.
+    /// `"*"` accepts several.
+    fn line(&self) -> Option<Version> {
+        let (first, next) = self.from.line();
+        (self.before <= next).then_some(first)
     }
 }
 
@@ -75,11 +87,18 @@ enum Source {
     Path(PathBuf),
 }
 #[derive(Debug, Clone)]
+struct Dependency {
+    /// Different from the name in the code when a project uses two versions.
+    package: String,
+    wanted: Wanted,
+    source: Source,
+}
+#[derive(Debug, Clone)]
 pub struct Manifest {
     pub dir: PathBuf,
     pub name: String,
     version: Version,
-    dependencies: BTreeMap<String, (Wanted, Source)>,
+    dependencies: BTreeMap<String, Dependency>,
 }
 /// Names are used in code, so they have to be valid there.
 fn check_name(name: &str) -> Res<()> {
@@ -121,7 +140,7 @@ impl Manifest {
             check_name(name)?;
             let field = |key: &str| v.get(key).and_then(|v| v.as_str());
             let wanted = Wanted::parse(v.as_str().or(field("version")).unwrap_or("*")).map_err(|e| format!("{name}: {e}"))?;
-            if let Some(key) = v.as_table().into_iter().flatten().map(|f| f.0).find(|k| !["git", "path", "version"].contains(&k.as_str())) {
+            if let Some(key) = v.as_table().into_iter().flatten().map(|f| f.0).find(|k| !["git", "path", "version", "package"].contains(&k.as_str())) {
                 return Err(format!("{name}: unknown field '{key}'"));
             }
             let source = match (field("git"), field("path")) {
@@ -133,7 +152,9 @@ impl Manifest {
                 (None, Some(path)) => Source::Path(dir.join(path)),
                 (None, None) => Source::Index,
             };
-            dependencies.insert(name.clone(), (wanted, source));
+            let package = field("package").unwrap_or(name).to_string();
+            check_name(&package)?;
+            dependencies.insert(name.clone(), Dependency { package, wanted, source });
         }
         Ok(Manifest { dir: dir.into(), name, version, dependencies })
     }
@@ -151,11 +172,12 @@ fn quote(s: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Locked {
-    version: Version,
     git: String,
     commit: String,
 }
-type Lock = BTreeMap<String, Locked>;
+/// A name and a version. Two of the same name are never compatible.
+type Id = (String, Version);
+type Lock = BTreeMap<Id, Locked>;
 fn read_lock(dir: &Path) -> Res<Lock> {
     let Ok(text) = std::fs::read_to_string(dir.join(LOCK)) else { return Ok(Lock::new()) };
     let bad = || format!("{LOCK} is damaged: delete it and run lume update");
@@ -170,16 +192,16 @@ fn read_lock(dir: &Path) -> Res<Lock> {
             return Err(bad());
         }
         let version = Version::parse(get("version")?).ok_or_else(bad)?;
-        lock.insert(name.into(), Locked { version, git: git.into(), commit: commit.into() });
+        lock.insert((name.into(), version), Locked { git: git.into(), commit: commit.into() });
     }
     Ok(lock)
 }
 fn write_lock(dir: &Path, lock: &Lock) -> Res<()> {
     let path = dir.join(LOCK);
     let mut text = String::from("# Written by lume. Keep it in git, so that everybody gets the same versions.\n");
-    for (name, p) in lock {
+    for ((name, version), p) in lock {
         let git = quote(&p.git);
-        text += &format!("\n[[package]]\nname = \"{name}\"\nversion = \"{}\"\ngit = {git}\ncommit = \"{}\"\n", p.version, p.commit);
+        text += &format!("\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\ngit = {git}\ncommit = \"{}\"\n", p.commit);
     }
     if lock.is_empty() && !path.exists() || std::fs::read_to_string(&path).is_ok_and(|old| old == text) {
         return Ok(());
@@ -266,8 +288,8 @@ impl Fetcher {
         Ok(out)
     }
     /// The folder with the files of a package.
-    fn files(&mut self, name: &str, p: &Locked) -> Res<PathBuf> {
-        let dir = self.home.join("packages").join(format!("{name}-{}-{}", p.version, p.commit));
+    fn files(&mut self, (name, version): &Id, p: &Locked) -> Res<PathBuf> {
+        let dir = self.home.join("packages").join(format!("{name}-{version}-{}", p.commit));
         if dir.exists() {
             return Ok(dir);
         }
@@ -276,7 +298,7 @@ impl Fetcher {
         if git(&repository, &["cat-file", "-e", &commit]).is_err() {
             let repository = self.repository(&p.git, "+refs/tags/*:refs/tags/*")?;
             git(&repository, &["cat-file", "-e", &commit])
-                .map_err(|_| format!("{name} {}: {} no longer has the commit {}", p.version, p.git, p.commit))?;
+                .map_err(|_| format!("{name} {version}: {} no longer has the commit {}", p.git, p.commit))?;
         }
         // Another process may be doing the same: only a finished folder gets the name.
         let draft = self.home.join("packages").join(format!(".{name}-{}", std::process::id()));
@@ -310,106 +332,176 @@ impl Fetcher {
 
 pub struct Package {
     pub dir: PathBuf,
-    pub dependencies: BTreeSet<String>,
+    /// The names that its code uses, and the packages that they mean.
+    pub dependencies: BTreeMap<String, String>,
+    name: String,
     version: Version,
     from: String,
 }
-/// The program, with an empty name, and every package that it needs.
+/// The program, with an empty name, and every package that it needs. Those with
+/// several versions have them in their names, which types show in errors.
 pub type Packages = BTreeMap<String, Package>;
 
+struct Want {
+    by: String,
+    wanted: Wanted,
+    source: Source,
+}
 /// Chooses the newest version of each package that everybody accepts, and
 /// prefers those of the lock except for `update`: some names, or all if empty.
-/// Every package has a single version, as its types would not match otherwise.
+/// Those who want versions that are not compatible get one each.
 fn resolve(root: &Manifest, update: Option<&[String]>) -> Res<Packages> {
     let mut lock = read_lock(&root.dir)?;
     if let Some(names) = update {
-        lock.retain(|name, _| !names.is_empty() && !names.contains(name));
+        lock.retain(|(name, _), _| !names.is_empty() && !names.contains(name));
     }
     let mut fetcher = Fetcher::new()?;
     let mut chosen = Lock::new();
+    // Packages by path. Others use them too if they accept their version.
+    let mut local: BTreeMap<Id, Manifest> = BTreeMap::new();
     let mut addresses: HashMap<String, String> = HashMap::new();
     for _ in 0..100 {
         // Walk the dependencies with what has been chosen so far.
-        let mut found = Packages::new();
-        let mut wants: BTreeMap<String, Vec<(String, Wanted, Source)>> = BTreeMap::new();
-        let mut queue = VecDeque::from([(String::new(), root.clone(), true)]);
-        while let Some((name, manifest, local)) = queue.pop_front() {
-            for (dep, (wanted, source)) in &manifest.dependencies {
-                if *dep == root.name {
-                    return Err(format!("{} needs {dep}, which is this same package", manifest.name));
+        let known_local = local.len();
+        let mut found: BTreeMap<Id, (Manifest, BTreeMap<String, Id>)> = BTreeMap::new();
+        let mut wants: BTreeMap<String, Vec<Want>> = BTreeMap::new();
+        let top = (String::new(), root.version);
+        let mut queue = VecDeque::from([(top.clone(), root.clone())]);
+        while let Some((id, manifest)) = queue.pop_front() {
+            if found.contains_key(&id) {
+                continue;
+            }
+            let mut names = BTreeMap::new();
+            for (alias, Dependency { package, wanted, source }) in &manifest.dependencies {
+                if *package == root.name {
+                    return Err(format!("{} needs {package}, which is this same package", manifest.name));
                 }
-                wants.entry(dep.clone()).or_default().push((manifest.name.clone(), wanted.clone(), source.clone()));
-                if found.contains_key(dep) || queue.iter().any(|q| q.0 == *dep) || *dep == name {
-                    continue;
-                }
-                if let Source::Path(path) = source {
-                    if !local {
-                        return Err(format!("{} asks for {dep} by its path, which only works in a program", manifest.name));
+                let fits = |id: &&Id| id.0 == *package && wanted.accepts(id.1);
+                let dep = if let Source::Path(path) = source {
+                    if id != top && !local.contains_key(&id) {
+                        return Err(format!("{} asks for {package} by its path, which only works in a program", manifest.name));
                     }
                     let m = Manifest::read(path)?;
-                    if m.name != *dep {
-                        return Err(format!("the package in {} is {}, not {dep}", path.display(), m.name));
+                    if m.name != *package {
+                        return Err(format!("the package in {} is {}, not {package}", path.display(), m.name));
                     }
-                    queue.push_back((dep.clone(), m, true));
-                } else if let Some(p) = chosen.get(dep) {
-                    let m = Manifest::read(&fetcher.files(dep, p)?)?;
-                    if m.name != *dep || m.version != p.version {
-                        return Err(format!("the tag v{} of {} has the package {} {}", p.version, p.git, m.name, m.version));
+                    if !wanted.accepts(m.version) {
+                        return Err(format!("{} wants {package} {}, and {} has {}", manifest.name, wanted.text, path.display(), m.version));
                     }
-                    queue.push_back((dep.clone(), m, false));
-                }
+                    let id = (m.name.clone(), m.version);
+                    if let Some(other) = local.get(&id).filter(|o| o.dir.canonicalize().ok() != m.dir.canonicalize().ok()) {
+                        return Err(format!("{package} comes from two places: {} and {}", other.dir.display(), m.dir.display()));
+                    }
+                    local.entry(id.clone()).or_insert(m);
+                    id
+                } else if let Some(id) = local.keys().rfind(fits) {
+                    id.clone()
+                } else {
+                    let want = Want { by: manifest.name.clone(), wanted: wanted.clone(), source: source.clone() };
+                    wants.entry(package.clone()).or_default().push(want);
+                    let Some(id) = chosen.keys().rfind(fits) else { continue };
+                    id.clone()
+                };
+                let m = match (local.get(&dep), chosen.get(&dep)) {
+                    (Some(m), _) => m.clone(),
+                    (None, Some(p)) => {
+                        let m = Manifest::read(&fetcher.files(&dep, p)?)?;
+                        if (&m.name, m.version) != (&dep.0, dep.1) {
+                            return Err(format!("the tag v{} of {} has the package {} {}", dep.1, p.git, m.name, m.version));
+                        }
+                        m
+                    }
+                    _ => unreachable!(),
+                };
+                names.insert(alias.clone(), dep.clone());
+                queue.push_back((dep, m));
             }
-            let from = chosen.get(&name).map_or(manifest.dir.display().to_string(), |p| p.git.clone());
-            let dependencies = manifest.dependencies.keys().cloned().collect();
-            found.insert(name, Package { dir: manifest.dir, dependencies, version: manifest.version, from });
+            found.insert(id, (manifest, names));
         }
         // Then choose again, now that all the needs of those versions are known.
         let mut next = Lock::new();
         for (name, wants) in &wants {
-            if wants.iter().any(|w| matches!(w.2, Source::Path(_))) {
-                continue;
-            }
-            let mut place: Option<String> = None;
-            for (by, _, source) in wants {
-                let url = match source {
-                    Source::Git(url) => url.clone(),
-                    _ => match (lock.get(name), addresses.get(name)) {
-                        (Some(p), _) => p.git.clone(),
-                        (None, Some(url)) => url.clone(),
-                        _ => {
-                            let url = fetcher.find_in_index(name)?;
-                            addresses.insert(name.clone(), url.clone());
-                            url
-                        }
-                    },
-                };
-                if let Some(other) = place.as_ref().filter(|p| !same_place(p, &url)) {
-                    return Err(format!("{name} comes from two places: {other} and, for {by}, {url}"));
-                }
-                place.get_or_insert(url);
-            }
-            let place = place.unwrap();
-            let fits = |v: Version| wants.iter().all(|w| w.1.accepts(v));
-            if let Some(p) = lock.get(name).filter(|p| fits(p.version) && same_place(&p.git, &place)) {
-                next.insert(name.clone(), p.clone());
-                continue;
-            }
-            let versions = fetcher.versions(&place)?;
-            let Some((version, commit)) = versions.iter().rev().find(|v| fits(v.0)) else {
-                let who: Vec<String> = wants.iter().map(|w| format!("{} wants {}", w.0, w.1.text)).collect();
-                let there: Vec<String> = versions.iter().map(|v| v.0.to_string()).collect();
-                let there = if there.is_empty() { "none, which are tags such as v1.0.0".into() } else { there.join(", ") };
-                return Err(format!("no version of {name} fits: {}. There are: {there}", who.join(", ")));
-            };
-            next.insert(name.clone(), Locked { version: *version, git: place, commit: commit.clone() });
+            choose(name, wants, &lock, &mut addresses, &mut fetcher, &mut next)?;
         }
-        if next == chosen {
+        if next == chosen && local.len() == known_local {
             write_lock(&root.dir, &chosen)?;
-            return Ok(found);
+            return Ok(name_packages(found, &top, &chosen));
         }
         chosen = next;
     }
     Err("the dependencies ask for versions that change each other without end: fix one with \"=1.2.3\"".into())
+}
+/// Adds to `next` the versions of a package that its users need.
+fn choose(
+    name: &String,
+    wants: &[Want],
+    lock: &Lock,
+    addresses: &mut HashMap<String, String>,
+    fetcher: &mut Fetcher,
+    next: &mut Lock,
+) -> Res<()> {
+    let mut place: Option<String> = None;
+    for w in wants {
+        let url = match &w.source {
+            Source::Git(url) => url.clone(),
+            _ => match (lock.iter().find(|p| p.0 .0 == *name), addresses.get(name)) {
+                (Some((_, p)), _) => p.git.clone(),
+                (None, Some(url)) => url.clone(),
+                _ => {
+                    let url = fetcher.find_in_index(name)?;
+                    addresses.insert(name.clone(), url.clone());
+                    url
+                }
+            },
+        };
+        if let Some(other) = place.as_ref().filter(|p| !same_place(p, &url)) {
+            return Err(format!("{name} comes from two places: {other} and, for {}, {url}", w.by));
+        }
+        place.get_or_insert(url);
+    }
+    let Some(place) = place else { return Ok(()) };
+    let mut lines: BTreeMap<Version, Vec<&Want>> = BTreeMap::new();
+    let mut open = vec![];
+    for w in wants {
+        match w.wanted.line() {
+            Some(line) => lines.entry(line).or_default().push(w),
+            None => open.push(w),
+        }
+    }
+    // Those who accept anything come last, to share what others need.
+    let groups = lines.into_values().chain(open.into_iter().map(|w| vec![w]));
+    for (i, group) in groups.enumerate() {
+        let fits = |id: &&Id| id.0 == *name && group.iter().all(|w| w.wanted.accepts(id.1));
+        if i > 0 && group[0].wanted.line().is_none() && next.keys().any(|id| fits(&id)) {
+            continue;
+        }
+        if let Some((id, p)) = lock.iter().rfind(|(id, p)| fits(id) && same_place(&p.git, &place)) {
+            next.insert(id.clone(), p.clone());
+            continue;
+        }
+        let versions = fetcher.versions(&place)?;
+        let Some((version, commit)) = versions.iter().rev().find(|v| group.iter().all(|w| w.wanted.accepts(v.0))) else {
+            let who: Vec<String> = group.iter().map(|w| format!("{} wants {}", w.by, w.wanted.text)).collect();
+            let there: Vec<String> = versions.iter().map(|v| v.0.to_string()).collect();
+            let there = if there.is_empty() { "none, which are tags such as v1.0.0".into() } else { there.join(", ") };
+            return Err(format!("no version of {name} fits: {}. There are: {there}", who.join(", ")));
+        };
+        next.insert((name.clone(), *version), Locked { git: place.clone(), commit: commit.clone() });
+    }
+    Ok(())
+}
+fn name_packages(found: BTreeMap<Id, (Manifest, BTreeMap<String, Id>)>, top: &Id, chosen: &Lock) -> Packages {
+    let ids: Vec<Id> = found.keys().cloned().collect();
+    let key = |id: &Id| {
+        let several = ids.iter().filter(|other| other.0 == id.0).count() > 1;
+        if several && id != top { format!("{} {}", id.0, id.1) } else { id.0.clone() }
+    };
+    let package = |(id, (m, names)): (Id, (Manifest, BTreeMap<String, Id>))| {
+        let from = chosen.get(&id).map_or(m.dir.display().to_string(), |p| p.git.clone());
+        let dependencies = names.iter().map(|(alias, id)| (alias.clone(), key(id))).collect();
+        (key(&id), Package { dir: m.dir, dependencies, name: m.name, version: m.version, from })
+    };
+    found.into_iter().map(package).collect()
 }
 /// The packages that code in `dir` can import.
 pub fn packages_for(dir: &Path) -> Res<Packages> {
@@ -446,14 +538,14 @@ pub fn new(name: &str, lib: bool) -> Res<()> {
     Ok(())
 }
 /// Changes the manifest, and puts it back if the dependencies no longer work.
-fn edit(m: &Manifest, change: impl Fn(&mut Vec<String>) -> Res<()>, update: Option<&[String]>) -> Res<Packages> {
+fn edit(m: &Manifest, change: impl Fn(&mut Vec<String>) -> Res<()>) -> Res<Packages> {
     let path = m.dir.join(MANIFEST);
     let old = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut lines: Vec<String> = old.lines().map(String::from).collect();
     change(&mut lines)?;
     let text = lines.join("\n") + "\n";
     let next = Manifest::parse(&text, &m.dir)?;
-    let packages = resolve(&next, update)?;
+    let packages = resolve(&next, None)?;
     std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(packages)
 }
@@ -469,18 +561,26 @@ fn is_line_of(line: &str, name: &str) -> bool {
 pub fn add(name: &str, options: &[&str]) -> Res<()> {
     check_name(name)?;
     let m = project()?;
-    let (mut place, mut version) = (None, None);
+    let (mut place, mut version, mut alias) = (None, None, name);
     for pair in options.chunks(2) {
         match pair {
+            ["--as", value] => {
+                check_name(value)?;
+                alias = value;
+            }
             [key @ ("--git" | "--path"), value] if place.is_none() => place = Some((&key[2..], *value)),
             ["--version", value] => version = Some(*value),
-            _ => return Err("usage: lume add NAME [--version 1.2] [--git URL | --path DIR]".into()),
+            _ => return Err("usage: lume add NAME [--version 1.2] [--as OTHER_NAME] [--git URL | --path DIR]".into()),
         }
     }
-    let line = |version: Option<&str>| match (place, version) {
-        (None, v) => format!("{name} = {}", quote(v.unwrap_or("*"))),
-        (Some((key, place)), None) => format!("{name} = {{ {key} = {} }}", quote(place)),
-        (Some((key, place)), Some(v)) => format!("{name} = {{ {key} = {}, version = {} }}", quote(place), quote(v)),
+    let line = |version: Option<&str>| {
+        if let (None, true) = (place, alias == name) {
+            return format!("{name} = {}", quote(version.unwrap_or("*")));
+        }
+        let package = Some(("package", name)).filter(|_| alias != name);
+        let version = version.or(if place.is_none() { Some("*") } else { None }).map(|v| ("version", v));
+        let fields: Vec<String> = [package, place, version].iter().flatten().map(|(k, v)| format!("{k} = {}", quote(v))).collect();
+        format!("{alias} = {{ {} }}", fields.join(", "))
     };
     let put = |text: String| {
         move |lines: &mut Vec<String>| {
@@ -488,7 +588,7 @@ pub fn add(name: &str, options: &[&str]) -> Res<()> {
                 lines.extend(["".into(), "[dependencies]".into()]);
             }
             let range = section(lines).unwrap();
-            match range.clone().find(|i| is_line_of(&lines[*i], name)) {
+            match range.clone().find(|i| is_line_of(&lines[*i], alias)) {
                 Some(i) => lines[i] = text.clone(),
                 None => {
                     let end = range.clone().rev().find(|i| !lines[*i].trim().is_empty()).map_or(range.start, |i| i + 1);
@@ -498,15 +598,13 @@ pub fn add(name: &str, options: &[&str]) -> Res<()> {
             Ok(())
         }
     };
-    let names = [name.to_string()];
-    let mut packages = edit(&m, put(line(version)), Some(&names))?;
-    let found = packages[name].version;
+    let packages = edit(&m, put(line(version)))?;
+    let found = packages[&packages[""].dependencies[alias]].version;
     if version.is_none() && !matches!(place, Some(("path", _))) {
         // Later versions that may break something need a decision.
-        packages = edit(&m, put(line(Some(&format!("{}.{}", found.0, found.1)))), None)?;
+        edit(&m, put(line(Some(&format!("{}.{}", found.0, found.1)))))?;
     }
     println!("Added {name} {found}");
-    drop(packages);
     Ok(())
 }
 pub fn remove(name: &str) -> Res<()> {
@@ -516,22 +614,25 @@ pub fn remove(name: &str) -> Res<()> {
         lines.remove(i.ok_or(format!("{name} is not in the [dependencies] of {MANIFEST}"))?);
         Ok(())
     };
-    edit(&m, change, None)?;
+    edit(&m, change)?;
     println!("Removed {name}");
     Ok(())
 }
 pub fn update(names: &[&str]) -> Res<()> {
     let m = project()?;
     let old = read_lock(&m.dir)?;
-    if let Some(n) = names.iter().find(|n| !old.contains_key(**n)) {
+    if let Some(n) = names.iter().find(|n| !old.keys().any(|id| id.0 == ***n)) {
         return Err(format!("{n} is not in {LOCK}"));
     }
     resolve(&m, Some(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>()))?;
     let new = read_lock(&m.dir)?;
     let mut changed = false;
-    for name in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
-        let show = |l: &Lock| l.get(name).map_or("nothing".into(), |p| p.version.to_string());
-        if old.get(name) != new.get(name) {
+    for name in old.keys().chain(new.keys()).map(|id| &id.0).collect::<BTreeSet<_>>() {
+        let show = |lock: &Lock| {
+            let versions: Vec<String> = lock.keys().filter(|id| id.0 == *name).map(|id| id.1.to_string()).collect();
+            if versions.is_empty() { "nothing".into() } else { versions.join(" and ") }
+        };
+        if show(&old) != show(&new) {
             println!("{name}: {} -> {}", show(&old), show(&new));
             changed = true;
         }
@@ -543,8 +644,8 @@ pub fn update(names: &[&str]) -> Res<()> {
 }
 pub fn list() -> Res<()> {
     let packages = resolve(&project()?, None)?;
-    for (name, p) in packages.iter().filter(|p| !p.0.is_empty()) {
-        println!("{name} {} ({})", p.version, p.from);
+    for (_, p) in packages.iter().filter(|p| !p.0.is_empty()) {
+        println!("{} {} ({})", p.name, p.version, p.from);
     }
     Ok(())
 }
@@ -563,7 +664,7 @@ pub fn publish(m: &Manifest) -> Res<()> {
     if !m.dir.join("src/lib.lume").is_file() {
         return Err("only packages with a src/lib.lume can be published".into());
     }
-    if let Some((name, _)) = m.dependencies.iter().find(|d| matches!(d.1 .1, Source::Path(_))) {
+    if let Some((name, _)) = m.dependencies.iter().find(|d| matches!(d.1.source, Source::Path(_))) {
         return Err(format!("{name} is a dependency by path, which others do not have"));
     }
     if !git(&m.dir, &["status", "--porcelain"])?.is_empty() {
