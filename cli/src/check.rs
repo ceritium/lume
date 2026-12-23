@@ -890,7 +890,11 @@ impl<'a> Checker<'a> {
         let prog = self.prog;
         let full = self.full(interface, at);
         if !prog.interfaces.contains_key(&full) {
-            let only = if interface == "Key" { "Int and String" } else { "Int, Float and String" };
+            let only = match interface {
+                "Key" => "Int and String",
+                "Record" => "structs that can be JSON",
+                _ => "Int, Float and String",
+            };
             return if basic(ty, interface) { Ok(()) } else { err(line, format!("{ty} cannot be {interface}: only {only} can")) };
         }
         let prefix = format!("{full}#");
@@ -2485,10 +2489,11 @@ impl<'a> Checker<'a> {
             return err(line, format!("{bad} cannot be read with {name}"));
         }
         let row = Ty::Hash(bx2(Ty::Str), bx2(Ty::Str));
+        let is_struct = |t: &Ty| matches!(t, Ty::Struct(..) | Ty::Var(_));
         let (symbol, want) = match (name, &ty) {
             ("from_json", _) => ("rt_from_json", Ty::Str),
-            ("from_row", Ty::Struct(..)) => ("rt_from_rows", row),
-            ("from_rows", Ty::Array(t)) if matches!(**t, Ty::Struct(..)) => ("rt_from_rows", Ty::Array(bx2(row))),
+            ("from_row", t) if is_struct(t) => ("rt_from_rows", row),
+            ("from_rows", Ty::Array(t)) if is_struct(t) => ("rt_from_rows", Ty::Array(bx2(row))),
             _ => return err(line, "rows become structs: use Order.from_row(row) or [Order].from_rows(rows)"),
         };
         let from = self.want(from, &want)?;
@@ -2667,13 +2672,14 @@ pub fn core(ty: &Ty) -> Option<&'static str> {
         _ => None,
     }
 }
-/// Interfaces that only basic types satisfy: what `<` compares and what finds the
-/// values of a hash.
-const BASIC: [&str; 2] = ["Comparable", "Key"];
+/// Interfaces of the language: what `<` compares, what finds the values of a hash, and
+/// what can be a row of a database.
+const BASIC: [&str; 3] = ["Comparable", "Key", "Record"];
 fn basic(ty: &Ty, interface: &str) -> bool {
     match ty {
-        Ty::Int | Ty::Str => true,
+        Ty::Int | Ty::Str => interface != "Record",
         Ty::Float => interface == "Comparable",
+        Ty::Struct(..) => interface == "Record" && no_json(ty, &mut vec![]).is_none(),
         Ty::Var(n) => n == interface,
         _ => false,
     }
@@ -2740,6 +2746,7 @@ pub fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
             seen.pop();
             no_json(n.def(), seen)
         }
+        Ty::Var(n) if n == "Record" => None,
         // The name of the variant takes that place.
         Ty::Enum(n, v) if &**n != "json.Value" && v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty.clone()),
         Ty::Array(_) | Ty::Opt(_) | Ty::Hash(..) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..) => ty.parts().into_iter().find_map(|t| no_json(t, seen)),

@@ -57,6 +57,35 @@ wrong with it. `form.wrong!(name, problem)` adds something else, such as a name 
 taken. Then `form.ok?` decides, and the template has `form.value(name)` and
 `form.error(name)`.
 
+## Models
+
+A table reads and writes the fields of a struct, which have the names of its columns:
+
+```ruby
+struct Note
+  id: Int
+  user_id: Int
+  text: String
+end
+
+def notes(db: sql.Db) -> web.Table[Note]
+  web.Table[Note].new(db, "notes")
+end
+
+saved = notes(c.db).insert(Note.new(0, user.id, text))      # with its new id
+notes(c.db).find(3)                                         # a Note, or nil
+notes(c.db).where("user_id = $1 order by id", user.id)      # [Note]
+notes(c.db).update(saved)
+notes(c.db).delete(saved.id)
+```
+
+There are also `all`, `first`, `count` and `insert_new`, which gives nil if a `unique` of the
+table refuses the row. The conditions are SQL, and values go apart. Nothing asks the
+database on its own: what belongs to a note is a function of yours with its query. A list
+or a struct inside of another is a column of text with JSON.
+
+`update` writes all the fields, so the last one to save wins.
+
 ## Tests
 
 They need no server:

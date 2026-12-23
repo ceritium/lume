@@ -303,7 +303,8 @@ methods, or fields with those names, and does not declare it:
     end
 
 `Comparable` is there for what `<` can compare, which is Int, Float and String, and `Key`
-for what can be the key of a hash: Int and String.
+for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,
+so a function can read it from a row, `Record.from_row(row)`, and write it, `x.to_json`.
 
 `next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
 a `while` or an `each`:

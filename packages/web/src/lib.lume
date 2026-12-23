@@ -1,5 +1,6 @@
 # A small web framework: what every site needs around its own functions. See README.md.
 require "./form"
+require "./table"
 import crypto
 import http
 import sql
