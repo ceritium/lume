@@ -1,0 +1,42 @@
+require "./support/ask"
+import http
+import web
+
+app = open_app("sqlite::memory:")
+ana = {"email" => "Ana@example.com", "password" => "12345678"}
+
+def send(app: web.App, path: String, form: {String => String}, session: {String => String} = {}) -> http.Response
+  app.handle(app.request("POST", path, form: form, session: session)) { |c| routes(c) }
+end
+
+def welcome?(app: web.App, session: {String => String}) -> Bool
+  c = web.Context.new(app.request("GET", "/"), app, session, nil)
+  current_user(c) != nil
+end
+
+test "create an account and log in" do
+  assert ask(app, "GET", "/account/new").status == 200
+  assert ask(app, "GET", "/account/login").status == 200
+  assert send(app, "/account/login", ana).status == 422
+  assert send(app, "/account/new", ana).status == 303
+  assert send(app, "/account/new", ana).body.include?("has an account")
+  assert send(app, "/account/login", ana).status == 303
+  assert send(app, "/account/login", {"email" => "ana@example.com", "password" => "87654321"}).status == 422
+  assert send(app, "/account/new", {"email" => "eva", "password" => "1"}).status == 422
+end
+
+test "a session ends" do
+  session = visitor(app)
+  assert welcome?(app, session)
+  assert !welcome?(app, {}) && !welcome?(app, {"token" => "other"})
+  assert send(app, "/account/logout", {}, session).status == 303
+  assert !welcome?(app, session)
+  old = visitor(app)
+  app.db.exec("update sessions set expires = 1")
+  assert !welcome?(app, old)
+end
+
+test "the rest is only for those who logged in" do
+  assert send(app, "/nothing", {}).status == 303
+  assert ask(app, "GET", "/nothing").status == 404
+end

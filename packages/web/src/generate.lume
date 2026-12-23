@@ -39,7 +39,7 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.2\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.3\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [
@@ -53,6 +53,7 @@ def new_site(name: String) -> {String => String}
     "src/views/home.html.elume",
     "src/views/layout.html.elume",
     "tests/app.lume",
+    "tests/support/ask.lume",
   ].each { |path| files[path] = template("site/#{path}").replace("NAME", name) }
   files
 end
@@ -62,7 +63,7 @@ end
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
   # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "form", "good", "id", "r", "route", "web", "http", "sql"].include?(name)
+  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "form", "good", "id", "r", "route", "session", "web", "http", "sql"].include?(name)
   found = fields.map do |field|
     parts = field.split(":")
     raise "'#{field}' has to be a name and a type, such as title:String" if parts.size != 2
@@ -107,11 +108,11 @@ end
 
 def filled(path: String, r: Resource) -> String
   text = template("resource/#{path}.txt")
-  wrong = "  assert ask(app, app.request(\"POST\", \"/#{r.rows}\")).status == 422\n"
+  wrong = "  assert ask(app, \"POST\", \"/#{r.rows}\").status == 422\n"
   text = text.replace("WRONG\n", if r.fields.all? { |f| f.type == "Bool" } then "" else wrong end)
   boxes = r.fields.any? { |f| f.type == "Bool" }
-  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, app.request(\"GET\", \"/#{r.rows}/new\")).body.include?(\" checked\")\n" else "" end)
-  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, app.request(\"GET\", \"/#{r.rows}/1/edit\")).body.include?(\" checked\")\n" else "" end)
+  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, \"GET\", \"/#{r.rows}/new\").body.include?(\" checked\")\n" else "" end)
+  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, \"GET\", \"/#{r.rows}/1/edit\").body.include?(\" checked\")\n" else "" end)
   text = text.replace("FIELDS", r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }.join("\n"))
   text = text.replace("READ", r.fields.map { |f| read(f) }.join(", "))
   text = text.replace("VALUES", r.fields.map { |f| "\"#{f.name}\" => #{shown(f, r.row)}" }.join(", "))
@@ -161,25 +162,79 @@ def input(f: Field) -> String
   "  <p><label>#{title(f.name)} #{control}</label> <span class=\"problem\"><%= form.error(\"#{f.name}\") %></span></p>"
 end
 
-def with_routes(source: String, r: Resource) -> String
+# ---- accounts ----
+
+def new_accounts -> {String => String}
+  {
+    "src/models/user.lume" => template("accounts/user.lume.txt"),
+    "src/routes/accounts.lume" => template("accounts/routes.lume.txt"),
+    "src/views/accounts/form.html.elume" => template("accounts/form.html.elume.txt"),
+    "tests/accounts.lume" => template("accounts/test.lume.txt"),
+  }
+end
+
+# Before the resources, so that all of them need an account.
+def accounts_routes(source: String) -> String
+  with_routes(source, "accounts", [
+    "  return account_routes(c) if c.under?(\"/account\")",
+    "  user = current_user(c)",
+    "  # From here on, only for those who logged in.",
+    "  return c.redirect(\"/account/login\") if user == nil",
+  ], true)
+end
+
+def accounts_layout(source: String) -> String
+  changed(source, "<body>\n", <<~HTML, "src/views/layout.html.elume")
+    <body>
+      <% if c.session["token"] %>
+        <form method="post" action="/account/logout"><button>Log out</button></form>
+      <% else %>
+        <p><a href="/account/login">Log in</a></p>
+      <% end %>
+  HTML
+end
+
+def accounts_visitor(source: String) -> String
+  changed(source, "def visitor(app: web.App) -> {String => String}\n  {}\n", <<~CODE, "tests/support/ask.lume")
+    def visitor(app: web.App) -> {String => String}
+      email = "visitor@example.com"
+      user = users(app.db).first("email = $1", email) || users(app.db).insert(User.new(0, email, ""))
+      start_session(app.db, user)
+  CODE
+end
+
+# ---- changes in files that exist ----
+
+def changed(source: String, old: String, new: String, file: String) -> String
+  raise "#{file} is not as it was created: it needs these lines, to change them:\n#{old}" if !source.include?(old)
+  source.replace(old, new)
+end
+
+# At the end of the routes, or before those of the resources.
+def with_routes(source: String, file: String, added: [String], first: Bool = false) -> String
   lines = source.split("\n")
   ending = lines.index("  c.not_found") || raise("src/routes.lume has to end its routes with a line `  c.not_found`, to add these before it")
+  at = if first then lines.find_index { |line| line.include?("_routes(c) if c.under?(") } || ending else ending end
   last = 0
   lines.each_with_index { |line, i| last = i + 1 if line.starts_with?("require ") }
   [
     lines.take(last),
-    ["require \"./routes/#{r.rows}\""],
-    lines.take(ending).drop(last),
-    ["  return #{r.row}_routes(c) if c.under?(\"/#{r.rows}\")"],
-    lines.drop(ending),
+    ["require \"./routes/#{file}\""],
+    lines.take(at).drop(last),
+    added,
+    lines.drop(at),
   ].flatten.join("\n")
 end
 
-def with_migration(source: String, r: Resource) -> String
+def with_migration(source: String, step: String) -> String
   lines = source.split("\n")
   ending = lines.index("  ]") || raise("src/migrations.lume has to end its list with a line `  ]`, to add this one before it")
+  [lines.take(ending), step.split("\n").select { |line| !line.empty? }, lines.drop(ending)].flatten.join("\n")
+end
+
+def table(r: Resource) -> String
   columns = r.fields.map { |f| "        \"#{f.name}\" #{column(f)} not null" }.join(",\n")
-  step = <<~STEP
+  <<~STEP
         <<~SQL,
           create table #{r.rows} (
             id \#{web.id(db)},
@@ -187,7 +242,6 @@ def with_migration(source: String, r: Resource) -> String
           )
         SQL
   STEP
-  [lines.take(ending), step.split("\n").take(r.fields.size + 5), lines.drop(ending)].flatten.join("\n")
 end
 
 def column(f: Field) -> String

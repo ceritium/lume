@@ -115,16 +115,17 @@ try:
             sys.exit(f"packages/web with PostgreSQL: {models.stdout}{models.stderr}")
         # And a site that it generates.
         web = os.path.abspath("../packages/web")
-        for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"]):
-            subprocess.run([LUME, "run", f"{web}/src/main.lume", *args], cwd=f"{tmp}/site" if args[0] == "generate" else tmp, check=True, stdout=subprocess.DEVNULL)
-        subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", "site"], check=True)
-        for name, change in (("lume.toml", lambda t: t[:t.index("web = ")] + f'web = {{ path = "{web}" }}\n'), ("tests/notes.lume", lambda t: t.replace("sqlite::memory:", f"postgres://lume@/site?host={tmp}"))):
+        for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"], ["generate", "accounts"]):
+            subprocess.run([LUME, "run", f"{web}/src/main.lume", *args], cwd=tmp if args[0] == "new" else f"{tmp}/site", check=True, stdout=subprocess.DEVNULL)
+        for name in ("notes", "accounts"):
+            subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", name], check=True)
+        for name, change in (("lume.toml", lambda t: t[:t.index("web = ")] + f'web = {{ path = "{web}" }}\n'), *((f"tests/{db}.lume", lambda t, db=db: t.replace("sqlite::memory:", f"postgres://lume@/{db}?host={tmp}")) for db in ("notes", "accounts"))):
             with open(f"{tmp}/site/{name}") as f:
                 text = change(f.read())
             with open(f"{tmp}/site/{name}", "w") as f:
                 f.write(text)
-        site = subprocess.run([LUME, "test", "tests/notes.lume"], cwd=f"{tmp}/site", capture_output=True, text=True)
-        if site.returncode or "1 passed" not in site.stdout:
+        site = subprocess.run([LUME, "test"], cwd=f"{tmp}/site", capture_output=True, text=True)
+        if site.returncode or "3 passed" not in site.stdout:
             sys.exit(f"a new site with PostgreSQL: {site.stdout}{site.stderr}")
         wrong = subprocess.run([binary, f"postgres://lume@/nope?host={tmp}"], capture_output=True, text=True)
         if 'line 5: sql: ' not in wrong.stderr or 'database "nope" does not exist' not in wrong.stderr:

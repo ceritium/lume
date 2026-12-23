@@ -1,0 +1,13 @@
+require "../../src/app"
+import http
+import web
+
+# What a visitor gets, without a server.
+def ask(app: web.App, verb: String, path: String, form: {String => String} = {}) -> http.Response
+  app.handle(app.request(verb, path, form: form, session: visitor(app))) { |c| routes(c) }
+end
+
+# The session of who asks.
+def visitor(app: web.App) -> {String => String}
+  {}
+end

@@ -25,7 +25,13 @@ This adds a table with pages to list, show, create, edit and delete its rows, an
 lume exec web generate note title:String text:Text
 ```
 
-The types are `String`, `Text`, `Int`, `Float` and `Bool`. Everything it writes is code of yours, to read and to change. Anybody can use those pages until you say who can, in `src/routes.lume`.
+The types are `String`, `Text`, `Int`, `Float` and `Bool`. Everything it writes is code of yours, to read and to change. Anybody can use those pages until the site has accounts:
+
+```sh
+lume exec web generate accounts
+```
+
+It adds pages to create one, log in and log out. From then on, every resource asks for it.
 
 ## A server
 

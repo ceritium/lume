@@ -1,14 +1,8 @@
-require "../src/app"
-import http
-import web
+require "./support/ask"
 
 app = open_app("sqlite::memory:")
 
-def ask(app: web.App, req: http.Request) -> http.Response
-  app.handle(req) { |c| routes(c) }
-end
-
 test "home" do
-  assert ask(app, app.request("GET", "/")).body.include?("<h1>NAME</h1>")
-  assert ask(app, app.request("GET", "/nothing")).status == 404
+  assert ask(app, "GET", "/").body.include?("<h1>NAME</h1>")
+  assert ask(app, "GET", "/nothing").status == 404
 end

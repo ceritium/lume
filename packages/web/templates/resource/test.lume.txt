@@ -1,25 +1,19 @@
-require "../src/app"
-import http
-import web
+require "./support/ask"
 
 app = open_app("sqlite::memory:")
 good = {SENT}
 
-def ask(app: web.App, req: http.Request) -> http.Response
-  app.handle(req) { |c| routes(c) }
-end
-
 test "ROWS" do
-  assert ask(app, app.request("GET", "/ROWS/new")).status == 200
+  assert ask(app, "GET", "/ROWS/new").status == 200
 EMPTY
-  assert ask(app, app.request("POST", "/ROWS", form: good)).status == 303
+  assert ask(app, "POST", "/ROWS", form: good).status == 303
 WRONG
-  assert ask(app, app.request("GET", "/ROWS")).body.include?("/ROWS/1")
-  assert ask(app, app.request("GET", "/ROWS/1")).status == 200
-  assert ask(app, app.request("GET", "/ROWS/1/edit")).status == 200
+  assert ask(app, "GET", "/ROWS").body.include?("/ROWS/1")
+  assert ask(app, "GET", "/ROWS/1").status == 200
+  assert ask(app, "GET", "/ROWS/1/edit").status == 200
 CHECKED
-  assert ask(app, app.request("POST", "/ROWS/1", form: good)).status == 303
-  assert ask(app, app.request("POST", "/ROWS/9", form: good)).status == 404
-  assert ask(app, app.request("POST", "/ROWS/1/delete")).status == 303
-  assert ask(app, app.request("GET", "/ROWS/1")).status == 404
+  assert ask(app, "POST", "/ROWS/1", form: good).status == 303
+  assert ask(app, "POST", "/ROWS/9", form: good).status == 404
+  assert ask(app, "POST", "/ROWS/1/delete").status == 303
+  assert ask(app, "GET", "/ROWS/1").status == 404
 end
