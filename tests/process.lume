@@ -35,7 +35,7 @@ end
 puts "#{base64.decode("a")} #{base64.decode("Zg=")} #{base64.decode("Z*==")} #{base64.decode("/w==")} #{base64.decode("====")}"
 puts "#{base64.from_hex("ff00fe")} #{base64.url_from_hex("fbff")}"
 puts "#{crypto.md5("")} #{crypto.md5("abc")} #{crypto.md5("a" * 200)}"
-puts crypto.hmac_hex("what do ya want for nothing?", crypto.to_hex("Jefe")) == crypto.hmac("what do ya want for nothing?", "Jefe")
+puts crypto.hmac_hex(crypto.to_hex("what do ya want for nothing?"), crypto.to_hex("Jefe")) == crypto.hmac("what do ya want for nothing?", "Jefe")
 path = "#{env("TMPDIR") || "/tmp"}/lume-process-#{crypto.token}"
 File.write(path, "abc")
 puts "#{File.size(path)} #{crypto.md5_file(path)} #{crypto.sha256_file(path) == crypto.sha256("abc")}"

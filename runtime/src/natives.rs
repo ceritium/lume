@@ -196,6 +196,7 @@ natives! {
     rt_n_round(c) { let v = f64::from_bits(c.int(0) as u64).round() as i64; c.set(0, v as u64) }
     rt_n_floor(c) { let v = f64::from_bits(c.int(0) as u64).floor() as i64; c.set(0, v as u64) }
     rt_n_ceil(c) { let v = f64::from_bits(c.int(0) as u64).ceil() as i64; c.set(0, v as u64) }
+    rt_n_pow(c) { let v = f64::from_bits(c.int(0) as u64).powf(f64::from_bits(c.int(1) as u64)); c.set(0, v.to_bits()) }
     rt_n_fixed(c) {
         let (v, digits) = (f64::from_bits(c.int(0) as u64), c.int(1));
         if !(0..=100).contains(&digits) {
@@ -353,8 +354,8 @@ natives! {
         c.ret_str(&crate::crypto::hex(&h))
     }
     rt_n_crypto_hmac_hex(c) {
-        let Some(key) = crate::crypto::unhex(c.str(1)) else { return c.fail("the key is not hexadecimal") };
-        let h = crate::crypto::hmac(&key, c.str(0).as_bytes());
+        let [Some(data), Some(key)] = [0, 1].map(|i| crate::crypto::unhex(c.str(i))) else { return c.fail("this is not hexadecimal") };
+        let h = crate::crypto::hmac(&key, &data);
         c.ret_str(&crate::crypto::hex(&h))
     }
     rt_n_crypto_to_hex(c) { let s = crate::crypto::hex(c.str(0).as_bytes()); c.ret_str(&s) }
