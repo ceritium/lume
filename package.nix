@@ -33,6 +33,8 @@ rustPlatform.buildRustPackage {
     "--package=lume-client"
     "--package=lume-runtime"
   ];
+  # It reads /usr/share/zoneinfo.
+  checkFlags = [ "--skip=time::tests::broken_files" ];
   nativeBuildInputs = [ makeWrapper ];
 
   # Programs open them when they run, and nix has no common folder for libraries.
