@@ -375,3 +375,17 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - An `&entity;` stays as it is for the browser, without a table of 2,000 names.
 - Quotes and lists have at most 50 levels, and no text takes a time that grows much faster
   than its size, because it can come from a stranger.
+
+## XML
+
+- `xml.parse` gives a tree of elements, for data. The text of an element is all together,
+  so it is not for documents where text and tags are mixed.
+- Names keep the prefix that is written, such as `media:content`. Nobody has to know the
+  addresses of the namespaces, and feeds always use the same prefixes.
+- It is an error if the tags do not match, because a feed cut in the middle would lose
+  news without a word. Smaller errors are read: an `&` alone, or an unknown `&entity;`.
+- There are at most 64 elements inside of others, because each copy of an element copies
+  what it has inside, and the text can come from a stranger.
+- What a DOCTYPE declares is ignored, so a text cannot grow or read files with it.
+- `unescape_html` knows the entities of western languages and of punctuation, not the
+  2,000 names of HTML.

@@ -1,0 +1,26 @@
+rss
+{"version" => "2.0", "title" => "1 > 0 & \"x\""}
+News & café
+true
+["1 \u003cb>2\u003c/b> &amp; 3","a.png"]
+["Two\nlines","no image"]
+3
+Node(name: "a", attributes: {}, text: "13", children: [Node(name: "b", attributes: {}, text: "2", children: [])])
+49
+xml: line 1: there has to be one element that has the others
+xml: line 1: there is text outside of the elements
+xml: line 1: <a> is not closed
+xml: line 1: </b> closes <a>
+xml: line 1: </a> closes nothing
+xml: line 1: there has to be one element that has the others
+xml: line 1: there is text outside of the elements
+xml: line 1: b of <a> has no value in quotes
+xml: line 1: <a> has no > at its end
+xml: line 3: </a> closes <b>
+xml: line 1: <a> has no > at its end
+xml: line 3: a < that does not start a tag
+xml: something has no --> at its end
+xml: something has no > at its end
+xml: line 1: there are more than 64 elements inside of others
+<©é€€&lt; &nada; &#0; & &
+<a href='x'>"1" & 2</a>

@@ -262,6 +262,7 @@ natives! {
         }
         c.ret_str(&out)
     }
+    rt_n_unescape_html(c) { c.ret_str(&crate::entities::unescape(c.str(0))) }
     // An address that starts with the value. One that runs code goes nowhere.
     rt_n_html_link(c) {
         let s = c.str(0).trim();

@@ -1,0 +1,163 @@
+# Reads XML that has data, such as a feed: xml.parse(text).all("item"). It does not keep
+# where the text of an element was among its children.
+
+struct Node
+  # With its prefix, as it is written: "media:content".
+  name: String
+  attributes: {String => String}
+  # What is directly inside, without the children.
+  text: String
+  children: [Node]
+
+  # The first child with a name, if there is one.
+  def child(name: String) -> Node?
+    children.find { |c| c.name == name }
+  end
+  # Every element with a name inside of this one, at any depth.
+  def all(name: String) -> [Node]
+    found: [Node] = []
+    waiting = children.reverse
+    while !waiting.empty?
+      node = waiting[-1]
+      waiting.pop!
+      found.push!(node) if node.name == name
+      node.children.reverse.each { |c| waiting.push!(c) }
+    end
+    found
+  end
+  # The text of a child without the spaces around it, or nil if there is none.
+  def value(name: String) -> String?
+    node = child(name)
+    if node then node.text.strip else nil end
+  end
+end
+
+# The element that has all the others. An error says which line is wrong.
+def parse(text: String) -> Node
+  reader = Reader.new(text.replace("\r\n", "\n").split("<"))
+  root = reader.content!("")
+  reader.wrong("there is text outside of the elements") if !root.text.replace("&#xfeff;".unescape_html, "").strip.empty?
+  reader.wrong("there has to be one element that has the others") if root.children.size != 1
+  root.children[0]
+end
+
+struct Reader
+  # A text without "<", which is where each tag starts.
+  pieces: [String]
+  at: Int = 0
+  # What was after the last tag.
+  rest: String = ""
+  # How many elements are open.
+  depth: Int = 0
+
+  def wrong(what: String)
+    before = self.pieces.take(self.at).join("")
+    raise "xml: line #{1 + before.size - before.replace("\n", "").size}: #{what}"
+  end
+
+  # Everything until the tag that closes `name`.
+  def content!(name: String) -> Node
+    children: [Node] = []
+    texts = [self.rest.unescape_html]
+    if self.at == 0
+      texts = [self.pieces.first || ""]
+      self.at = 1
+    end
+    while self.at < self.pieces.size
+      piece = self.pieces[self.at]
+      if piece.starts_with?("![CDATA[")
+        texts.push!(self.until!("]]>")[8..-1])
+      elsif piece.starts_with?("!--")
+        self.until!("-->")
+      elsif piece.starts_with?("?")
+        self.until!("?>")
+      elsif piece.starts_with?("!")
+        self.doctype!
+      elsif piece.starts_with?("/")
+        closed = self.until!(">")[1..-1].strip
+        self.wrong("</#{closed}> closes #{if name.empty? then "nothing" else "<#{name}>" end}") if closed != name
+        return Node.new(name, {}, texts.join(""), children)
+      else
+        children.push!(self.element!)
+      end
+      texts.push!(self.rest.unescape_html)
+    end
+    self.wrong("<#{name}> is not closed") if !name.empty?
+    Node.new(name, {}, texts.join(""), children)
+  end
+
+  # What there is before a mark, and leaves what is after it in `rest`.
+  def until!(mark: String) -> String
+    found: [String] = []
+    i = self.at
+    while i < self.pieces.size
+      piece = self.pieces[i]
+      to = piece.index(mark)
+      if to
+        found.push!(piece[0...to])
+        self.rest = piece[to + mark.size..-1]
+        self.at = i + 1
+        return found.join("<")
+      end
+      found.push!(piece)
+      i += 1
+    end
+    raise "xml: something has no #{mark} at its end"
+  end
+  # What it declares inside of [ ] is ignored.
+  def doctype!
+    return if !self.until!(">").include?("[")
+    while !self.rest.strip.starts_with?("]")
+      self.until!(">")
+    end
+    self.rest = self.rest[(self.rest.index(">") || 0) + 1..-1]
+  end
+
+  def element! -> Node
+    cs = self.pieces[self.at].chars
+    i = 0
+    while i < cs.size && !ends_name?(cs[i])
+      i += 1
+    end
+    name = cs[0...i].join("")
+    self.wrong("a < that does not start a tag") if name.empty?
+    attributes: {String => String} = {}
+    while i < cs.size && cs[i] != ">" && cs[i] != "/"
+      if cs[i].strip.empty?
+        i += 1
+        next
+      end
+      start = i
+      while i < cs.size && !ends_name?(cs[i])
+        i += 1
+      end
+      key = cs[start...i].join("")
+      while i < cs.size && (cs[i] == "=" || cs[i].strip.empty?)
+        i += 1
+      end
+      quote = if i < cs.size then cs[i] else "" end
+      start = i + 1
+      self.wrong("#{key} of <#{name}> has no value in quotes") if key.empty? || quote != "\"" && quote != "'"
+      i = start
+      while i < cs.size && cs[i] != quote
+        i += 1
+      end
+      attributes[key] = cs[start...i].join("").unescape_html
+      i += 1
+    end
+    empty = i < cs.size && cs[i] == "/"
+    i += 1 if empty
+    self.wrong("<#{name}> has no > at its end") if i >= cs.size || cs[i] != ">"
+    self.rest = cs[i + 1..-1].join("")
+    self.at += 1
+    self.depth += 1
+    self.wrong("there are more than 64 elements inside of others") if self.depth > 64
+    node = if empty then Node.new(name, {}, "", []) else self.content!(name) end
+    self.depth -= 1
+    node.attributes = attributes
+    node
+  end
+end
+def ends_name?(c: String) -> Bool
+  c == ">" || c == "/" || c == "=" || c.strip.empty?
+end

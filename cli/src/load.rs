@@ -18,6 +18,7 @@ const STANDARD: &[(&str, &str)] = &[
     ("sql", include_str!("../std/sql.lume")),
     ("time", include_str!("../std/time.lume")),
     ("test", include_str!("../std/test.lume")),
+    ("xml", include_str!("../std/xml.lume")),
 ];
 
 /// The package that every program has, without an import.
