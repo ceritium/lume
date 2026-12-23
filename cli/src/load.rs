@@ -13,6 +13,7 @@ const STANDARD: &[(&str, &str)] = &[
     ("crypto", include_str!("../std/crypto.lume")),
     ("http", include_str!("../std/http.lume")),
     ("json", include_str!("../std/json.lume")),
+    ("markdown", include_str!("../std/markdown.lume")),
     ("process", include_str!("../std/process.lume")),
     ("sql", include_str!("../std/sql.lume")),
     ("time", include_str!("../std/time.lume")),

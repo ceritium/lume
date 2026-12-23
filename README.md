@@ -291,6 +291,9 @@ write each value: `<%= %>` is escaped as text, as an attribute, as part of an ad
 (`javascript:` goes nowhere), as JSON in a `<script>` or as a colour or size in a
 `<style>`. `<%== %>` is for what already is HTML. `lume fmt` does not change templates.
 
+`import markdown` turns Markdown into HTML that is safe for text from anybody, with the
+tables, task lists and links of GitHub: `<%== markdown.html(comment.body) %>`.
+
 ## Projects
 
     lume new shop && cd shop
@@ -361,6 +364,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/embed.rs`: folders inside of a binary
+- `cli/std/markdown.lume`: Markdown to HTML
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
 - `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures
 - `runtime/src/evacuate.rs`: frees the garbage of long loops
