@@ -14,6 +14,19 @@ const WAIT: Duration = Duration::from_secs(5);
 type Ptr = *mut c_void;
 type Res<T> = Result<T, String>;
 
+#[cfg(not(target_family = "wasm"))]
+use libc::{dlopen, dlsym, RTLD_NOW};
+#[cfg(target_family = "wasm")]
+const RTLD_NOW: c_int = 0;
+#[cfg(target_family = "wasm")]
+fn dlopen(_: *const c_char, _: c_int) -> Ptr {
+    std::ptr::null_mut()
+}
+#[cfg(target_family = "wasm")]
+fn dlsym(_: Ptr, _: *const c_char) -> Ptr {
+    std::ptr::null_mut()
+}
+
 macro_rules! library {
     ($lib:ident, $title:literal, [$($file:literal),*], $($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         #[allow(non_snake_case)]
@@ -22,9 +35,9 @@ macro_rules! library {
             fn get() -> Res<&'static $lib> {
                 static LIB: OnceLock<Option<$lib>> = OnceLock::new();
                 let load = || unsafe {
-                    let lib = [$($file),*].iter().map(|f| libc::dlopen(f.as_ptr(), libc::RTLD_NOW)).find(|l| !l.is_null())?;
+                    let lib = [$($file),*].iter().map(|f| dlopen(f.as_ptr(), RTLD_NOW)).find(|l| !l.is_null())?;
                     Some($lib { $($name: {
-                        let f = libc::dlsym(lib, concat!(stringify!($name), "\0").as_ptr() as *const c_char);
+                        let f = dlsym(lib, concat!(stringify!($name), "\0").as_ptr() as *const c_char);
                         if f.is_null() {
                             return None;
                         }

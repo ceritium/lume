@@ -1,5 +1,8 @@
 // Colors the code, and runs what is in the editor.
 {
+  const home = new URL(".", document.currentScript.src).href;
+  // Examples that need files or a database, which a page does not have.
+  const local = /\bFile\.|^import sql$/m;
   const words = "def end struct enum interface if elsif else unless then case when while do begin rescue return next break yield spawn parallel require import raise puts test assert self true false nil".split(" ");
   const parts = /(#(?!\{)[^\n]*)|(<<~([A-Z]+)[\s\S]*?\n\s*\3\b|"(?:\\.|#\{[^}]*\}|[^"\\])*")|\b(\d[\d_]*(?:\.\d+)?)\b|\b([A-Z]\w*)|([a-z_]\w*[?!]?)/g;
   const add = (box, text, name) => {
@@ -84,9 +87,8 @@
 
   const encode = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
   const decode = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
-  const link = (code) => "/play#" + encode(code);
+  const link = (code) => home + "play#" + encode(code);
 
-  const playground = document.querySelector('.top a[href="/play"]');
   for (const box of document.querySelectorAll("code[class^=language-]")) {
     const language = languages[box.className.slice("language-".length)];
     if (!language) continue;
@@ -100,7 +102,7 @@
     pre.before(sample);
     output.className = "result";
     sample.append(pre, output);
-    if (!playground) continue;
+    if (local.test(code)) continue;
     const a = document.createElement("a");
     Object.assign(a, { className: "try", href: link(code), textContent: "Try it" });
     sample.append(a);
@@ -125,35 +127,51 @@
     paint();
     input.addEventListener("input", paint);
 
-    const ask = async (path) => {
+    // The compiler, in a worker that can be stopped. It is only loaded when it is needed.
+    const SECONDS = 10;
+    let worker;
+    const ask = async (mode) => {
       run.disabled = format.disabled = true;
-      state.textContent = path === "/run" ? "Running…" : "";
+      let timer;
       try {
-        const res = await fetch(path, { method: "POST", headers: { "x-lume": "1" }, body: input.value });
-        if (!res.ok) throw new Error(res.status);
-        return await res.json();
-      } catch {
-        return { output: "The server does not answer. Try again in a moment." };
+        return await new Promise((resolve, reject) => {
+          if (!worker) {
+            state.textContent = "Loading the compiler…";
+            worker = new Worker(home + "lume-worker.js");
+          }
+          worker.onerror = () => reject("The compiler did not load. Try again in a moment.");
+          worker.onmessage = ({ data }) => {
+            if (data !== "ready") return resolve(data);
+            state.textContent = mode === "run" ? "Running…" : "";
+            timer = setTimeout(() => reject(`error: it took more than ${SECONDS} seconds`), SECONDS * 1000);
+          };
+          worker.postMessage([mode, input.value]);
+        });
+      } catch (output) {
+        worker.terminate();
+        worker = null;
+        return { output, status: 1 };
       } finally {
+        clearTimeout(timer);
         run.disabled = format.disabled = false;
         state.textContent = "";
       }
     };
     const start = async () => {
       if (run.disabled) return;
-      const answer = await ask("/run");
+      const answer = await ask("run");
       output.textContent = answer.output || "It finished without writing anything.";
     };
     run.addEventListener("click", start);
     format.addEventListener("click", async () => {
-      const answer = await ask("/format");
-      if (answer.code) {
-        input.value = answer.code;
+      const answer = await ask("fmt");
+      if (answer.status === 0) {
+        input.value = answer.output;
         paint();
       } else output.textContent = answer.output;
     });
     share.addEventListener("click", async () => {
-      const url = location.origin + link(input.value);
+      const url = link(input.value);
       try {
         await navigator.clipboard.writeText(url);
         state.textContent = "Copied.";

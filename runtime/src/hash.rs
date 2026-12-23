@@ -1,5 +1,5 @@
 //! Hashes that keep the order of insertion.
-use crate::{rt_array_grow, str_ref, Array, Ctx};
+use crate::{rt_array_grow, str_ref, Array, Ctx, Pad, PAD};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::OnceLock;
 
@@ -11,8 +11,11 @@ const SMALL: usize = 8;
 #[repr(C)]
 pub struct Hash {
     len: usize,
+    _len: Pad,
     cap: usize,
+    _cap: Pad,
     data: *mut u64,
+    _data: Pad,
     /// Positions of entries plus one, with zero for a free bucket.
     pub(crate) index: *mut u32,
     pub(crate) buckets: usize,
@@ -55,7 +58,7 @@ impl Hash {
 pub unsafe extern "C" fn rt_hash_new(ctx: &mut Ctx, cap: usize, slots: i64) -> *mut Hash {
     let hash = ctx.alloc(size_of::<Hash>()) as *mut Hash;
     let data = ctx.alloc(cap * slots as usize * 8) as *mut u64;
-    hash.write(Hash { len: 0, cap, data, index: std::ptr::null_mut(), buckets: 0 });
+    hash.write(Hash { len: 0, _len: PAD, cap, _cap: PAD, data, _data: PAD, index: std::ptr::null_mut(), buckets: 0 });
     hash
 }
 /// The entry of a key, or null.

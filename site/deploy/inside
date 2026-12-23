@@ -1,5 +1,0 @@
-#!/bin/sh
-# Inside of the sandbox: runs or formats the program that comes in the input.
-[ "$1" = fmt ] && exec lume fmt - 2>&1
-cat > main.lume
-exec timeout -s KILL 5 lume run main.lume < /dev/null 2>&1

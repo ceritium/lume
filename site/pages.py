@@ -1,6 +1,5 @@
-"""Writes the site as files, for a server that cannot run programs, such as GitHub Pages.
-It has no playground.  python3 site/pages.py FOLDER [BASE], where BASE is a path as /lume"""
-import os, re, shutil, socket, subprocess, sys, time, urllib.error, urllib.request
+"""Writes the site as files, for GitHub Pages.  python3 site/pages.py FOLDER [BASE], where BASE is a path as /lume"""
+import os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
 lume = os.path.join(here, "../target/release/lume")
@@ -30,9 +29,10 @@ def moved(html):
     return re.sub(r"<[^<>]*>", lambda tag: re.sub(r'\b(href|src)="/(?!/)', rf'\1="{base}/', tag[0]), html)
 
 
-env = {k: v for k, v in os.environ.items() if k != "RUNNER"} | {"PORT": port, "HOST": "127.0.0.1"}
-subprocess.run([lume, "build"], cwd=here, check=True)
-server = subprocess.Popen([os.path.join(here, "build/site")], cwd=here, env=env, stdout=subprocess.DEVNULL)
+env = os.environ | {"PORT": port, "HOST": "127.0.0.1"}
+program = os.path.join(tempfile.mkdtemp(), "site")
+subprocess.run([lume, "build", "src/main.lume", "-o", program], cwd=here, check=True)
+server = subprocess.Popen([program], cwd=here, env=env, stdout=subprocess.DEVNULL)
 try:
     for _ in range(50):
         try:
@@ -62,3 +62,4 @@ try:
 finally:
     server.terminate()
     server.wait()
+    shutil.rmtree(os.path.dirname(program))

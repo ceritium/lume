@@ -1,0 +1,11 @@
+[package]
+name = "lume-browser"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lume-runtime = { path = "../runtime" }
+cranelift-codegen = { version = "0.138", default-features = false, features = ["std", "pulley"] }
+cranelift-frontend = "0.138"
+cranelift-module = "0.138"
+pulley-interpreter = { version = "51", features = ["interp"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }

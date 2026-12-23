@@ -10,22 +10,30 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(target_family = "wasm")]
+mod absent;
 mod crypto;
 pub mod embed;
 mod entities;
 mod evacuate;
 mod hash;
+#[cfg(not(target_family = "wasm"))]
 mod http;
 mod json;
+#[cfg(not(target_family = "wasm"))]
 mod multipart;
 mod sql;
 pub mod natives;
 mod png;
+#[cfg(not(target_family = "wasm"))]
 mod process;
 mod shape;
 mod time;
 pub use evacuate::*;
 pub use hash::*;
+#[cfg(target_family = "wasm")]
+use absent::*;
+#[cfg(not(target_family = "wasm"))]
 pub use http::*;
 pub use json::*;
 pub use shape::*;
@@ -33,6 +41,9 @@ pub use natives::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;
 const MAX_CHUNK: usize = 4 * 1024 * 1024;
+/// Generated code reads some structures as 64-bit words, also where `usize` is smaller.
+type Pad = [u32; 2 - size_of::<usize>() / 4];
+const PAD: Pad = [0; 2 - size_of::<usize>() / 4];
 const STACK_MARGIN: usize = 256 * 1024;
 
 struct Chunk {
@@ -73,8 +84,10 @@ fn poison(freed: Range<usize>) {
 #[repr(C)]
 pub struct Ctx {
     stack_limit: usize,
+    _limit: Pad,
     /// Total size of `chunks`.
     bytes: usize,
+    _bytes: Pad,
     /// How much a loop may allocate before it has to free its garbage.
     quota: usize,
     ptr: usize,
@@ -135,6 +148,16 @@ unsafe fn stack_bottom() -> usize {
     libc::pthread_get_stackaddr_np(me) as usize - libc::pthread_get_stacksize_np(me)
 }
 
+/// The generated code of a browser has its own stack.
+#[cfg(target_family = "wasm")]
+unsafe fn stack_bottom() -> usize {
+    0
+}
+/// For code that does not run in the stack of its thread, which starts at `bottom`.
+pub fn set_stack(bottom: usize) {
+    STACK_LIMIT.set(bottom + STACK_MARGIN);
+}
+
 fn stack_limit() -> usize {
     STACK_LIMIT.with(|c| {
         if c.get() == 0 {
@@ -154,7 +177,9 @@ impl Ctx {
     pub fn new() -> Self {
         Ctx {
             stack_limit: stack_limit(),
+            _limit: PAD,
             bytes: 0,
+            _bytes: PAD,
             quota: MIN_QUOTA,
             ptr: 0,
             end: 0,
@@ -238,8 +263,16 @@ impl Ctx {
 #[repr(C)]
 pub struct Array {
     len: usize,
+    _len: Pad,
     cap: usize,
+    _cap: Pad,
     data: *mut u64,
+    _data: Pad,
+}
+impl Array {
+    fn of(len: usize, cap: usize, data: *mut u64) -> Self {
+        Array { len, cap, data, _len: PAD, _cap: PAD, _data: PAD }
+    }
 }
 
 #[no_mangle]
@@ -254,7 +287,7 @@ pub unsafe extern "C" fn rt_reset(ctx: &mut Ctx, mark: *const (usize, usize)) {
 pub unsafe extern "C" fn rt_array_new(ctx: &mut Ctx, cap: usize, slots: usize) -> *mut Array {
     let header = ctx.alloc(size_of::<Array>()) as *mut Array;
     let data = ctx.alloc(cap * slots * 8) as *mut u64;
-    header.write(Array { len: 0, cap, data });
+    header.write(Array::of(0, cap, data));
     header
 }
 #[no_mangle]
@@ -290,7 +323,7 @@ fn cut(len: usize, from: i64, to: i64, inclusive: bool) -> (usize, usize) {
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_slice(ctx: &mut Ctx, a: &Array, from: i64, to: i64, inclusive: i64, slots: usize) -> *mut Array {
     let (from, to) = cut(a.len, from, to, inclusive != 0);
-    rt_array_copy(ctx, &Array { len: to - from, cap: 0, data: a.data.add(from * slots) }, slots)
+    rt_array_copy(ctx, &Array::of(to - from, 0, a.data.add(from * slots)), slots)
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_concat(ctx: &mut Ctx, a: &Array, b: &Array, slots: usize) -> *mut Array {
@@ -328,13 +361,13 @@ pub unsafe extern "C" fn rt_array_sort(ctx: &mut Ctx, a: &Array, keys: &Array, k
 // ---- strings: a pointer to a length followed by the UTF-8 bytes ----
 
 unsafe fn str_ref<'a>(s: *const usize) -> &'a str {
-    std::str::from_utf8_unchecked(std::slice::from_raw_parts(s.add(1) as *const u8, *s))
+    std::str::from_utf8_unchecked(std::slice::from_raw_parts((s as *const u64).add(1) as *const u8, *s))
 }
 unsafe fn new_str(ctx: &mut Ctx, parts: &[&str]) -> *mut usize {
-    let len = parts.iter().map(|p| p.len()).sum();
+    let len: usize = parts.iter().map(|p| p.len()).sum();
     let s = ctx.alloc(8 + len) as *mut usize;
-    *s = len;
-    let mut at = s.add(1) as *mut u8;
+    *(s as *mut u64) = len as u64;
+    let mut at = (s as *mut u8).add(8);
     for p in parts {
         std::ptr::copy_nonoverlapping(p.as_ptr(), at, p.len());
         at = at.add(p.len());
@@ -460,6 +493,7 @@ pub unsafe extern "C" fn rt_rescue(ctx: &mut Ctx, depth: usize) -> *mut usize {
 /// Code compiled for the console reads this flag and stops when it is set.
 pub static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(not(target_family = "wasm"))]
 pub fn catch_interrupts() {
     extern "C" fn on_sigint(_: libc::c_int) {
         INTERRUPTED.store(true, Ordering::Relaxed);
@@ -475,9 +509,15 @@ pub fn catch_interrupts() {
 
 // ---- SIGTERM ----
 
+#[cfg(not(target_family = "wasm"))]
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_family = "wasm")]
+pub fn stopping() -> bool {
+    false
+}
 /// From the first call on, SIGTERM only asks the program to finish. A second one ends it.
+#[cfg(not(target_family = "wasm"))]
 pub fn stopping() -> bool {
     static CATCH: std::sync::Once = std::sync::Once::new();
     extern "C" fn on_sigterm(_: libc::c_int) {
@@ -549,6 +589,24 @@ pub extern "C" fn rt_parallel(ctx: &mut Ctx, n: i64, task: Task, env: *const u64
     for (chunks, ptr) in kept.into_inner().unwrap() {
         ctx.adopt(chunks, ptr);
     }
+    0
+}
+
+/// `rt_parallel` for a single thread: one task after another.
+pub fn in_turns(ctx: &mut Ctx, n: i64, single: bool, keep: bool, mut task: impl FnMut(&mut Ctx, i64, i64) -> i64) -> i64 {
+    let step = if single { 1 } else { n.max(1) };
+    let mut kept = vec![];
+    for from in (0..n).step_by(step as usize) {
+        let mut child = Ctx::new();
+        if task(&mut child, from, from + step) != 0 {
+            ctx.error = child.error.take();
+            return 1;
+        }
+        if keep {
+            kept.push((std::mem::take(&mut child.chunks), child.ptr));
+        }
+    }
+    kept.into_iter().for_each(|(chunks, ptr)| ctx.adopt(chunks, ptr));
     0
 }
 

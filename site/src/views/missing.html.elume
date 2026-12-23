@@ -1,5 +1,4 @@
-<%# locals: (play: Bool) %>
-<%= render "layout", title: "Not found - Lume", kind: "docs", play: play do %>
+<%= render "layout", title: "Not found - Lume", kind: "docs" do %>
 <main class="lost">
   <h1>There is nothing here</h1>
   <p><a href="/docs/start">Go to the documentation</a></p>

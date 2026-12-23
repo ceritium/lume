@@ -6,6 +6,7 @@ mod html;
 mod load;
 mod natives;
 mod package;
+mod program;
 mod syntax;
 
 use check::*;
@@ -15,6 +16,7 @@ use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use load::Loader;
+use program::{compile_file, show};
 use lume_runtime as rt;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -40,29 +42,6 @@ fn jit() -> Backend<JITModule> {
         rt_error rt_raise rt_blame rt_error_line rt_buf_depth rt_rescue rt_to_json rt_from_json rt_from_rows rt_serve rt_parallel);
     rt::NATIVES.iter().chain(lume_client::NATIVES).for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
-}
-
-/// Checks a whole file and compiles what it uses, with direct calls. Returns its
-/// main function.
-fn compile_file<M: Module>(be: &mut Backend<M>, path: &Path, src: &str, files: &mut Loader) -> syntax::Res<cranelift_module::FuncId> {
-    let mut prog = Program::default();
-    let body = files.main(src, path.parent().unwrap_or(Path::new("")), &mut prog)?;
-    let (funcs, main) = check::check(&prog, &body, &[], false)?;
-    for (name, f) in funcs.iter().filter(|f| !f.1.sig.open()) {
-        be.funcs.insert(name.clone(), (Callee::Direct(None), f.sig.clone()));
-    }
-    let id = be.declare("main", &main.sig);
-    be.define(id, &main, &[]);
-    while let Some((name, id)) = be.called.pop() {
-        be.define(id, &funcs[&name], &[]);
-    }
-    Ok(id)
-}
-
-/// An error with the name of its file.
-fn show(main: &Path, e: &syntax::Error, files: &Loader) -> String {
-    let msg = e.show(&files.names);
-    if syntax::file_of(e.line) == 0 { format!("{}: {msg}", main.display()) } else { msg }
 }
 
 fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), String> {

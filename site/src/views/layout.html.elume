@@ -1,4 +1,4 @@
-<%# locals: (title: String, kind: String, play: Bool) %>
+<%# locals: (title: String, kind: String) %>
 <!doctype html>
 <html lang="en">
 <head>
@@ -15,9 +15,7 @@
     <a class="logo" href="/"><img src="/flame.svg" alt="" width="22" height="28">Lume</a>
     <nav>
       <a href="/docs/start">Docs</a>
-      <% if play %>
-        <a href="/play">Playground</a>
-      <% end %>
+      <a href="/play">Playground</a>
       <a href="https://github.com/ceritium/lume">GitHub</a>
     </nav>
   </header>
