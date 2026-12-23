@@ -1,0 +1,48 @@
+# Record: functions for any struct that can be a row
+struct Note
+  id: Int
+  text: String
+  tags: [String]
+  at: Float?
+end
+
+struct User
+  name: String
+  admin: Bool = false
+end
+
+struct Table[Record]
+  rows: [{String => String}]
+
+  def all -> [Record]
+    [Record].from_rows(rows)
+  end
+
+  def first -> Record?
+    return nil if rows.empty?
+    Record.from_row(rows[0])
+  end
+end
+
+def copy(value: Record) -> Record
+  Record.from_json(value.to_json)
+end
+
+def both(a: Record, b: Record) -> String
+  [a, b].to_json
+end
+
+notes = Table[Note].new([{"id" => "1", "text" => "a", "tags" => "[\"x\"]"}, {"id" => "2", "text" => "b", "tags" => "[]", "at" => "1.5"}])
+puts notes.all
+puts notes.first
+users = Table[User].new([])
+puts users.first == nil
+puts Table[User].new([{"name" => "ana", "admin" => "1"}]).all
+note = notes.all[1]
+puts copy(note) == note
+puts both(User.new("a"), User.new("b", true))
+begin
+  Table[User].new([{"admin" => "1"}]).all
+rescue => e
+  puts e
+end

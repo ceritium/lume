@@ -1,0 +1,7 @@
+[Note(id: 1, text: "a", tags: ["x"], at: nil), Note(id: 2, text: "b", tags: [], at: 1.5)]
+Note(id: 1, text: "a", tags: ["x"], at: nil)
+true
+[User(name: "ana", admin: true)]
+true
+[{"name":"a","admin":false},{"name":"b","admin":true}]
+sql: 'name' is missing or null in the row

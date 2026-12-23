@@ -1,0 +1,92 @@
+# The rows of a table as values of a struct, whose fields have the names of the columns:
+#   notes = web.Table[Note].new(db, "notes")
+# A field `id: Int` with 0 is a row that is not saved yet. The conditions are SQL, with the
+# values apart, and can end with an order: where("user_id = $1 order by id", 3)
+import json
+import sql
+
+struct Table[Record]
+  db: sql.Db
+  # From the program, never from a visitor.
+  name: String
+
+  def all -> [Record]
+    [Record].from_rows(db.query("select * from #{quoted(name)}"))
+  end
+
+  def where(condition: String, *values: sql.Value) -> [Record]
+    [Record].from_rows(db.query("select * from #{quoted(name)} where #{condition}", *values))
+  end
+
+  def first(condition: String, *values: sql.Value) -> Record?
+    row = db.first("select * from #{quoted(name)} where #{condition}", *values)
+    if row then Record.from_row(row) else nil end
+  end
+
+  def find(id: Int) -> Record?
+    self.first("id = $1", id)
+  end
+
+  def count(condition: String = "1 = 1", *values: sql.Value) -> Int
+    row = db.first("select count(*) as n from #{quoted(name)} where #{condition}", *values)
+    if row then (row["n"] || "0").to_i || 0 else 0 end
+  end
+
+  # Gives it back as it was saved, with its id.
+  def insert(record: Record) -> Record
+    row = self.add(record, "")
+    if row then Record.from_row(row) else raise("#{name}: the row was not saved") end
+  end
+
+  # Nothing if there is one that a `unique` of the table does not allow to repeat.
+  def insert_new(record: Record) -> Record?
+    row = self.add(record, " on conflict do nothing")
+    if row then Record.from_row(row) else nil end
+  end
+
+  def add(record: Record, ending: String) -> {String => String}?
+    columns = columns_of(record.to_json)
+    names = columns.keys.select { |c| c != "id" || columns[c] != json.Value.Int(0) }
+    places = (1..names.size).map { |i| "$#{i}" }
+    values = names.map { |c| value_of(columns[c]) }
+    db.first("insert into #{quoted(name)} (#{names.map { |c| quoted(c) }.join(", ")}) values (#{places.join(", ")})#{ending} returning *", *values)
+  end
+
+  # Writes all the fields. False if the row is not there any more.
+  def update(record: Record) -> Bool
+    columns = columns_of(record.to_json)
+    names = columns.keys.select { |c| c != "id" }
+    values = names.map { |c| value_of(columns[c]) }
+    values.push!(value_of(columns["id"] || raise("#{name}: only a struct with an id can be updated")))
+    sets = (1..names.size).map { |i| "#{quoted(names[i - 1])} = $#{i}" }
+    db.exec("update #{quoted(name)} set #{sets.join(", ")} where id = $#{values.size}", *values) > 0
+  end
+
+  def delete(id: Int) -> Bool
+    db.exec("delete from #{quoted(name)} where id = $1", id) > 0
+  end
+end
+
+def quoted(name: String) -> String
+  "\"#{name.replace("\"", "\"\"")}\""
+end
+
+def columns_of(text: String) -> {String => json.Value}
+  case json.parse(text)
+  when Object(fields) then fields
+  else raise "a row has to be a struct"
+  end
+end
+
+# Lists and structs inside of a row are columns with JSON.
+def value_of(value: json.Value?) -> sql.Value
+  return sql.Value.Null if value == nil
+  case value
+  when Null then sql.Value.Null
+  when Bool(b) then sql.Value.Truth(b)
+  when Int(n) then sql.Value.Integer(n)
+  when Float(x) then sql.Value.Real(x)
+  when Text(s) then sql.Value.Text(s)
+  else sql.Value.Text(value.to_json)
+  end
+end

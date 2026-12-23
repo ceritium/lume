@@ -204,3 +204,8 @@ puts render("none")~cannot read
 puts render(1)~render needs the name of a template
 a = "x"\nputs render("#{a}")~the name of a template has to be plain text
 def render(a: Int) -> Int\n  a\nend~render is for templates: choose another name
+def f(a: Record) -> String\n  a.to_json\nend\nf(1)~Int cannot be Record: only structs that can be JSON can
+struct A\nx: Int\nend\nstruct B[Record]\nx: [Record]\nend\nputs B[Int].new([])~Int cannot be Record
+def f(a: T) -> T\n  T.from_json(a.to_json)\nend~T cannot be read with from_json
+def f(a: Record) -> Int\n  a.id\nend~Record has no method 'id'
+def f(rows: [{String => String}]) -> [Record]\n  [Record].from_rows(rows)\nend~no parameter of 'f' says what Record is

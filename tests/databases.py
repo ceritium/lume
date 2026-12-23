@@ -108,6 +108,11 @@ try:
         for i, command in enumerate(commands):
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", f"test{i}"], check=True)
             check(command, f"postgres://lume@/test{i}?host={tmp}")
+        # The tables of the web framework, which its own tests try with SQLite.
+        subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", "models"], check=True)
+        models = subprocess.run([LUME, "test", "tests/table.lume"], cwd="../packages/web", env=dict(os.environ, TEST_DATABASE=f"postgres://lume@/models?host={tmp}"), capture_output=True, text=True)
+        if models.returncode or "4 passed" not in models.stdout:
+            sys.exit(f"packages/web with PostgreSQL: {models.stdout}{models.stderr}")
         wrong = subprocess.run([binary, f"postgres://lume@/nope?host={tmp}"], capture_output=True, text=True)
         if 'line 5: sql: ' not in wrong.stderr or 'database "nope" does not exist' not in wrong.stderr:
             sys.exit(f"unexpected: {wrong.stderr}")

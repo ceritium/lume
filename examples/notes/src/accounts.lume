@@ -1,5 +1,6 @@
 import crypto
 import sql
+import web
 
 struct User
   id: Int
@@ -7,20 +8,17 @@ struct User
   password: String
 end
 
-def find_user(db: sql.Db, name: String) -> User?
-  row = db.first("select * from users where name = $1", name)
-  if row then User.from_row(row) else nil end
+def users(db: sql.Db) -> web.Table[User]
+  web.Table[User].new(db, "users")
 end
 
 # Nothing if somebody has that name.
 def sign_up(db: sql.Db, name: String, password: String) -> User?
-  stored = crypto.hash_password(password)
-  added = db.exec("insert into users (name, password) values ($1, $2) on conflict do nothing", name, stored)
-  if added == 1 then find_user(db, name) else nil end
+  users(db).insert_new(User.new(0, name, crypto.hash_password(password)))
 end
 
 def log_in(db: sql.Db, name: String, password: String) -> User?
-  user = find_user(db, name)
+  user = users(db).first("name = $1", name)
   if user
     return user if crypto.password?(password, user.password)
   else

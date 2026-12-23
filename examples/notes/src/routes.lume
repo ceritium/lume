@@ -4,6 +4,7 @@ import web
 
 struct Note
   id: Int
+  user_id: Int
   text: String
 end
 
@@ -18,16 +19,14 @@ def routes(c: web.Context) -> http.Response
   r = c.router
   return enter(c, false) if r.match!("POST /login")
   return enter(c, true) if r.match!("POST /signup")
-  row = c.db.first("select * from users where id = $1", c.session["user"] || "0")
-  if row == nil
+  user = users(c.db).find((c.session["user"] || "").to_i || 0)
+  if user == nil
     return c.html(render("views/login", c: c, form: c.form)) if r.match!("GET /")
     return c.redirect("/")
   end
-  user = User.from_row(row)
-
   return notes(c, user, c.form) if r.match!("GET /")
   return add(c, user) if r.match!("POST /notes")
-  return delete(c, user, r.param("id")) if r.match!("POST /notes/:id/delete")
+  return delete(c, user, r.param("id").to_i || 0) if r.match!("POST /notes/:id/delete")
   return http.json(notes_of(c, user).to_json) if r.match!("GET /api/notes")
   return c.redirect("/", session: {}) if r.match!("POST /logout")
   c.not_found
@@ -45,8 +44,12 @@ def enter(c: web.Context, new: Bool) -> http.Response
   c.html(render("views/login", c: c, form: form), 422)
 end
 
+def table(c: web.Context) -> web.Table[Note]
+  web.Table[Note].new(c.db, "notes")
+end
+
 def notes_of(c: web.Context, user: User) -> [Note]
-  [Note].from_rows(c.db.query("select id, text from notes where user_id = $1 order by id", user.id))
+  table(c).where("user_id = $1 order by id", user.id)
 end
 
 def notes(c: web.Context, user: User, form: web.Form, status: Int = 200) -> http.Response
@@ -57,11 +60,13 @@ def add(c: web.Context, user: User) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return notes(c, user, form, 422) if !form.ok?
-  c.db.exec("insert into notes (user_id, text) values ($1, $2)", user.id, text)
+  table(c).insert(Note.new(0, user.id, text))
   c.redirect("/", notice: "Saved")
 end
 
-def delete(c: web.Context, user: User, id: String) -> http.Response
-  c.db.exec("delete from notes where id = $1 and user_id = $2", id, user.id)
+def delete(c: web.Context, user: User, id: Int) -> http.Response
+  note = table(c).first("id = $1 and user_id = $2", id, user.id)
+  return c.not_found if note == nil
+  table(c).delete(note.id)
   c.redirect("/", notice: "Deleted")
 end
