@@ -36,7 +36,7 @@ http.serve(3000) { |req| handle(req) }
 
 `hello.html.elume` is HTML with Lume inside, and becomes a function of the program:
 
-```html
+```elume
 <%# locals: (name: String, tags: [String] = []) %>
 <h1>Hello <%= name %></h1>
 <% tags.each do |tag| %>
