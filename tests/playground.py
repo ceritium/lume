@@ -30,8 +30,8 @@ expect("format error", got, got["code"] == "" and "line 1" in got["output"])
 got = ask("puts 1 / 0")["output"]
 expect("error", got, got == "error: line 1: division by zero\n")
 
-got = ask(program("dmesg"))["output"] + ask(program("cat", "/proc/version"))["output"]
-expect("the kernel is gVisor", got, "gVisor" in got)
+got = ask(program("cat", "/proc/version"))["output"]
+expect("the kernel is gVisor", got, "gvisor" in got)
 got = ask(program("id", "-u"))["output"]
 expect("not root", got, got.strip() == "65534")
 got = ask('import http\nputs http.get("http://1.1.1.1/", timeout: 3.0).status')["output"]
