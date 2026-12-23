@@ -1,0 +1,163 @@
+# A small web framework: what every site needs around its own functions. See README.md.
+require "./form"
+import crypto
+import http
+import sql
+import time
+
+struct App
+  db: sql.Db
+  assets: http.Assets?
+  # Signs the cookies. Whoever has it can be any user.
+  secret: String
+  # Whether visitors arrive with HTTPS, also when a proxy has the certificate.
+  https: Bool
+  policy: String
+
+  # Answers a request with the block, or with a file of `assets`.
+  def handle(req: http.Request, &block: Context -> http.Response) -> http.Response
+    c = Context.new(req, self, self.open(req.cookie("session"), "session"), self.open(req.cookie("notice"), "notice")["text"])
+    response = begin
+      self.answer(c) { |c| yield c }
+    rescue => e
+      puts "error: #{req.verb} #{req.path}: #{e}"
+      web_page("Something went wrong\n", 500)
+    end
+    self.finish(c, response)
+  end
+
+  def answer(c: Context, &block: Context -> http.Response) -> http.Response
+    return web_page("This request comes from another site\n", 403) if !c.own?
+    file = c.file
+    if file then file else yield c end
+  end
+
+  # The cookies and headers that all the responses have. Those that the program wrote stay.
+  def finish(c: Context, response: http.Response) -> http.Response
+    out = response
+    seen = c.notice != nil && out.file == nil && !out.cookies.any? { |k| k.starts_with?("notice=") }
+    out.delete_cookie!("notice") if seen && out.status != 303
+    defaults = {
+      "content-security-policy" => policy,
+      "x-content-type-options" => "nosniff",
+      "referrer-policy" => "strict-origin-when-cross-origin",
+      "cache-control" => "private, no-store",
+    }
+    defaults.each { |name, value| out.headers[name] = value if out.headers[name] == nil }
+    out
+  end
+
+  def cookie(name: String, values: {String => String}, days: Int) -> String
+    text = crypto.sign("#{name} #{Values.new(values, time.now.unix + days * 86_400).to_json}", secret)
+    secure = if https then "; Secure" else "" end
+    "#{name}=#{text.url_encode}; Path=/; HttpOnly; SameSite=Lax; Max-Age=#{days * 86_400}#{secure}"
+  end
+
+  # What a cookie has, if this program wrote it with that name and it is still valid.
+  def open(cookie: String?, name: String) -> {String => String}
+    nothing: {String => String} = {}
+    return nothing if cookie == nil
+    text = crypto.verify(cookie, secret)
+    return nothing if text == nil || !text.starts_with?("#{name} ")
+    kept = Values.from_json(text[name.size + 1..-1])
+    if kept.until > time.now.unix then kept.values else nothing end
+  end
+
+  # A request for tests, without a server: app.handle(app.request("GET", "/")) { |c| routes(c) }
+  def request(verb: String, path: String, form: {String => String} = {}, session: {String => String} = {}) -> http.Request
+    headers: {String => String} = {"host" => "test"}
+    headers["cookie"] = self.cookie("session", session, 1).split(";")[0] if !session.empty?
+    http.Request.new(verb, path, {}, headers, "", form, [])
+  end
+end
+
+struct Values
+  values: {String => String}
+  until: Int = 0
+end
+
+# What an action has at hand.
+struct Context
+  req: http.Request
+  app: App
+  # What the browser keeps from one request to the next. The visitor can read it, but not
+  # change it.
+  session: {String => String}
+  # What the last redirect had to say.
+  notice: String?
+
+  def db -> sql.Db
+    app.db
+  end
+
+  def router -> http.Router
+    http.router(req)
+  end
+
+  def form -> Form
+    Form.new(req.form)
+  end
+
+  # Whether a request that changes something comes from a page of this site. Browsers say
+  # it, and programs that are not browsers have no cookies that someone could use.
+  def own? -> Bool
+    return true if ["GET", "HEAD", "OPTIONS"].include?(req.verb)
+    site = req.headers["sec-fetch-site"]
+    return site == "same-origin" || site == "none" if site
+    origin = req.headers["origin"]
+    return true if origin == nil
+    origin.split("://")[-1] == (req.headers["host"] || "")
+  end
+
+  # With `asset`, browsers keep a file for a year, because its address changes with it.
+  def file -> http.Response?
+    files = app.assets
+    return nil if files == nil || req.verb != "GET" && req.verb != "HEAD" || req.path == "/"
+    found = files.file(req.path)
+    return nil if found == nil
+    kept = req.query["v"] != nil && req.query["v"] == version(files, req.path)
+    found.headers["cache-control"] = if kept then "public, max-age=31536000, immutable" else "no-cache" end
+    found
+  end
+
+  def asset(name: String) -> String
+    files = app.assets
+    version = if files then version(files, name) else nil end
+    "/#{name}?v=#{version || raise("there is no file #{name} in the assets")}"
+  end
+
+  # `session` takes the place of the one that there was, and an empty one ends it.
+  def redirect(path: String, notice: String? = nil, session: {String => String}? = nil) -> http.Response
+    response = http.redirect(path)
+    response.cookies.push!(app.cookie("notice", {"text" => notice}, 1)) if notice
+    if session
+      if session.empty? then response.delete_cookie!("session") else response.cookies.push!(app.cookie("session", session, 30)) end
+    end
+    response
+  end
+
+  def html(body: String, status: Int = 200) -> http.Response
+    http.respond(status, "text/html; charset=utf-8", body)
+  end
+
+  def not_found -> http.Response
+    http.not_found
+  end
+end
+
+def version(assets: http.Assets, name: String) -> String?
+  digest = assets.digest(name)
+  if digest then digest[0...16] else nil end
+end
+
+def web_page(text: String, status: Int) -> http.Response
+  http.respond(status, "text/plain; charset=utf-8", text)
+end
+
+# Without a secret there is a new one each time, so sessions end with the program.
+def app(db: sql.Db, assets: http.Assets? = nil, secret: String? = nil, https: Bool = false, policy: String = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'") -> App
+  if secret
+    raise "the secret has to have 32 characters or more" if secret.size < 32
+  end
+  App.new(db, assets, secret || crypto.token, https, policy)
+end

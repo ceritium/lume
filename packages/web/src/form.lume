@@ -1,0 +1,72 @@
+# Reads the fields of a form and remembers what is wrong with each one. Everything arrives
+# as text: `value` gives it back as it came, to show the form again.
+struct Form
+  values: {String => String}
+  errors: {String => String} = {}
+
+  def ok? -> Bool
+    errors.empty?
+  end
+
+  def value(name: String) -> String
+    values[name] || ""
+  end
+
+  def error(name: String) -> String
+    errors[name] || ""
+  end
+
+  # Only the first error of a field stays.
+  def wrong!(name: String, problem: String)
+    self.errors[name] = problem if errors[name] == nil
+  end
+
+  # Without spaces around. An empty one is an error, unless `optional`.
+  def text!(name: String, max: Int = 255, min: Int = 1, optional: Bool = false) -> String
+    text = self.value(name).strip
+    return text if text.empty? && optional
+    if text.empty?
+      self.wrong!(name, "is missing")
+    elsif text.size < min
+      self.wrong!(name, "needs #{min} characters or more")
+    elsif text.size > max
+      self.wrong!(name, "can have #{max} characters at most")
+    end
+    text
+  end
+
+  # As it came, because spaces are part of a password.
+  def password!(name: String, min: Int = 8) -> String
+    text = self.value(name)
+    self.wrong!(name, "needs #{min} characters or more") if text.size < min
+    self.wrong!(name, "can have 200 characters at most") if text.size > 200
+    text
+  end
+
+  # 0 if it is not a number, and then the form has an error.
+  def int!(name: String, min: Int? = nil, max: Int? = nil) -> Int
+    n = self.value(name).strip.to_i
+    if n == nil
+      self.wrong!(name, "has to be a number")
+      return 0
+    end
+    if min
+      self.wrong!(name, "has to be #{min} or more") if n < min
+    end
+    if max
+      self.wrong!(name, "has to be #{max} or less") if n > max
+    end
+    n
+  end
+
+  # One of the options of a select. Browsers can send others.
+  def choice!(name: String, options: [String]) -> String
+    text = self.value(name)
+    self.wrong!(name, "is not one of the options") if !options.include?(text)
+    text
+  end
+
+  def checked?(name: String) -> Bool
+    !self.value(name).empty?
+  end
+end

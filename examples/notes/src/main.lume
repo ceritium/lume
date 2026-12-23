@@ -1,0 +1,14 @@
+# Private notes: accounts, sessions and a JSON API. Run it from this folder with: lume run
+# On the internet it needs SECRET, and HTTPS=1 if there is a proxy with a certificate.
+require "./routes"
+import http
+import sql
+import web
+
+db = sql.open(env("DATABASE_URL") || "sqlite:notes.db")
+db.migrate(migrations)
+app = web.app(db, assets: http.embed("../public"), secret: env("SECRET"), https: env("HTTPS") != nil)
+port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
+http.serve(port) do |req|
+  http.logged(req) { app.handle(req) { |c| routes(c) } }
+end

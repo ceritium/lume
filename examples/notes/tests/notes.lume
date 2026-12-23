@@ -1,0 +1,36 @@
+require "../src/routes"
+import http
+import sql
+import web
+
+db = sql.open("sqlite::memory:")
+db.migrate(migrations)
+app = web.app(db, assets: http.embed("../public"))
+ana = {"user" => "1"}
+eva = {"user" => "2"}
+
+def ask(app: web.App, req: http.Request) -> http.Response
+  app.handle(req) { |c| routes(c) }
+end
+
+test "accounts" do
+  form = {"name" => "Ana", "password" => "12345678"}
+  assert ask(app, app.request("GET", "/")).body.include?("Log in")
+  assert ask(app, app.request("POST", "/signup", form: form)).status == 303
+  assert ask(app, app.request("POST", "/signup", form: form)).body.include?("is taken")
+  assert ask(app, app.request("POST", "/login", form: form)).status == 303
+  assert ask(app, app.request("POST", "/login", form: {"name" => "Ana", "password" => "87654321"})).status == 422
+  form["name"] = "Eva"
+  assert ask(app, app.request("POST", "/signup", form: form)).status == 303
+end
+
+test "notes are private" do
+  assert ask(app, app.request("POST", "/notes", form: {"text" => "<b>milk"}, session: ana)).status == 303
+  assert ask(app, app.request("POST", "/notes", form: {"text" => " "}, session: ana)).status == 422
+  assert ask(app, app.request("GET", "/", session: ana)).body.include?("&lt;b&gt;milk")
+  assert !ask(app, app.request("GET", "/", session: eva)).body.include?("milk")
+  ask(app, app.request("POST", "/notes/1/delete", session: eva))
+  assert ask(app, app.request("GET", "/api/notes", session: ana)).body == "[{\"id\":1,\"text\":\"\\u003cb>milk\"}]"
+  ask(app, app.request("POST", "/notes/1/delete", session: ana))
+  assert ask(app, app.request("GET", "/api/notes", session: ana)).body == "[]"
+end

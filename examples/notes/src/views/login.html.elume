@@ -1,0 +1,9 @@
+<%# locals: (c: web.Context, form: web.Form) %>
+<%= render "layout", c: c do %>
+<h1>Notes</h1>
+<form method="post" action="/login">
+  <p><label>Name <input name="name" value="<%= form.value("name") %>"></label> <span class="problem"><%= form.error("name") %></span></p>
+  <p><label>Password <input name="password" type="password"></label> <span class="problem"><%= form.error("password") %></span></p>
+  <button>Log in</button> <button formaction="/signup">Create an account</button>
+</form>
+<% end %>

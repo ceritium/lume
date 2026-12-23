@@ -1,0 +1,120 @@
+import http
+import sql
+import web
+
+def routes(c: web.Context) -> http.Response
+  r = c.router
+  return c.html("#{c.session["user"] || "nobody"} #{c.notice || "-"}") if r.match!("GET /")
+  return c.redirect("/", notice: "Hi; ñ", session: {"user" => c.form.value("name")}) if r.match!("POST /login")
+  return c.redirect("/", session: {}) if r.match!("POST /logout")
+  return http.text(c.asset("a.css")) if r.match!("GET /asset")
+  raise "broken" if r.match!("GET /broken")
+  c.not_found
+end
+
+def ask(app: web.App, req: http.Request) -> http.Response
+  app.handle(req) { |c| routes(c) }
+end
+
+# The request with the cookies that a response gave.
+def with_cookies(req: http.Request, from: http.Response) -> http.Request
+  out = req
+  out.headers["cookie"] = from.cookies.map { |c| c.split(";")[0] }.join("; ")
+  out
+end
+
+app = web.app(sql.open("sqlite::memory:"), assets: http.embed("public"), secret: "0123456789012345678901234567890123")
+
+test "sessions and notices" do
+  entered = ask(app, app.request("POST", "/login", form: {"name" => "Ana"}))
+  assert entered.status == 303
+  home = ask(app, with_cookies(app.request("GET", "/"), entered))
+  assert home.body == "Ana Hi; ñ"
+  assert home.cookies.size == 1
+  assert home.cookies[0].starts_with?("notice=; ")
+  assert ask(app, app.request("GET", "/", session: {"user" => "Eva"})).body == "Eva -"
+  assert ask(app, app.request("POST", "/logout", session: {"user" => "Eva"})).cookies[0].include?("Max-Age=0")
+end
+
+test "cookies that this program did not write" do
+  good = app.cookie("session", {"user" => "Ana"}, 1).split(";")[0]
+  other = web.app(sql.open("sqlite::memory:"))
+  [good, good.replace("Ana", "Eva"), good + "x", "session=x", "session=", good.replace("session=", "notice="), app.cookie("session", {"user" => "Ana"}, -1).split(";")[0]].each do |cookie|
+    req = app.request("GET", "/")
+    req.headers["cookie"] = cookie
+    assert ask(app, req).body == if cookie == good then "Ana -" else "nobody -" end
+    assert ask(other, req).body == "nobody -"
+  end
+end
+
+test "secure cookies" do
+  assert !app.cookie("session", {"a" => "b"}, 1).include?("Secure")
+  assert web.app(sql.open("sqlite::memory:"), https: true).cookie("session", {"a" => "b"}, 1).include?("; Secure")
+end
+
+test "requests from other sites" do
+  cases = [
+    {"sec-fetch-site", "same-origin", 303},
+    {"sec-fetch-site", "none", 303},
+    {"sec-fetch-site", "cross-site", 403},
+    {"sec-fetch-site", "same-site", 403},
+    {"origin", "http://test", 303},
+    {"origin", "http://other", 403},
+    {"origin", "null", 403},
+    {"accept", "*/*", 303},
+  ]
+  cases.each do |header, value, status|
+    req = app.request("POST", "/login")
+    req.headers[header] = value
+    assert ask(app, req).status == status
+  end
+  req = app.request("GET", "/")
+  req.headers["sec-fetch-site"] = "cross-site"
+  assert ask(app, req).status == 200
+end
+
+test "files" do
+  address = ask(app, app.request("GET", "/asset")).body
+  assert address.starts_with?("/a.css?v=")
+  req = app.request("GET", "/a.css")
+  assert ask(app, req).headers["cache-control"] == "no-cache"
+  req.query["v"] = address.split("=")[1]
+  assert ask(app, req).headers["cache-control"] == "public, max-age=31536000, immutable"
+  req.query["v"] = "old"
+  assert ask(app, req).headers["cache-control"] == "no-cache"
+  assert ask(app, app.request("GET", "/nope.css")).status == 404
+end
+
+test "errors and headers" do
+  broken = ask(app, app.request("GET", "/broken"))
+  assert broken.status == 500
+  assert !broken.body.include?("broken")
+  assert broken.headers["x-content-type-options"] == "nosniff"
+end
+
+test "forms" do
+  good = web.Form.new({"name" => " Ana ", "age" => "31", "color" => "red", "terms" => "on", "password" => " 1234567"})
+  assert good.text!("name") == "Ana"
+  assert good.int!("age", min: 18, max: 99) == 31
+  assert good.choice!("color", ["red", "blue"]) == "red"
+  assert good.password!("password") == " 1234567"
+  assert good.checked?("terms") && !good.checked?("news")
+  assert good.text!("about", optional: true) == ""
+  assert good.ok?
+  bad = web.Form.new({"name" => "  ", "city" => "abcdef", "age" => "x", "size" => "300", "color" => "green"})
+  bad.text!("name")
+  bad.text!("city", max: 5)
+  bad.int!("age")
+  bad.int!("size", max: 100)
+  bad.choice!("color", ["red"])
+  bad.password!("password")
+  bad.wrong!("name", "is taken")
+  assert !bad.ok?
+  assert bad.error("name") == "is missing"
+  assert bad.error("city") == "can have 5 characters at most"
+  assert bad.error("age") == "has to be a number"
+  assert bad.error("size") == "has to be 100 or less"
+  assert bad.error("color") == "is not one of the options"
+  assert bad.error("password") == "needs 8 characters or more"
+  assert bad.value("city") == "abcdef"
+end

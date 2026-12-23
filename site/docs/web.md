@@ -50,6 +50,20 @@ http.html(render("views/hello", name: "Ana"))
 
 The compiler follows the HTML. A tag without its end, a local that is missing and a value that can be `nil` are errors with their line. It also escapes each value for the place where it is: text, attribute, address, `<script>` or `<style>`.
 
+## Sessions and forms
+
+The package [`web`](https://github.com/ceritium/lume/tree/main/packages/web) is a small framework on top of this, in the style of Sinatra. It has signed sessions, forms with an error for each field, and protection from other sites. It is not published yet, so for now it only works inside of the repository of Lume.
+
+```ruby
+def create(c: web.Context) -> http.Response
+  form = c.form
+  text = form.text!("text", max: 1000)
+  return c.html(render("views/new", c: c, form: form), 422) if !form.ok?
+  c.db.exec("insert into notes (text) values ($1)", text)
+  c.redirect("/", notice: "Saved")
+end
+```
+
 ## Files inside of the program
 
 `http.embed` puts a folder in the binary, so a site is a single file:

@@ -1,0 +1,17 @@
+<%# locals: (c: web.Context, user: User, notes: [Note], form: web.Form) %>
+<%= render "layout", c: c do %>
+<h1>Notes of <%= user.name %></h1>
+<ul>
+  <% notes.each do |note| %>
+    <li>
+      <%= note.text %>
+      <form method="post" action="/notes/<%= note.id %>/delete"><button>Delete</button></form>
+    </li>
+  <% end %>
+</ul>
+<form method="post" action="/notes">
+  <input name="text" aria-label="New note" value="<%= form.value("text") %>" autofocus> <button>Add</button>
+  <span class="problem"><%= form.error("text") %></span>
+</form>
+<form method="post" action="/logout"><button>Log out</button></form>
+<% end %>

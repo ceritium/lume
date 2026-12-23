@@ -2,3 +2,4 @@ target/
 examples/web/guestbook.db*
 examples/notes/notes.db*
 site/build/
+examples/notes/build/

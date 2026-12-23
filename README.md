@@ -321,8 +321,9 @@ For addresses with parts that change, `http.router` is plain Lume in `cli/std/ht
     return http.ask_password("Admin") if !req.login?("admin", password)
 
 Every request has its own arena. `examples/web` is a guestbook with a form that
-uses a database, and `examples/notes` has accounts with passwords (`import
-crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
+uses a database. [`packages/web`](packages/web/README.md) is a small framework on top of
+this, with sessions, forms and protection from other sites, and `examples/notes` uses it
+for accounts with passwords and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
 TLS: to be on the internet it needs a proxy in front.
 
 ## Templates
