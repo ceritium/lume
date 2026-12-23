@@ -127,6 +127,16 @@ available, and its functions and types are used as `http.name`:
     db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
     db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
 
+Types convert to JSON and from it, and also from the rows of a query:
+
+    struct Order
+      name: String
+      total: Float
+    end
+    orders = [Order].from_rows(db.query("select name, total from orders"))
+    http.json(orders.to_json)
+    Order.from_json(req.body)
+
 Functions can take a block, which is also how to wrap requests:
 
     def with_user(req: http.Request, db: sql.Db, &block: {String => String} -> http.Response) -> http.Response
@@ -190,6 +200,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/lib.rs`: arenas, scheduler, strings
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
+- `runtime/src/json.rs`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

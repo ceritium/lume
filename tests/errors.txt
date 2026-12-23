@@ -124,3 +124,10 @@ def f(a: T?)\nend\nf(nil)~nil needs a type here
 def f(x: T, n: Int) -> Int\nif n == 0 then 0 else f([x], n - 1) end\nend\nf(1, 2)~calls itself with other types without end
 def f(&block: -> T) -> T\nx = yield\nputs x\nx\nend\nf { }~(where T is Nil)
 enum E\nA(&b: Int -> Int)\nend~only functions can take blocks
+puts (1..2).to_json~Range cannot be written as JSON
+enum E\nA(type: Int)\nend\nputs E.A(1).to_json~E cannot be written as JSON
+x = [Range].from_json("")~cannot be read with from_json
+x = Int.from_rows([{"a" => "b"}])~rows become structs
+x = Int.from_json(3)~expected String, found Int
+x = Nope.from_json("")~unknown type Nope
+\nputs Int.from_json("a")~line 2: json: expected a number, found 'a'

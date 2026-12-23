@@ -1,0 +1,33 @@
+{"id":9007199254740993,"paid":true,"note":null,"items":[{"name":"café \"x\" \\ \u003c/script>\n\t","price":2.5,"tags":["a","b"]},{"name":"","price":1.0,"tags":[]}],"payment":{"type":"Card","last4":"4242","year":2030},"extra":{"k":[1,2],"":[]},"at":{"x":1,"y":-2},"pair":[7,"seven"]}
+true
+Order(id: 9007199254740993, paid: true, note: nil, items: [Item(name: "café \"x\" \\ </script>\n\t", price: 2.5, tags: ["a", "b"]), Item(name: "", price: 1.0, tags: [])], payment: Card(last4: "4242", year: 2030), extra: {"k" => [1, 2], "" => []}, at: {x: 1, y: -2}, pair: {7, "seven"})
+["Cash",{"type":"Transfer","iban":null,"fee":0.1},{"type":"Transfer","iban":"ES","fee":1e21}]
+[Cash, Card(last4: "9", year: 1), Cash]
+"a1"3true0.1
+{"b" => 3, "a" => 2}
+{"1":"x"}
+{1 => "x"}
+["ñ😀�-/\n"]
+[]
+json: expected an object, found the end
+json: id: 1.5 is not an Int
+json: id: 99999999999999999999 is not an Int
+json: items[1].name: expected a string, found a number
+json: payment: expected Cash, Card, Transfer, found "Gold"
+json: payment: Card needs an object with its fields
+json: payment: 'last4' is missing
+json: pair: expected 2 values, found fewer
+json: paid: expected true or false, found null
+json: 'paid' is missing
+json: expected a string, found '}'
+json: id: 01 is not a valid number
+json: note: a string cannot have line breaks or control characters
+json: note: \x is not valid in a string
+json: there are too many values inside of others
+json: expected an object, found an array
+json: expected the end, found a number
+[Note(id: 1, title: "one", done: true, score: nil, tags: ["x", "y"]), Note(id: 2, title: "two", done: false, score: 2.5, tags: [])]
+two
+sql: 'done' is missing or null in the row
+Note(id: 2000, title: "t2000", done: false, score: nil, tags: ["z2000"])
+error: line 89: json: 'id' is missing

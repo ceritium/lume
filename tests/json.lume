@@ -1,0 +1,89 @@
+import sql
+enum Payment
+  Cash
+  Card(last4: String, year: Int)
+  Transfer(iban: String?, fee: Float)
+end
+struct Item
+  name: String
+  price: Float
+  tags: [String]
+end
+struct Order
+  id: Int
+  paid: Bool
+  note: String?
+  items: [Item]
+  payment: Payment
+  extra: {String => [Int]}
+  at: {x: Int, y: Int}
+  pair: {Int, String}
+end
+order = Order.new(9_007_199_254_740_993, true, nil, [Item.new("café \"x\" \\ </script>\n\t", 2.5, ["a", "b"]), Item.new("", 1.0, [])],
+  Payment.Card("4242", 2030), {"k" => [1, 2], "" => []}, {x: 1, y: -2}, {7, "seven"})
+text = order.to_json
+puts text
+puts Order.from_json(text).to_json == text
+puts Order.from_json(text)
+puts [Payment.Cash, Payment.Transfer(nil, 0.1), Payment.Transfer("ES", 1e21)].to_json
+puts [Payment].from_json("[\"Cash\", {\"year\": 1, \"type\": \"Card\", \"other\": [{}, null, -1.5e3], \"last4\": \"9\"}, {\"type\": \"Cash\"}]")
+puts "a#{1}".to_json + 3.to_json + true.to_json + 0.1.to_json
+puts({String => Int}.from_json(" { \"b\" : 1, \"a\":2, \"b\":3 } "))
+puts({1 => "x"}.to_json)
+puts({Int => String}.from_json("{\"1\":\"x\"}"))
+puts [String].from_json("[\"\\u00f1\\ud83d\\ude00\\ud83d-\\/\\n\"]")
+maybe = [Int].from_json("[]")
+puts maybe
+def fails(text: String)
+  begin
+    puts Order.from_json(text)
+  rescue => e
+    puts e
+  end
+end
+fails("")
+fails("{\"id\": 1.5}")
+fails("{\"id\": 99999999999999999999}")
+fails("{\"id\": 1, \"items\": [{\"name\": \"a\", \"price\": 1, \"tags\": []}, {\"name\": 3}]}")
+fails("{\"id\": 1, \"payment\": {\"type\": \"Gold\"}}")
+fails("{\"id\": 1, \"payment\": \"Card\"}")
+fails("{\"id\": 1, \"payment\": {\"type\": \"Card\"}}")
+fails("{\"id\": 1, \"pair\": [1]}")
+fails("{\"id\": 1, \"paid\": null}")
+fails("{\"id\": 1}")
+fails("{\"id\": 1,}")
+fails("{\"id\": 01}")
+fails("{\"note\": \"a\nb\"}")
+fails("{\"note\": \"\\x\"}")
+fails("{\"other\": " + "[" * 300)
+fails("[1]")
+begin
+  puts [Int].from_json("[1] 2")
+rescue => e
+  puts e
+end
+
+struct Note
+  id: Int
+  title: String
+  done: Bool
+  score: Float?
+  tags: [String]
+end
+db = sql.open("sqlite::memory:")
+db.script("create table notes (id integer primary key, title text, done integer, score real, tags text)")
+db.exec("insert into notes values (1, 'one', 1, null, $1), (2, 'two', 0, 2.5, '[]')", ["x", "y"].to_json)
+notes = [Note].from_rows(db.query("select * from notes order by id"))
+puts notes
+row = db.first("select * from notes where id = 2")
+puts Note.from_row(row).title if row
+begin
+  [Note].from_rows(db.query("select id, title from notes"))
+rescue => e
+  puts e
+end
+# Garbage of a loop, with a value that stays.
+last = notes[0]
+(1..2000).each { |i| last = Note.from_json("{\"id\": #{i}, \"title\": \"t#{i}\", \"done\": false, \"tags\": [\"z#{i}\"]}") }
+puts last
+puts Order.from_json("{}")

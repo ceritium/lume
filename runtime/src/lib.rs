@@ -13,11 +13,13 @@ use std::sync::{Mutex, OnceLock};
 mod evacuate;
 mod hash;
 mod http;
+mod json;
 mod sql;
 mod natives;
 pub use evacuate::*;
 pub use hash::*;
 pub use http::*;
+pub use json::*;
 pub use natives::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;
