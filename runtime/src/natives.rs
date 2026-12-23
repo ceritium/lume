@@ -256,6 +256,29 @@ natives! {
     }
     rt_n_file_delete(c) { let path = c.str(0); c.io(path, std::fs::remove_file(path)).err().unwrap_or(0) }
     rt_n_file_exists(c) { let v = std::path::Path::new(c.str(0)).exists(); c.set(0, v as u64) }
+    rt_n_sql_open(c) {
+        let id = crate::sql::open(c.str(0));
+        match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }
+    }
+    rt_n_sql_pin(c) {
+        let id = crate::sql::pin(c.int(0));
+        match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }
+    }
+    rt_n_sql_close(c) { crate::sql::close(c.int(0)); 0 }
+    rt_n_sql_script(c) {
+        let done = crate::sql::script(c.int(0), c.str(1));
+        match crate::sql::answer(&mut c, done) { Ok(()) => 0, Err(e) => e }
+    }
+    rt_n_sql_query(c) {
+        let (id, sql, values) = (c.int(0), c.str(1), c.strs(2));
+        let done = crate::sql::run(c.ctx, id, sql, &values);
+        match crate::sql::answer(&mut c, done) { Ok((rows, _)) => c.set(0, rows), Err(e) => e }
+    }
+    rt_n_sql_exec(c) {
+        let (id, sql, values) = (c.int(0), c.str(1), c.strs(2));
+        let done = crate::sql::run(c.ctx, id, sql, &values);
+        match crate::sql::answer(&mut c, done) { Ok((_, changed)) => c.set(0, changed as u64), Err(e) => e }
+    }
     rt_n_file_within(c) {
         let (folder, path) = (c.str(0), c.str(1));
         let file = within(folder, path);

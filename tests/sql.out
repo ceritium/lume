@@ -1,0 +1,11 @@
+0 1109 1 [] 1 [2, 3] 4 []
+a-b-cp+q
+2
+{"id" => "1", "text" => "it's; ñ", "score" => "2.5", "ok" => "1"}
+{"id" => "2", "score" => "1.0", "ok" => "2"}
+{"n" => "2"}
+nil
+sql: no such table: nope
+sql: the statement needs 1 values, found 2
+sql: only one statement can run at a time: use script for several
+error: line 50: sql: the database is closed

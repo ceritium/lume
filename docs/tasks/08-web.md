@@ -8,7 +8,7 @@ is in `docs/decisions.md` and the page in `examples/web`.
 ## Acceptance criteria
 
 - [x] `examples/web` has several pages, a form, styles and data that lasts.
-- [x] `tests/http.py` sends requests that are wrong, cut short or that try to
+- [x] `tests/web.py` sends requests that are wrong, cut short or that try to
       read other files, and the server goes on.
 - [x] Memory stays flat while it serves requests.
 - [x] The general definition of done in `AGENTS.md`.

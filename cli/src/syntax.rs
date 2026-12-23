@@ -503,6 +503,9 @@ impl Parser {
                 return err(self.line(), format!("duplicate variant '{v}'"));
             }
             let fields = if self.op("(") { self.params()? } else { vec![] };
+            if fields.last().is_some_and(|f| f.0.starts_with('*')) {
+                return err(self.line(), "only functions can take any number of values");
+            }
             for (i, (n, _)) in fields.iter().enumerate() {
                 if fields[..i].iter().any(|(m, _)| m == n) {
                     return err(self.line(), format!("duplicate field '{n}'"));
@@ -589,12 +592,22 @@ impl Parser {
         let mut params = vec![];
         self.newlines();
         while !self.op(")") {
+            let all = self.op("*");
             let p = self.ident("a parameter")?;
             if !self.op(":") {
                 return err(line, format!("parameter '{p}' needs a type, for example {p}: Int"));
             }
-            params.push((p, self.type_ast()?));
+            let ty = self.type_ast()?;
             self.newlines();
+            if all {
+                // The mark stays in the name, so that calls and the console see it.
+                params.push((format!("*{p}"), TypeAst::Array(Box::new(ty))));
+                self.op(",");
+                self.newlines();
+                self.expect(")")?;
+                return Ok(params);
+            }
+            params.push((p, ty));
             if !self.is_op(")") {
                 self.expect(",")?;
                 self.newlines();
@@ -861,6 +874,10 @@ impl Parser {
                     self.next();
                     self.next();
                     Some(n)
+                }
+                (Tok::Op("*"), _) if close.is_some() => {
+                    self.next();
+                    Some("*".into())
                 }
                 _ => None,
             };

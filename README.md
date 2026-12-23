@@ -122,8 +122,13 @@ available, and its functions and types are used as `http.name`:
       end
     }
 
-Every request has its own arena. `examples/web` is a guestbook with a form, and
-`cli/std/http.lume` has the types and functions of the package. There is no TLS:
+    import sql
+    db = sql.open("sqlite:shop.db")     # or postgres://user@host/shop
+    db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
+    db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
+
+Every request has its own arena. `examples/web` is a guestbook with a form that
+uses a database. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. There is no TLS:
 to be on the internet it needs a proxy in front.
 
 ## Projects
@@ -145,7 +150,7 @@ Versions that are not compatible can live in the same program: `lume add words
 
 - `break`, user-defined functions with blocks, generics, channels.
 - `parallel` blocks may only contain spawns.
-- Tasks cannot share data that changes, so a server keeps its data in files.
+- Tasks cannot share data that changes, so a server keeps it in a database.
 - A `map` whose block returns strings or arrays keeps the temporary values of
   the block until its function returns, unless the block modifies outer variables.
 - The console never frees replaced functions or values of its variables.
@@ -167,4 +172,5 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
+- `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

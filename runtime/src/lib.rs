@@ -13,6 +13,7 @@ use std::sync::{Mutex, OnceLock};
 mod evacuate;
 mod hash;
 mod http;
+mod sql;
 mod natives;
 pub use evacuate::*;
 pub use hash::*;
@@ -403,6 +404,12 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
 #[no_mangle]
 pub unsafe extern "C" fn rt_raise(ctx: &mut Ctx, line: i64, msg: *const usize) {
     ctx.error = Some(Failure { line, msg: str_ref(msg).into() });
+}
+#[no_mangle]
+pub extern "C" fn rt_blame(ctx: &mut Ctx, line: i64) {
+    if let Some(e) = &mut ctx.error {
+        e.line = line;
+    }
 }
 #[no_mangle]
 pub extern "C" fn rt_buf_depth(ctx: &Ctx) -> usize {

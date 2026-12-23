@@ -50,6 +50,13 @@ pub const NATIVES: &[Native] = &[
     n("File", "exists?", &["String"], "Bool", "rt_n_file_exists"),
     n("File", "within", &["String", "String"], "String?", "rt_n_file_within"),
     n("File", "list", &["String"], "[String]", "rt_n_file_list"),
+    // Only for the packages that come with the compiler.
+    n("Runtime", "sql_open", &["String"], "Int", "rt_n_sql_open"),
+    n("Runtime", "sql_pin", &["Int"], "Int", "rt_n_sql_pin"),
+    n("Runtime", "sql_close", &["Int"], "Nil", "rt_n_sql_close"),
+    n("Runtime", "sql_script", &["Int", "String"], "Nil", "rt_n_sql_script"),
+    n("Runtime", "sql_query", &["Int", "String", "[String]"], "[{String => String}]", "rt_n_sql_query"),
+    n("Runtime", "sql_exec", &["Int", "String", "[String]"], "Int", "rt_n_sql_exec"),
     n("", "gets", &[], "String?", "rt_n_gets"),
     n("", "env", &["String"], "String?", "rt_n_env"),
     n("", "arguments", &[], "[String]", "rt_n_arguments"),
@@ -64,6 +71,9 @@ pub fn ty(s: &str) -> Ty {
     }
     if let Some(s) = s.strip_prefix('[') {
         return Ty::Array(Box::new(ty(&s[..s.len() - 1])));
+    }
+    if let Some((k, v)) = s.strip_prefix('{').and_then(|s| s.strip_suffix('}')?.split_once(" => ")) {
+        return Ty::Hash(Box::new(ty(k)), Box::new(ty(v)));
     }
     match s {
         "Int" => Ty::Int,
