@@ -247,6 +247,13 @@ a `while` or an `each`:
       o.total
     end
 
+For addresses with parts that change, `http.router` is plain Lume in `cli/std/http.lume`:
+
+    r = http.router(req)
+    return home(db) if r.match!("GET /")
+    return article(db, r.param("slug")) if r.match!("GET /news/:slug")
+    return http.ask_password("Admin") if !req.login?("admin", password)
+
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database, and `examples/notes` has accounts with passwords (`import
 crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no

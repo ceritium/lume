@@ -1,0 +1,25 @@
+home
+home
+new
+news a-title
+none
+none
+none
+none
+comment a
+month 2026-12
+file css/site.css
+none
+file 
+none
+true
+the route has no :slugg
+a route is a verb and a path, for example GET /news/:slug
+true
+true
+false
+false
+false
+false
+false
+Response(status: 401, headers: {"content-type" => "text/plain; charset=utf-8", "www-authenticate" => "Basic realm=\"The 'admin'\", charset=\"UTF-8\""}, body: "Unauthorized\n", file: nil, cookies: [])

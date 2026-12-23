@@ -345,3 +345,12 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   in `onclick` and in `srcdoc`.
 - `return`, `begin` and definitions are not for templates. `next` is, when no tag is open.
 - `render` is a reserved name, as `yield` is.
+
+## Routes
+
+- The router is a struct of the `http` package. The language knows nothing about routes,
+  and `case` on the verb and the path is still enough for addresses that do not change.
+- Each route is a line that returns, tried in order, so the first one that matches wins.
+- `param` with a name that is not in the route is an error of the request, not of the
+  compiler: the price of keeping it out of the language.
+- `login?` compares the whole "name:password" in the same time however much is right.
