@@ -29,6 +29,8 @@ Bytes(3: ff ff ff)
 [6, 4]
 {name: "x", content: Bytes(4: 4f 6c c3 a1)}
 Bytes(4: 4f 6c c3 a1)
+260
+4294967295
 8
 14
 6

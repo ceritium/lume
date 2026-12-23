@@ -73,7 +73,7 @@ Bytes(6: 50 4b 00 00 04 06)
 Olá!
 ```
 
-`File.read_bytes`, `File.write_bytes` and `File.append_bytes` are for files. `list.join` makes one of many, which is faster than adding them one by one. For their bits, numbers have `bit_and`, `bit_or`, `bit_xor`, `shift_left` and `shift_right`.
+`File.read_bytes`, `File.write_bytes` and `File.append_bytes` are for files. `list.join` makes one of many, which is faster than adding them one by one. For their bits, numbers can be written as `0xff` or `0b1010`, and have `bit_and`, `bit_or`, `bit_xor`, `shift_left` and `shift_right`.
 
 ## Functions
 
