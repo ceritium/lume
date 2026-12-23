@@ -1,0 +1,18 @@
+3.times { |i| puts i }
+2.times { puts "hi" }
+puts 4.times.map { |i| i * 2 }
+puts 5.times.sum
+0.times { puts "never" }
+(-2).times { puts "never" }
+n = 6
+n.times do |i|
+  next if i < 2
+  break if i > 3
+  puts "i #{i}"
+end
+total = 0
+(n / 2).times { |i| total += i }
+puts total
+words: [String] = []
+3.times { |i| words.push!("w#{i}") }
+puts words
