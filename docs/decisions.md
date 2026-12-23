@@ -77,7 +77,11 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - An error while answering is a 500 and a line on standard error, never the text
   of the error in the page.
 - Limits: 1000 connections, 64 KB of headers, 10 MB of body, 30 seconds to
-  receive a request. Forms with files (`multipart`) are not supported.
+  receive a request, 100 files in a form.
+- Files of a form (`multipart`) go to temporary files that only their owner can
+  read, because a `String` is always UTF-8. They are deleted after the response:
+  `req.file("photo")` and `file.save(path)` keep one. Its name never has folders,
+  but the name and the type are what the client says.
 - `http.static(folder, path)` never leaves the folder or shows hidden files.
 
 ## Packages

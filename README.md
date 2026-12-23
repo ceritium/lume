@@ -154,6 +154,12 @@ Functions can take a block, which is also how to wrap requests:
       http.logged(req) { with_user(req, db) { |user| home(user) } }
     }
 
+The files of a form with `enctype="multipart/form-data"` are temporary until the
+program saves them:
+
+    photo = req.file("photo")
+    photo.save("photos/#{user.id}") if photo      # also photo.name, .type and .size
+
 A capital letter in the parameters is a type that each call decides:
 
     def convert(list: [T], &block: T -> U) -> [U]
@@ -209,6 +215,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/shape.rs`: descriptions of types for the runtime
+- `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL

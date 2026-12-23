@@ -16,6 +16,14 @@ def handle(req: http.Request, greeting: String) -> http.Response
   case req.path
   when "/hello" then http.html("#{greeting} #{req.query["name"] || "you"}")
   when "/echo" then http.text("#{req.verb} #{req.form} #{req.body.size} #{req.headers["x-test"]}")
+  when "/files" then http.text("#{req.form} #{req.body.size} #{req.files.map { |f| {f.field, f.name, f.type, f.size} }}")
+  when "/save"
+    file = req.file("f")
+    if file
+      file.save("public/saved.bin")
+      return http.text(file.path)
+    end
+    http.not_found
   when "/fail" then http.text("#{[1][req.query.size + 5]}")
   when "/split" then http.redirect("/a\\r\\nset-cookie: stolen=1")
   when "/status" then http.respond(1, "text/plain", "")
@@ -63,6 +71,9 @@ def get(port, target, extra="", verb="GET", body=b""):
     answer = talk(port, head.encode() + b"\r\n" + body)
     head, _, body = answer.partition(b"\r\n\r\n")
     return int(head.split()[1]), head.decode().lower(), body
+def multipart(*parts):
+    body = b"".join(b"--b0\r\nContent-Disposition: form-data; " + about + b"\r\n\r\n" + data + b"\r\n" for about, data in parts)
+    return ["Content-Type: multipart/form-data; boundary=\"b0\"\r\n", "POST", body + b"--b0--\r\n"]
 def expect(what, got, want):
     if got != want:
         sys.exit(f"{what}: expected {want!r}, found {got!r}")
@@ -73,6 +84,18 @@ def check(port):
     expect("default", get(port, "/hello")[2], b"Hola you")
     expect("form", get(port, "/echo", "X-Test: t\r\nContent-Type: application/x-www-form-urlencoded\r\n", "POST", b"a=1&b=%C3%B1&a=2")[2],
            'POST {"a" => "2", "b" => "ñ"} 16 t'.encode())
+    photo = bytes(range(256)) * 2000 + b"\r\n--b\r\n"
+    sent = multipart((b'name="a"', "ñ\r\n".encode()), (b'name="f"; filename="../x.png"\r\nContent-Type: image/png', photo),
+                     (b'name="f"; filename="empty"', b""), (b'name="none"; filename=""', b""))
+    expect("files", get(port, "/files", *sent)[2], '{"a" => "ñ\\r\\n"} 0 [{"f", "x.png", "image/png", 512007}, {"f", "empty", "application/octet-stream", 0}]'.encode())
+    path = get(port, "/save", *sent)[2].decode()
+    expect("saved file", get(port, "/saved.bin")[2], photo)
+    expect("temporary file", (os.path.basename(path)[:5], os.path.exists(path)), ("lume-", False))
+    expect("no file", get(port, "/save", *multipart((b'name="f"', b"x")))[0], 404)
+    expect("cut form", get(port, "/files", *sent[:2], sent[2][:-6])[0], 400)
+    expect("no boundary", get(port, "/files", "Content-Type: multipart/form-data\r\n", "POST", b"x")[0], 400)
+    expect("files and an error", get(port, "/fail", *sent)[0], 500)
+    expect("too many files", get(port, "/files", *multipart(*[(b'name="f"; filename="x"', b"1")] * 101))[0], 400)
     expect("error", get(port, "/fail")[0], 500)
     expect("header injection", get(port, "/split")[0], 500)
     expect("bad status", get(port, "/status")[0], 500)
@@ -114,19 +137,22 @@ def check(port):
 binary = os.path.join(tmp, "server")
 subprocess.run([LUME, "build", SOURCE, "-o", binary], check=True)
 lume = os.path.abspath(LUME)
+uploads = os.path.join(tmp, "uploads")
+os.mkdir(uploads)
 for command in [[lume, "run", SOURCE], [binary]]:
-    server = subprocess.Popen(command, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    server = subprocess.Popen(command, cwd=tmp, env={**os.environ, "TMPDIR": uploads}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         line = server.stdout.readline()
         check(int(re.fullmatch(r"Listening on http://127\.0\.0\.1:(\d+)\n", line)[1]))
         expect("still running", server.poll(), None)
+        expect("temporary files", os.listdir(uploads), [])
     finally:
         server.kill()
     log = server.stderr.read()
     expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 5)
     expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
-    expect("line inside of a middleware", 'error: GET "/broken": line 32: index 3' in log, True)
-    expect("line of the error", 'error: GET "/fail": line 7: index 5 out of bounds for array of size 1' in log, True)
+    expect("line inside of a middleware", 'error: GET "/broken": line 40: index 3' in log, True)
+    expect("line of the error", 'error: GET "/fail": line 15: index 5 out of bounds for array of size 1' in log, True)
 # The examples still work.
 form = "Content-Type: application/x-www-form-urlencoded\r\n"
 for name in "web", "notes":
