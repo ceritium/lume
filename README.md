@@ -431,7 +431,7 @@ files, databases, network or time zones.
 ## Not there yet
 
 - Channels, interfaces outside of parameters.
-- The HTTP client opens a connection for each request, and has no HTTP/2 or compression.
+- The HTTP client has no HTTP/2 or compression.
   The text that it receives has to be UTF-8.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.

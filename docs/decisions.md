@@ -406,3 +406,10 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - `value&.name` is nil when the value is. As in Ruby, it does not skip the calls after it,
   so `a&.b.c` does not compile and `a&.b&.c` does. Where nil comes from is always visible.
 - Unlike in Ruby, it is an error if the value is never nil: whoever reads `&.` can trust it.
+
+## Connections of the HTTP client
+
+- They stay open for 4 seconds after a response, up to 64 for all the tasks. There is nothing
+  to configure, open or close in a program.
+- `POST` and `PATCH` always open a new one. A server can close a connection while a request
+  goes, and then nobody knows if it was done. The others are sent again, as HTTP allows.

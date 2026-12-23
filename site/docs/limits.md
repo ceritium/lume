@@ -6,7 +6,7 @@ Lume is an experiment, and these are the parts that you would miss first:
 - Work that waits inside of `spawn` occupies a core, because tasks cannot be suspended.
 - Interfaces are only for parameters.
 - There are no anonymous functions: blocks go with a call.
-- The server has no TLS, and the HTTP client opens a connection for each request.
+- The server has no TLS, and the HTTP client has no HTTP/2 or compression.
 - The console never frees functions that you replace.
 - The index of packages has only one, `web`.
 - It runs on Linux and macOS. Nobody has tried it on Windows.

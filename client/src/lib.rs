@@ -1,13 +1,13 @@
-//! An HTTP/1.1 client. Every request has a connection of its own.
+//! An HTTP/1.1 client. Connections stay open for a while, for the next requests.
 //!
 //! It has a crate of its own because TLS makes programs larger, and the linker only
 //! leaves it out when no object of the runtime shares code with it.
 use lume_runtime::{stopped, token, MAX_HEAD, TICK};
 use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
-use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Seek, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 struct Url {
@@ -94,8 +94,89 @@ impl Write for Wire {
         Ok(())
     }
 }
-trait Stream: Read + Write {}
-impl<T: Read + Write> Stream for T {}
+enum Stream {
+    Plain(Wire),
+    Secure(Box<StreamOwned<ClientConnection, Wire>>),
+}
+impl Stream {
+    fn wire(&mut self) -> &mut Wire {
+        match self {
+            Stream::Plain(w) => w,
+            Stream::Secure(s) => &mut s.sock,
+        }
+    }
+    /// Whether the server has not closed it, nor sent what nobody asked for.
+    fn quiet(&mut self) -> bool {
+        if let Stream::Secure(s) = self {
+            if !s.conn.process_new_packets().is_ok_and(|s| s.plaintext_bytes_to_read() == 0 && !s.peer_has_closed()) {
+                return false;
+            }
+        }
+        let tcp = &self.wire().stream;
+        let nothing = tcp.set_nonblocking(true).is_ok() && tcp.peek(&mut [0]).is_err_and(|e| e.kind() == ErrorKind::WouldBlock);
+        tcp.set_nonblocking(false).is_ok() && nothing
+    }
+}
+impl Read for Stream {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Stream::Plain(s) => s.read(out),
+            Stream::Secure(s) => s.read(out),
+        }
+    }
+}
+impl Write for Stream {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Stream::Plain(s) => s.write(data),
+            Stream::Secure(s) => s.write(data),
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Stream::Plain(s) => s.flush(),
+            Stream::Secure(s) => s.flush(),
+        }
+    }
+}
+
+/// Connections that wait for another request, with the newest at the end.
+static IDLE: Mutex<Vec<Idle>> = Mutex::new(vec![]);
+struct Idle {
+    to: (bool, String, u16),
+    since: Instant,
+    stream: Stream,
+}
+/// Less than what servers wait, which is usually from 5 seconds up.
+const MAX_IDLE: Duration = Duration::from_secs(4);
+const MAX_IDLE_CONNECTIONS: usize = 64;
+
+fn idle() -> std::sync::MutexGuard<'static, Vec<Idle>> {
+    let mut all = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|c| c.since.elapsed() < MAX_IDLE);
+    all
+}
+fn reuse(url: &Url, until: Instant) -> Option<Stream> {
+    loop {
+        let mut stream = {
+            let mut all = idle();
+            let at = all.iter().rposition(|c| c.to.0 == url.secure && c.to.1 == url.host && c.to.2 == url.port)?;
+            all.remove(at).stream
+        };
+        if stream.quiet() {
+            stream.wire().until = until;
+            return Some(stream);
+        }
+    }
+}
+fn give_back(url: &Url, mut stream: Stream) {
+    if stream.quiet() {
+        let mut all = idle();
+        if all.len() < MAX_IDLE_CONNECTIONS {
+            all.push(Idle { to: (url.secure, url.host.clone(), url.port), since: Instant::now(), stream });
+        }
+    }
+}
 
 /// The authorities that the machine trusts.
 fn trusted() -> Result<Arc<ClientConfig>, String> {
@@ -124,7 +205,7 @@ fn trusted() -> Result<Arc<ClientConfig>, String> {
     CONFIG.get_or_init(load).clone()
 }
 
-fn connect(url: &Url, until: Instant) -> Result<Box<dyn Stream>, String> {
+fn connect(url: &Url, until: Instant) -> Result<Stream, String> {
     let config = if url.secure { Some(trusted()?) } else { None };
     let mut last = "the host has no address".to_string();
     for address in (url.host.as_str(), url.port).to_socket_addrs().map_err(|e| e.to_string())? {
@@ -142,10 +223,10 @@ fn connect(url: &Url, until: Instant) -> Result<Box<dyn Stream>, String> {
         let ready = stream.set_read_timeout(Some(TICK)).and_then(|_| stream.set_write_timeout(Some(TICK)));
         ready.and_then(|_| stream.set_nodelay(true)).map_err(why)?;
         let wire = Wire { stream, until };
-        let Some(config) = config else { return Ok(Box::new(wire)) };
+        let Some(config) = config else { return Ok(Stream::Plain(wire)) };
         let name = ServerName::try_from(url.host.clone()).map_err(|e| e.to_string())?;
         let tls = ClientConnection::new(config, name).map_err(|e| e.to_string())?;
-        return Ok(Box::new(StreamOwned::new(tls, wire)));
+        return Ok(Stream::Secure(Box::new(StreamOwned::new(tls, wire))));
     }
     Err(last)
 }
@@ -176,20 +257,26 @@ fn line(from: &mut impl BufRead, left: &mut usize) -> std::io::Result<String> {
 }
 struct Head {
     status: u16,
+    /// Whether the connection can take another request after the body.
+    keep: bool,
     headers: Vec<(String, String)>,
 }
 fn head(from: &mut impl BufRead) -> std::io::Result<Head> {
     let mut left = MAX_HEAD;
     let first = line(from, &mut left)?;
     let mut parts = first.splitn(3, ' ');
-    let version = parts.next().is_some_and(|v| v == "HTTP/1.1" || v == "HTTP/1.0");
+    let version = parts.next().unwrap_or("").to_string();
     let status = parts.next().filter(|s| s.len() == 3).and_then(|s| s.parse().ok());
-    let status = status.filter(|s| version && (100..600).contains(s)).ok_or_else(|| invalid("a first line"))?;
+    let status = status.filter(|s| ["HTTP/1.1", "HTTP/1.0"].contains(&version.as_str()) && (100..600).contains(s)).ok_or_else(|| invalid("a first line"))?;
     let mut headers: Vec<(String, String)> = vec![];
     loop {
         let line = line(from, &mut left)?;
         if line.is_empty() {
-            return Ok(Head { status, headers });
+            let header = |name| headers.iter().find(|h| h.0 == name).map(|h| h.1.to_ascii_lowercase());
+            let close = header("connection").is_some_and(|c| c.split(',').any(|c| c.trim() == "close"));
+            // With only one of them, the end of the body is clear.
+            let clear = header("transfer-encoding").is_some() != header("content-length").is_some() || status == 204 || status == 304;
+            return Ok(Head { status, keep: version == "HTTP/1.1" && !close && clear, headers });
         }
         let (name, value) = line.split_once(':').filter(|(n, _)| token(n)).ok_or_else(|| invalid("a header"))?;
         let (name, value) = (name.to_ascii_lowercase(), value.trim_matches([' ', '\t']));
@@ -289,7 +376,7 @@ fn request(r: Request) -> Result<Vec<String>, String> {
     }
     let until = Duration::try_from_secs_f64(timeout).ok().and_then(|d| Instant::now().checked_add(d));
     let until = until.ok_or("this timeout is not valid")?;
-    let mut text = format!("{verb} {} HTTP/1.1\r\nconnection: close\r\n", url.target);
+    let mut text = format!("{verb} {} HTTP/1.1\r\n", url.target);
     let mut given = vec![];
     for pair in headers.chunks(2) {
         let (name, value) = (pair[0].to_ascii_lowercase(), pair[1]);
@@ -322,38 +409,55 @@ fn request(r: Request) -> Result<Vec<String>, String> {
     text += data;
     // Without the path, which can have secrets.
     let place = |e: String| format!("{}: {e}", url.authority);
-    let mut stream = connect(&url, until).map_err(place)?;
-    let mut send = || {
-        stream.write_all(text.as_bytes())?;
-        if let Some(file) = &mut sending {
-            if std::io::copy(&mut file.take(size), &mut stream)? < size {
-                return Err(Error::other(format!("{upload} changed while it was being sent")));
-            }
-        }
-        stream.flush()
-    };
-    let sent = send();
-    let mut from = BufReader::new(stream);
-    let mut receive = || {
-        let head = loop {
-            let head = head(&mut from)?;
-            if head.status >= 200 {
-                break head;
-            }
+    // The server may close it at the same moment, and only these can be sent twice.
+    let repeatable = ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"].contains(&verb);
+    let mut old = if repeatable { reuse(&url, until) } else { None };
+    let (head, memory, file) = loop {
+        let again = old.is_some();
+        let mut stream = match old.take() {
+            Some(s) => s,
+            None => connect(&url, until).map_err(place)?,
         };
-        let (mut memory, mut file) = (vec![], "");
-        if verb != "HEAD" && head.status != 204 && head.status != 304 {
-            if !path.is_empty() && head.status < 300 {
-                save(&mut from, &head, path, max)?;
-                file = path;
-            } else {
-                body(&mut from, &head, &mut Limited { to: &mut memory, left: max, max })?;
+        let mut send = || {
+            stream.write_all(text.as_bytes())?;
+            if let Some(file) = &mut sending {
+                file.rewind()?;
+                if std::io::copy(&mut file.take(size), &mut stream)? < size {
+                    return Err(Error::other(format!("{upload} changed while it was being sent")));
+                }
             }
+            stream.flush()
+        };
+        let sent = send();
+        let mut from = BufReader::new(stream);
+        if again && !stopped() && Instant::now() < until && from.fill_buf().map_or(true, |b| b.is_empty()) {
+            continue;
         }
-        Ok((head, memory, file))
+        let mut receive = || {
+            let head = loop {
+                let head = head(&mut from)?;
+                if head.status >= 200 {
+                    break head;
+                }
+            };
+            let (mut memory, mut file) = (vec![], "");
+            if verb != "HEAD" && head.status != 204 && head.status != 304 {
+                if !path.is_empty() && head.status < 300 {
+                    save(&mut from, &head, path, max)?;
+                    file = path;
+                } else {
+                    body(&mut from, &head, &mut Limited { to: &mut memory, left: max, max })?;
+                }
+            }
+            Ok((head, memory, file))
+        };
+        let received = receive();
+        if received.as_ref().is_ok_and(|r| r.0.keep) && sent.is_ok() && from.buffer().is_empty() {
+            give_back(&url, from.into_inner());
+        }
+        // A server can answer and close before it reads everything.
+        break received.map_err(|e| place(why(sent.err().unwrap_or(e))))?;
     };
-    // A server can answer and close before it reads everything.
-    let (head, memory, file) = receive().map_err(|e| place(why(sent.err().unwrap_or(e))))?;
     let mut parts = vec![head.status.to_string(), String::from_utf8_lossy(&memory).into_owned(), file.into()];
     parts.extend(head.headers.into_iter().flat_map(|(name, value)| [name, value]));
     Ok(parts)
