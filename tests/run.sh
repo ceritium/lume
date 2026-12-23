@@ -11,10 +11,23 @@ if [ -z "$LUME_ARENA_DEBUG" ]; then
   debug=$!
 fi
 check() { if diff "$2" "$3" > "$tmp/diff"; then echo "ok    $1"; else echo "FAIL  $1"; cat "$tmp/diff"; bad=1; fi; }
-for f in *.lume; do
-  n=${f%.lume}
-  $lume run "$f" < /dev/null > "$tmp/got" 2>&1; check "$n (jit)" "$n.out" "$tmp/got"
-  $lume build "$f" -o "$tmp/bin" && "$tmp/bin" < /dev/null > "$tmp/got" 2>&1; check "$n (binary)" "$n.out" "$tmp/got"
+# In three groups at the same time, each with its own files.
+programs() {
+  bad=0
+  tmp=$(mktemp -d "$tmp/XXXXXX")
+  i=0
+  for f in *.lume; do
+    i=$((i + 1))
+    [ $((i % 3)) = "$1" ] || continue
+    n=${f%.lume}
+    $lume run "$f" < /dev/null > "$tmp/got" 2>&1; check "$n (jit)" "$n.out" "$tmp/got"
+    $lume build "$f" -o "$tmp/bin" && "$tmp/bin" < /dev/null > "$tmp/got" 2>&1; check "$n (binary)" "$n.out" "$tmp/got"
+  done
+  exit $bad
+}
+for group in 0 1 2; do
+  (programs $group) > "$tmp/programs$group" 2>&1 &
+  groups="$groups $!"
 done
 while IFS='~' read -r code want; do
   printf '%b\n' "$code" > "$tmp/e.lume"
@@ -32,6 +45,8 @@ $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
 for t in fmt interrupt web client packages databases; do
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done
+for pid in $groups; do wait "$pid" || bad=1; done
+cat "$tmp"/programs?
 if [ -n "$debug" ]; then
   wait "$debug" || bad=1
   sed -E 's/^(ok   |FAIL )/& [arena debug]/' "$tmp/debug"
