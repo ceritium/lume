@@ -88,6 +88,22 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   but the name and the type are what the client says.
 - `http.static(folder, path)` never leaves the folder or shows hidden files.
 
+## HTTP client
+
+- TLS comes from `rustls`, written in Rust, with `aws-lc-rs` for the cryptography,
+  its default. That one is C and assembly. `ring` is smaller, but `rustls` has
+  deprecated it because it has no post-quantum algorithms.
+- It trusts the authorities of the machine, which it updates, or those of the file
+  in `SSL_CERT_FILE`. There is no way to skip the check of a certificate.
+- It is a crate of its own, so that programs without `import http` stay as small as
+  before. With it they grow 0.7 MB, and 2.9 MB when they make requests.
+- It returns the same `Response` as the server. A status such as 404 is not an error.
+- Redirects are not followed: a program that sends a token, or takes an address from
+  its users, has to decide where it goes.
+- `timeout` is for the whole request. Finding the address of a name is not in it.
+- There is no limit on the size of a response. `download` writes it to disk as it
+  arrives, and is the way to receive what is not text.
+
 ## Packages
 
 - A project has a `lume.toml`, in the format of Cargo, with `[package]` and

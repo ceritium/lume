@@ -35,7 +35,7 @@ fn jit() -> Backend<JITModule> {
         rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
         rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_equal rt_clock
         rt_error rt_raise rt_blame rt_error_line rt_buf_depth rt_rescue rt_to_json rt_from_json rt_from_rows rt_serve rt_parallel);
-    rt::NATIVES.iter().for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
+    rt::NATIVES.iter().chain(lume_client::NATIVES).for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
 }
 
@@ -105,7 +105,7 @@ fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), S
     let obj = out.with_extension("o");
     std::fs::write(&obj, be.module.finish().emit().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let lib = std::env::var("LUME_RUNTIME").map(Into::into).unwrap_or_else(|_| {
-        std::env::current_exe().unwrap().with_file_name("liblume_runtime.a")
+        std::env::current_exe().unwrap().with_file_name("liblume_client.a")
     });
     let flags: &[&str] = if cfg!(target_os = "macos") {
         &["-Wl,-dead_strip", "-lpthread", "-lm"]

@@ -1,4 +1,4 @@
-# The HTTP server. The compiler checks calls to http.serve, and the runtime fills
+# The HTTP server and client. The compiler checks calls to http.serve, and the runtime fills
 # a Request and reads a Response as they are in memory: keep the order of their
 # fields in step with runtime/src/http.rs.
 
@@ -53,6 +53,9 @@ struct Response
   # Each one is a Set-Cookie header.
   cookies: [String]
 
+  def ok? -> Bool
+    status >= 200 && status < 300
+  end
   def set_cookie!(name: String, value: String)
     self.cookies.push!("#{name}=#{value.url_encode}; Path=/; HttpOnly; SameSite=Lax")
   end
@@ -127,4 +130,55 @@ end
 # Only this machine can connect, unless `host` says otherwise. The compiler has the
 # rest of this function, because its block runs in many tasks.
 def serve(port: Int, host: String = "127.0.0.1", max_body: Int = 10 * 1024 * 1024, max_upload: Int = 10 * 1024 * 1024)
+end
+
+# The client, in runtime/src/client.rs. A status such as 404 is not an error, and
+# redirects are not followed: their address is in headers["location"]. `timeout`
+# is in seconds, for the whole request.
+def request(verb: String, url: String, body: String = "", headers: {String => String} = {}, timeout: Float = 30.0) -> Response
+  received(Runtime.http_request(verb, url, body, pairs(headers), timeout, ""))
+end
+def get(url: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
+  request("GET", url, "", headers, timeout)
+end
+def post(url: String, body: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
+  request("POST", url, body, headers, timeout)
+end
+def put(url: String, body: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
+  request("PUT", url, body, headers, timeout)
+end
+def patch(url: String, body: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
+  request("PATCH", url, body, headers, timeout)
+end
+def delete(url: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
+  request("DELETE", url, "", headers, timeout)
+end
+# Saves the body as it arrives, also when it is not text. Without an `ok?` status
+# there is no file, and the body is in the response.
+def download(url: String, path: String, headers: {String => String} = {}, timeout: Float = 300.0) -> Response
+  received(Runtime.http_request("GET", url, "", pairs(headers), timeout, path))
+end
+
+def pairs(headers: {String => String}) -> [String]
+  list: [String] = []
+  headers.each { |name, value|
+    list.push!(name)
+    list.push!(value)
+  }
+  list
+end
+# Its status, body and file, and then the names and values of its headers.
+def received(parts: [String]) -> Response
+  file = if parts[2].empty? then nil else parts[2] end
+  response = Response.new(parts[0].to_i || 0, {}, parts[1], file, [])
+  i = 3
+  while i < parts.size
+    if parts[i] == "set-cookie"
+      response.cookies.push!(parts[i + 1])
+    else
+      response.headers[parts[i]] = parts[i + 1]
+    end
+    i += 2
+  end
+  response
 end

@@ -58,6 +58,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "crypto_sha256", &["String"], "String", "rt_n_crypto_sha256"),
     n("Runtime", "crypto_hmac", &["String", "String"], "String", "rt_n_crypto_hmac"),
     n("Runtime", "crypto_same", &["String", "String"], "Bool", "rt_n_crypto_same"),
+    n("Runtime", "http_request", &["String", "String", "String", "[String]", "Float", "String"], "[String]", "rt_n_http_request"),
     n("Runtime", "sql_open", &["String"], "Int", "rt_n_sql_open"),
     n("Runtime", "sql_pin", &["Int"], "Int", "rt_n_sql_pin"),
     n("Runtime", "sql_close", &["Int"], "Nil", "rt_n_sql_close"),

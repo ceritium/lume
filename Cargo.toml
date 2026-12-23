@@ -1,5 +1,5 @@
 [workspace]
-members = ["runtime", "cli"]
+members = ["runtime", "client", "cli"]
 resolver = "2"
 [profile.release]
 opt-level = 3

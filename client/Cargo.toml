@@ -1,0 +1,11 @@
+[package]
+name = "lume-client"
+version = "0.1.0"
+edition = "2021"
+[lib]
+name = "lume_client"
+# The static library also has the whole runtime. Programs link it.
+crate-type = ["staticlib", "rlib"]
+[dependencies]
+lume-runtime = { path = "../runtime" }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
