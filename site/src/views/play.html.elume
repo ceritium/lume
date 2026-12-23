@@ -1,8 +1,13 @@
-<%# locals: (sample: String) %>
+<%# locals: (samples: [Sample]) %>
 <%= render "layout", title: "Lume playground", kind: "play" do %>
 <main>
   <h1>Playground</h1>
   <p>Change the program and press Run, or Ctrl+Enter. It runs in this page, so it has no files, databases or network, and tasks take turns.</p>
-  <%= render "editor", code: sample %>
+  <nav class="samples" aria-label="Examples">
+    <% samples.each do |s| %>
+      <a href="<%= s.link %>"><%= s.title %></a>
+    <% end %>
+  </nav>
+  <%= render "editor", code: samples[0].code %>
 </main>
 <% end %>

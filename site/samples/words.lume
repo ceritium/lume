@@ -1,0 +1,11 @@
+text = "the sea, the sky and the boats that cross the sea"
+
+counts: {String => Int} = {}
+text.replace(",", "").split(" ").each do |word|
+  counts[word] = (counts[word] || 0) + 1
+end
+
+counts.keys.sort_by { |word| -(counts[word] || 0) }.each do |word|
+  times = counts[word] || 0
+  puts "#{"#" * times} #{word}"
+end

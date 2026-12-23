@@ -40,6 +40,7 @@ if (!isMainThread) {
       if (!new RegExp(local, "m").test(code)) cases.push({ name: `${file}: ${code}`, mode: "run", code, want });
     }
   }
+  for (const file of readdirSync(at("site/samples"))) cases.push({ name: file, mode: "run", code: text(`site/samples/${file}`) });
   const total = cases.length;
   let failed = 0;
   const work = () => new Promise((done) => {
@@ -52,9 +53,9 @@ if (!isMainThread) {
     };
     worker.on("message", (data) => {
       if (data === "ready") return;
-      if (data.output !== now.want) {
+      if (now.want === undefined ? data.status !== 0 : data.output !== now.want) {
         failed++;
-        console.log(`FAIL ${now.name}\n--- got:\n${data.output}--- want:\n${now.want}`);
+        console.log(`FAIL ${now.name}\n--- got:\n${data.output}--- want:\n${now.want ?? "no error"}`);
       }
       next();
     });

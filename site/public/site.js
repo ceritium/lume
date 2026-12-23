@@ -117,14 +117,23 @@
       input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
       paint();
     };
-    if (document.body.classList.contains("play") && location.hash.length > 1) {
-      try {
-        input.value = decode(location.hash.slice(1));
-      } catch {
-        state.textContent = "This link is not complete.";
+    // The program of the address, as the examples and the links of others have it.
+    const open = () => {
+      if (location.hash.length > 1) {
+        try {
+          input.value = decode(location.hash.slice(1));
+          state.textContent = output.textContent = "";
+        } catch {
+          state.textContent = "This link is not complete.";
+        }
       }
-    }
-    paint();
+      for (const a of document.querySelectorAll(".samples a")) a.setAttribute("aria-current", a.hash === location.hash);
+      paint();
+    };
+    if (document.body.classList.contains("play")) {
+      addEventListener("hashchange", open);
+      open();
+    } else paint();
     input.addEventListener("input", paint);
 
     // The compiler, in a worker that can be stopped. It is only loaded when it is needed.

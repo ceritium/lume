@@ -1,0 +1,31 @@
+enum Payment
+  Cash
+  Card(last4: String)
+  Transfer(bank: String, days: Int)
+end
+
+def describe(payment: Payment) -> String
+  # Take a `when` out, and the compiler says which variant is missing.
+  case payment
+  when Cash then "in cash"
+  when Card(last4) then "with the card that ends in #{last4}"
+  when Transfer(bank, days) then "from #{bank}, in #{days} days"
+  end
+end
+
+puts describe(Payment.Card("4242"))
+puts describe(Payment.Transfer("the bank", 2))
+
+def share(total: Int, people: Int) -> Int
+  raise "a negative number of people" if people < 0
+  total / people
+end
+
+[4, 0, -1].each do |people|
+  text = begin
+    "#{share(100, people)} each"
+  rescue => e
+    "it was not possible: #{e}"
+  end
+  puts text
+end
