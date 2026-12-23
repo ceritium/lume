@@ -33,7 +33,7 @@ fn jit() -> Backend<JITModule> {
     export!(rt_mark rt_reset rt_loop rt_evacuate rt_harvest rt_copy rt_buf_value rt_array_new rt_array_grow rt_array_copy rt_hash_new rt_hash_find rt_hash_entry
         rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_cmp rt_str_size
         rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
-        rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_clock
+        rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_equal rt_clock
         rt_error rt_raise rt_blame rt_error_line rt_buf_depth rt_rescue rt_to_json rt_from_json rt_from_rows rt_serve rt_parallel);
     rt::NATIVES.iter().for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
