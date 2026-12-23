@@ -28,6 +28,8 @@ pub enum Ty {
     Enum(Id, Variants),
     /// What a block takes and gives. Only parameters have this type.
     Block(Vec<Ty>, Box<Ty>),
+    /// A function that is a value: a pointer to its code and what it uses.
+    Fn(Vec<Ty>, Box<Ty>),
     /// A type that each call decides, such as T.
     Var(String),
     /// A struct or enum inside of its own definition.
@@ -84,7 +86,7 @@ impl PartialEq for Ty {
             (Ty::Array(a), Ty::Array(b)) | (Ty::Opt(a), Ty::Opt(b)) => a == b,
             (Ty::Hash(a, b), Ty::Hash(c, d)) => a == c && b == d,
             (Ty::Tuple(a), Ty::Tuple(b)) => a == b,
-            (Ty::Block(a, b), Ty::Block(c, d)) => a == c && b == d,
+            (Ty::Block(a, b), Ty::Block(c, d)) | (Ty::Fn(a, b), Ty::Fn(c, d)) => a == c && b == d,
             (Ty::Var(a), Ty::Var(b)) => a == b,
             _ => match (self.name(), other.name()) {
                 (None, None) => std::mem::discriminant(self) == std::mem::discriminant(other),
@@ -109,6 +111,7 @@ impl fmt::Display for Ty {
                 let takes: String = takes.iter().map(|t| format!("{t}, ")).collect();
                 write!(f, "{}-> {gives}", takes.trim_end_matches(", ").to_string() + if takes.is_empty() { "" } else { " " })
             }
+            Ty::Fn(takes, gives) => write!(f, "({})", Ty::Block(takes.clone(), gives.clone())),
             Ty::Rec(n) => write!(f, "{n:?}"),
             Ty::Tuple(items) => {
                 write!(f, "{{")?;
@@ -156,7 +159,7 @@ impl Ty {
             Ty::Hash(k, v) => vec![k, v],
             Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| &t.1).collect(),
             Ty::Enum(_, v) => v.iter().flat_map(|v| &v.1).map(|t| &t.1).collect(),
-            Ty::Block(takes, gives) => takes.iter().chain([&**gives]).collect(),
+            Ty::Block(takes, gives) | Ty::Fn(takes, gives) => takes.iter().chain([&**gives]).collect(),
             _ => vec![],
         }
     }
@@ -204,6 +207,7 @@ impl Ty {
             Ty::Hash(k, v) => Ty::Hash(one(k), one(v)),
             Ty::Tuple(t) => Ty::Tuple(t.iter().map(|(n, t)| (n.clone(), *one(t))).collect()),
             Ty::Block(takes, gives) => Ty::Block(takes.iter().map(|t| *one(t)).collect(), one(gives)),
+            Ty::Fn(takes, gives) => Ty::Fn(takes.iter().map(|t| *one(t)).collect(), one(gives)),
             _ => self.clone(),
         }
     }
@@ -228,7 +232,7 @@ impl Ty {
     /// Would its values need infinite memory? `inside` are the types around it.
     fn endless(&self, inside: &mut Vec<String>) -> bool {
         match self {
-            Ty::Array(_) | Ty::Hash(..) => false,
+            Ty::Array(_) | Ty::Hash(..) | Ty::Fn(..) => false,
             Ty::Rec(n) => n.def().endless(inside),
             _ => {
                 let name = self.name().map(str::to_string);
@@ -276,11 +280,28 @@ impl Ty {
     }
     /// Does the value point into an arena?
     pub fn heap(&self) -> bool {
-        self.any(&|t| matches!(t, Ty::Str | Ty::Array(_) | Ty::Hash(..)))
+        self.any(&|t| matches!(t, Ty::Str | Ty::Array(_) | Ty::Hash(..) | Ty::Fn(..)))
     }
     /// Does it hold memory that can be modified, and so must not be shared?
     pub fn has_array(&self) -> bool {
         self.any(&|t| matches!(t, Ty::Array(_) | Ty::Hash(..)))
+    }
+    /// Is there a function somewhere inside? `seen` are the names already checked.
+    fn has_fn(&self, seen: &mut Vec<String>) -> bool {
+        if let Some(name) = self.name() {
+            if seen.iter().any(|s| s == name) {
+                return false;
+            }
+            seen.push(name.into());
+        }
+        match self {
+            Ty::Fn(..) => true,
+            Ty::Rec(n) => {
+                seen.pop();
+                n.def().has_fn(seen)
+            }
+            _ => self.parts().into_iter().any(|t| t.has_fn(seen)),
+        }
     }
     /// What a block over this collection receives.
     pub fn elem(&self) -> Option<Ty> {
@@ -374,6 +395,14 @@ pub struct BlockFn {
     pub body: TExpr,
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct Lambda {
+    pub params: Vec<Var>,
+    pub body: TExpr,
+    /// The variables around it that it uses, and the values that it keeps.
+    pub captures: Vec<Var>,
+    pub given: Vec<TExpr>,
+}
+#[derive(Debug, Clone, PartialEq)]
 pub enum TKind {
     Int(i64),
     Float(f64),
@@ -437,6 +466,10 @@ pub enum TKind {
     Rescue(Box<TExpr>, [Var; 2], Box<TExpr>),
     /// The last argument of some calls.
     Block(Box<BlockFn>),
+    /// A function that is a value, with its own copy of the variables that it uses.
+    Lambda(Box<Lambda>),
+    /// Calls one with some arguments.
+    Invoke(Box<TExpr>, Vec<TExpr>),
     /// Runs the block that is in a variable.
     Yield(Var, Vec<TExpr>),
     Call(String, Vec<TExpr>),
@@ -547,6 +580,8 @@ struct Frame {
     /// The parameter with the block of the function.
     block: Option<Var>,
     in_block: bool,
+    /// Where the variables of the function that is a value start.
+    lambda: Option<Var>,
     /// The loops and blocks around this code, from the outside.
     turns: Vec<Turn>,
 }
@@ -811,6 +846,14 @@ impl<'a> Checker<'a> {
                 let takes: Res<Vec<Ty>> = takes.iter().map(|t| self.ty(t, line)).collect();
                 Ty::Block(takes?, Box::new(self.ty(gives, line)?))
             }
+            TypeAst::Fn(takes, gives) => {
+                let takes: Res<Vec<Ty>> = takes.iter().map(|t| self.ty(t, line)).collect();
+                let takes = takes?;
+                if takes.contains(&Ty::Nil) {
+                    return err(line, "a parameter cannot be Nil");
+                }
+                Ty::Fn(takes, Box::new(self.ty(gives, line)?))
+            }
             TypeAst::Tuple(items) => {
                 let mut out = vec![];
                 for (n, t) in items {
@@ -857,7 +900,7 @@ impl<'a> Checker<'a> {
                 TypeAst::Array(t) | TypeAst::Opt(t) => names(t, out),
                 TypeAst::Hash(k, v) => [k, v].into_iter().for_each(|t| names(t, out)),
                 TypeAst::Tuple(items) => items.iter().for_each(|t| names(&t.1, out)),
-                TypeAst::Block(takes, gives) => takes.iter().chain([&**gives]).for_each(|t| names(t, out)),
+                TypeAst::Block(takes, gives) | TypeAst::Fn(takes, gives) => takes.iter().chain([&**gives]).for_each(|t| names(t, out)),
             }
         }
         let known = |n: &String| self.is_var(n, d.line);
@@ -1129,6 +1172,49 @@ impl<'a> Checker<'a> {
         let body = region_if_plain(body, base);
         Ok(t(Ty::Block(takes, Box::new(want)), line, TKind::Block(Box::new(BlockFn { base, params, body }))))
     }
+    /// A function that is a value. Like a task, it cannot change what is around it.
+    fn lambda(&mut self, line: u32, params: &[(String, Option<TypeAst>)], body: &Body, expected: Option<&Ty>) -> Res<TExpr> {
+        let expected = match expected.map(without_nil) {
+            Some(Ty::Fn(takes, gives)) => Some((takes.clone(), (**gives).clone())),
+            _ => None,
+        };
+        if let Some((takes, _)) = expected.as_ref().filter(|e| e.0.len() != params.len()) {
+            return err(line, format!("this function has to take {} values, and it takes {}", takes.len(), params.len()));
+        }
+        let mut takes = vec![];
+        for (i, (name, ty)) in params.iter().enumerate() {
+            takes.push(match (ty, &expected) {
+                (Some(ty), _) => self.ty(ty, line)?,
+                (None, Some((takes, _))) => takes[i].clone().open(),
+                _ => return err(line, format!("parameter '{name}' needs a type, for example {name}: Int")),
+            });
+        }
+        let base = self.f.vars.len();
+        let known = self.f.known.clone();
+        let outside = (std::mem::replace(&mut self.f.in_block, true), self.f.lambda.replace(base));
+        let mut vars = vec![];
+        let mut want = expected.map(|e| e.1.open());
+        let task = self.task(|c| {
+            for ((name, _), ty) in params.iter().zip(&takes) {
+                if c.f.scopes.last().unwrap().contains_key(name) {
+                    return err(line, format!("duplicate parameter '{name}'"));
+                }
+                vars.push(c.new_var(name, ty.clone(), VarKind::Param));
+            }
+            let body = c.turn(want.clone(), false, |c| c.statements(body, want.as_ref()))?;
+            if body.ty == Ty::Null && want.is_none() {
+                return err(body.line, "nil needs a type here");
+            }
+            let gives = want.get_or_insert_with(|| if body.ty == Ty::Never { Ty::Nil } else { body.ty.clone() });
+            Ok(if *gives == Ty::Nil { discard(body) } else { consume(c.coerce(body, gives)?) })
+        });
+        (self.f.in_block, self.f.lambda) = outside;
+        self.f.known = known;
+        let task = task?;
+        let given = task.captures.iter().map(|v| t(self.f.vars[*v].ty.clone(), line, TKind::Local(*v))).map(consume).collect();
+        let lambda = Lambda { params: vars, body: task.body, captures: task.captures, given };
+        Ok(t(Ty::Fn(takes, Box::new(want.unwrap())), line, TKind::Lambda(Box::new(lambda))))
+    }
     fn yields(&mut self, line: u32, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
         let Some(v) = self.f.block else {
             return err(line, "yield needs a function with a block, for example def twice(&block: Int -> String)");
@@ -1319,6 +1405,9 @@ impl<'a> Checker<'a> {
     }
     fn check_writable(&self, v: Var, line: u32) -> Res<()> {
         let info = &self.f.vars[v];
+        if self.f.lambda.is_some_and(|b| v < b) {
+            return err(line, format!("this function has its own copy of '{}', so it cannot modify it", info.name));
+        }
         if self.f.task_base.is_some_and(|b| v < b) {
             return err(line, format!("'{}' is shared with other tasks here, so it cannot be modified", info.name));
         }
@@ -1764,6 +1853,7 @@ impl<'a> Checker<'a> {
                 ok(ty, TKind::Local(out))
             }
             Kind::Parallel(body) => self.parallel(line, body),
+            Kind::Lambda(params, body) => self.lambda(line, params, body, expected),
             Kind::Call { recv, name, args, block } => self.call(line, recv.as_deref(), name, args, block, expected),
         }
     }
@@ -2086,6 +2176,9 @@ impl<'a> Checker<'a> {
         } else if a.ty == Ty::Float && b.ty == Ty::Int {
             b = to_float(b);
         }
+        if let Some(ty) = [&a.ty, &b.ty].into_iter().find(|ty| equal && ty.has_fn(&mut vec![])) {
+            return err(line, format!("{ty} cannot be compared, because functions cannot"));
+        }
         if equal && !a.ty.no_value() {
             // An optional can be compared with a value that is there.
             if let Ok(same) = self.coerce(b.clone(), &a.ty) {
@@ -2399,6 +2492,17 @@ impl<'a> Checker<'a> {
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
             return ok(ty, TKind::Field(bx(r), off));
         }
+        if let ("call", Ty::Fn(takes, gives)) = (name, &r.ty) {
+            if args.len() != takes.len() || args.iter().any(|a| a.0.is_some()) || block.is_some() {
+                return err(line, format!("this function takes {} values without names, found {}", takes.len(), args.len()));
+            }
+            let (takes, gives) = (takes.clone(), (**gives).clone().open());
+            let mut values = vec![];
+            for ((_, e), ty) in args.iter().zip(takes) {
+                values.push(self.want(e, &ty.open())?);
+            }
+            return ok(gives, TKind::Invoke(bx(r), detach_all(values)));
+        }
         if let Some(methods) = self.methods(&r.ty, line) {
             let key = methods + name;
             if self.prog.defs.contains_key(&key) {
@@ -2700,6 +2804,7 @@ pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
         Ty::Int => &["abs", "sqrt", "times", "to_f"],
         Ty::Float => &["abs", "sqrt", "to_i"],
         Ty::Str => &["size"],
+        Ty::Fn(..) => &["call"],
         Ty::Range => &["all?", "any?", "each", "empty?", "find", "map", "par_map", "reduce", "select", "size", "sum", "to_a"],
         Ty::Hash(..) => &["all?", "any?", "delete!", "each", "empty?", "find", "key?", "keys", "map", "par_map", "reduce", "size", "sum", "values"],
         Ty::Array(_) => &[
@@ -2889,7 +2994,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     scan(e, &mut |x| match &x.kind {
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
         // The body may leave regions open, and the message is a new string.
-        TKind::Rescue(..) | TKind::Block(_) => allocs = true,
+        TKind::Rescue(..) | TKind::Block(_) | TKind::Lambda(_) => allocs = true,
         // It may change variables that this function does not see.
         TKind::Yield(v, _) => {
             allocs = true;
@@ -2902,7 +3007,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
         TKind::Bin("+", ..) => allocs |= x.ty == Ty::Str,
         TKind::Iter { op: IterOp::Map | IterOp::Select, .. } => allocs = true,
         TKind::Iter { op: IterOp::Find, .. } => allocs |= x.ty.has_array(),
-        TKind::Call(..) => allocs |= x.ty.heap(),
+        TKind::Call(..) | TKind::Invoke(..) => allocs |= x.ty.heap(),
         TKind::Set(p, v) if v.ty.heap() => _ = escapes.insert(p.root),
         TKind::Let(v, e) if e.ty.heap() => _ = escapes.insert(*v),
         TKind::Push(p, _) | TKind::HashSet(p, ..) => {
@@ -3052,6 +3157,14 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
         }
         TKind::Pop(p) => place(p, f),
         TKind::Block(b) => scan(&b.body, f),
+        TKind::Lambda(l) => {
+            l.given.iter().for_each(|e| scan(e, f));
+            scan(&l.body, f);
+        }
+        TKind::Invoke(a, v) => {
+            scan(a, f);
+            v.iter().for_each(|e| scan(e, f));
+        }
         TKind::CallBang(_, p, v) => {
             place(p, f);
             v.iter().for_each(|e| scan(e, f));

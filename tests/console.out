@@ -69,3 +69,8 @@ error: line 1: Cat cannot be Named: Cat has no method 'age'
 => "a"
 => Box(x: Box(x: 1))
 error: line 1: Box already exists with other fields; restart the console to change them
+=> 3
+=> (Int -> Int)
+=> 10
+=> 4
+=> (Int -> Int)

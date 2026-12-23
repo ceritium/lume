@@ -215,3 +215,12 @@ x = ["a"].first\nputs x&.upcase.size~line 2: this String? may be nil
 xs = [["a"]]\nxs.first&.push!("b")~line 2: push! changes a value: store it in a variable first
 x = ["a"].first\nputs x&.nope~line 2: String has no method 'nope'
 def f(xs: [Int]?)\n  xs&.push!(1)\nend\nf([1])~line 2: 'xs' is a parameter, and parameters are read-only
+f = ->(x) { x }~line 1: parameter 'x' needs a type, for example x: Int
+n = 1\nf = -> { n += 1 }~line 2: this function has its own copy of 'n', so it cannot modify it
+f = ->(x: Int) { x }\nputs f.call~line 2: this function takes 1 values without names, found 0
+f = ->(x: Int) { x }\nputs [f] == [f]~line 2: [(Int -> Int)] cannot be compared, because functions cannot
+def a(f: (Int -> Int)) -> Int\n  f.call(1)\nend\nputs a(-> { 1 })~line 4: this function has to take 1 values, and it takes 0
+def a(f: (Int -> Int)) -> Int\n  f.call(1)\nend\nputs a(->(x: String) { 1 })~line 4: expected (Int -> Int), found (String -> Int)
+def a -> Int\n  f = -> { return 1 }\n  2\nend~line 2: a block cannot return from the function it is in
+f = ->(x: Int) { x }\nputs f.to_json~line 2: (Int -> Int) cannot be written as JSON
+f = -> |x| { x }~line 1: expected '{' or 'do', found '|'

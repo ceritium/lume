@@ -86,3 +86,39 @@ FIRE EMBER ASH
 ```
 
 `&.size` is short for `{ |word| word.size }`. Inside a block, `next` ends that turn with a value.
+
+## Functions in a variable
+
+A block goes with a call. To keep code in a variable, a list or a field, write a function with `->` and run it with `call`:
+
+```lume
+double = ->(x: Int) { x * 2 }
+puts double.call(4)
+
+def adder(n: Int) -> (Int -> Int)
+  ->(x) { x + n }
+end
+
+steps = [double, adder(10)]
+puts steps.reduce(1) { |n, step| step.call(n) }
+```
+
+```output
+8
+12
+```
+
+`(Int -> Int)` is its type: what it takes and what it gives. When the type is known, as in `adder`, the parameters do not need theirs.
+
+A function keeps a copy of the variables that it uses. It cannot change those outside, and what happens to them later does not change it:
+
+```lume
+name = "Ana"
+greet = -> { "Hello, #{name}" }
+name = "Brais"
+puts greet.call
+```
+
+```output
+Hello, Ana
+```

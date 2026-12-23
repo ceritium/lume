@@ -69,6 +69,19 @@ impl Evacuation<'_> {
         }
         to
     }
+    unsafe fn move_to(&mut self, p: usize, kind: &Pointer) -> (usize, bool) {
+        match kind {
+            Pointer::List(l) => (self.array(p, l), true),
+            Pointer::Fn => self.function(p),
+            _ => (self.string(p), false),
+        }
+    }
+    /// It never changes, so one that is older than the loop has nothing new inside.
+    /// Returns its place, and whether what it keeps has to be visited.
+    unsafe fn function(&mut self, p: usize) -> (usize, bool) {
+        let visit = self.is_new(p) && *(p as *const u64) & MOVED == 0;
+        (self.string(p), visit)
+    }
     /// Arrays older than the loop stay, but what they point to may be new.
     unsafe fn array(&mut self, mut a: usize, list: &List) -> usize {
         if self.is_new(a) {
@@ -97,7 +110,9 @@ impl Evacuation<'_> {
 /// string, `[...]` for an array with the layout of its elements, `{...}` for a
 /// hash with that of its entries and `.` for anything else. `@n;` is an array or
 /// hash defined in the line `n` after the first, which can contain itself. `&`
-/// are the variables of a block, whose layout is the next slot.
+/// are the variables of a block, whose layout is the next slot. `x` is a function
+/// that is a value: a size, as strings have, its code, and the layout of the
+/// variables that go after it.
 struct Layout<'a> {
     main: &'a [u8],
     lines: Vec<&'a [u8]>,
@@ -112,6 +127,7 @@ struct List<'a> {
 enum Pointer<'a> {
     Str,
     Block,
+    Fn,
     List(List<'a>),
 }
 impl<'a> Layout<'a> {
@@ -148,6 +164,7 @@ impl<'a> Layout<'a> {
             out.push((at, match text[0] {
                 b's' => Pointer::Str,
                 b'&' => Pointer::Block,
+                b'x' => Pointer::Fn,
                 b'@' => Pointer::List(self.list(self.lines[number(&text[1..text.len() - 1])])),
                 _ => Pointer::List(self.list(text)),
             }));
@@ -155,16 +172,16 @@ impl<'a> Layout<'a> {
         self.each(layout, one, &mut slots);
         (out, slots)
     }
-    /// Visits every pointer to a string or to a list, also those inside of others.
-    /// `f` returns the new place of each one. What is left is in a list because
+    /// Visits every pointer, also those inside of others. `f` returns the new place of
+    /// each one, and whether to visit what a function keeps. What is left is in a list because
     /// values and blocks can be nested deeper than the stack allows.
-    unsafe fn visit(roots: *mut u64, text: *const usize, mut f: impl FnMut(usize, Option<&List>) -> usize) {
+    unsafe fn visit(roots: *mut u64, text: *const usize, mut f: impl FnMut(usize, &Pointer) -> (usize, bool)) {
         let mut blocks = vec![(roots, text)];
         while let Some((roots, text)) = blocks.pop() {
             Layout::new(text).walk(roots, &mut blocks, &mut f);
         }
     }
-    unsafe fn walk(&self, roots: *mut u64, blocks: &mut Vec<(*mut u64, *const usize)>, f: &mut impl FnMut(usize, Option<&List>) -> usize) {
+    unsafe fn walk(&self, roots: *mut u64, blocks: &mut Vec<(*mut u64, *const usize)>, f: &mut impl FnMut(usize, &Pointer) -> (usize, bool)) {
         let mut left = vec![(roots, 1, self.main)];
         while let Some((data, len, layout)) = left.pop() {
             let (pointers, slots) = self.pointers(layout);
@@ -174,20 +191,24 @@ impl<'a> Layout<'a> {
                     if *p == 0 {
                         continue; // what an optional or a variant does not use
                     }
-                    let list = match kind {
-                        Pointer::Block => {
-                            blocks.push((*p as *mut u64, *p.add(1) as *const usize));
-                            continue;
+                    if let Pointer::Block = kind {
+                        blocks.push((*p as *mut u64, *p.add(1) as *const usize));
+                        continue;
+                    }
+                    let (to, inside) = f(*p as usize, kind);
+                    *p = to as u64;
+                    match kind {
+                        Pointer::List(list) => {
+                            let a = &*(to as *const Array);
+                            if list.pointers && a.len > 0 {
+                                left.push((a.data, a.len, list.elem));
+                            }
                         }
-                        Pointer::Str => None,
-                        Pointer::List(list) => Some(list),
-                    };
-                    *p = f(*p as usize, list) as u64;
-                    if let Some(list) = list {
-                        let a = &*(*p as *const Array);
-                        if list.pointers && a.len > 0 {
-                            left.push((a.data, a.len, list.elem));
+                        Pointer::Fn if inside => {
+                            let p = to as *mut u64;
+                            blocks.push((p.add(3), *p.add(2) as *const usize));
                         }
+                        _ => {}
                     }
                 }
             }
@@ -212,10 +233,11 @@ fn closing(layout: &[u8]) -> usize {
 /// Copies the arrays and hashes of a value, and those inside of them.
 #[no_mangle]
 pub unsafe extern "C" fn rt_copy(ctx: &mut Ctx, value: *mut u64, layout: *const usize) {
-    Layout::visit(value, layout, |p, list| match list {
-        None => p,
-        Some(l) if l.hash => rt_hash_copy(ctx, &*(p as *const Hash), l.slots as i64) as usize,
-        Some(l) => rt_array_copy(ctx, &*(p as *const Array), l.slots) as usize,
+    Layout::visit(value, layout, |p, kind| match kind {
+        Pointer::List(l) if l.hash => (rt_hash_copy(ctx, &*(p as *const Hash), l.slots as i64) as usize, true),
+        Pointer::List(l) => (rt_array_copy(ctx, &*(p as *const Array), l.slots) as usize, true),
+        // They never change.
+        _ => (p, false),
     });
 }
 
@@ -249,10 +271,7 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     ctx.next_size = ctx.quota.min(max_chunk());
 
     let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0 };
-    Layout::visit(roots, layout, |p, list| match list {
-        None => e.string(p),
-        Some(l) => e.array(p, l),
-    });
+    Layout::visit(roots, layout, |p, kind| e.move_to(p, kind));
     let Evacuation { ctx, from, live, .. } = e;
 
     let (stay, freed): (Vec<_>, Vec<_>) = from.into_iter().partition(|(_, stays)| *stays);
@@ -287,10 +306,7 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
     // Without a capacity, its elements stay where they are.
     let mut new = Array::of(results.len - l.done, 0, results.data.add(l.done * slots));
     let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0 };
-    Layout::visit(&mut (&raw mut new as u64), layout, |p, list| match list {
-        None => e.string(p),
-        Some(l) => e.array(p, l),
-    });
+    Layout::visit(&mut (&raw mut new as u64), layout, |p, kind| e.move_to(p, kind));
     let Evacuation { ctx, from, .. } = e;
 
     l.done = results.len;

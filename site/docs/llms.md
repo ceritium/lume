@@ -11,7 +11,7 @@ Lume is not Ruby. What works in Ruby and does not here, or is different:
 - `String?` may be `nil`, and the compiler asks for a check: `if name`, `name || "none"` or `name&.size`.
 - `xs[i]` ends in an error if there is no such position. `xs.first`, `xs.find` and `hash[key]` give an optional.
 - An empty list or hash needs a type: `names: [String] = []`, `counts: {String => Int} = {}`.
-- There are no anonymous functions: a block goes with a call.
+- A function in a variable is `double = ->(x: Int) { x * 2 }`, of type `(Int -> Int)`, and only `double.call(4)` runs it. It has copies of the variables around it, so it cannot change them. Blocks can.
 - `7 / 2` is `3`, as in Ruby, and `7 / 2.0` is `3.5`.
 - `import json` brings a standard package, and `require "./orders"` a file of the project.
 - `lume run FILE` runs a program, `lume fmt` formats, and in a project `lume check` only looks for errors and `lume test` runs the tests.
