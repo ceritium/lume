@@ -155,6 +155,18 @@ pub(crate) fn url_decode(s: &str, plus: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The letters of the languages of Europe, without their marks.
+fn unaccent(c: char) -> char {
+    const GROUPS: [&str; 19] = [
+        "aàáâãäåāăą", "cçćĉċč", "dďđ", "eèéêëēĕėęě", "gĝğġģ", "hĥħ", "iìíîïĩīĭįı", "jĵ", "kķ", "lĺļľŀł", "nñńņňŉ",
+        "oòóôõöøōŏő", "rŕŗř", "sśŝşšș", "tţťŧț", "uùúûüũūŭůűų", "wŵ", "yýÿŷ", "zźżž",
+    ];
+    let small = c.to_lowercase().next().unwrap_or(c);
+    let Some(group) = GROUPS.iter().find(|g| !c.is_ascii() && g.contains(small)) else { return c };
+    let plain = group.as_bytes()[0] as char;
+    if small == c { plain } else { plain.to_ascii_uppercase() }
+}
+
 static PASSED: AtomicUsize = AtomicUsize::new(0);
 static FAILED: AtomicUsize = AtomicUsize::new(0);
 /// The status that a program with tests ends with.
@@ -179,6 +191,21 @@ natives! {
         println!("  FAIL  {}\n        {}", c.str(0), why.replace('\n', "\n        "));
         0
     }
+    rt_n_words(c) { let s = c.str(0); c.ret_strs(s.split_whitespace()) }
+    rt_n_unaccent(c) { let s: String = c.str(0).chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(unaccent).collect(); c.ret_str(&s) }
+    rt_n_round(c) { let v = f64::from_bits(c.int(0) as u64).round() as i64; c.set(0, v as u64) }
+    rt_n_floor(c) { let v = f64::from_bits(c.int(0) as u64).floor() as i64; c.set(0, v as u64) }
+    rt_n_ceil(c) { let v = f64::from_bits(c.int(0) as u64).ceil() as i64; c.set(0, v as u64) }
+    rt_n_fixed(c) {
+        let (v, digits) = (f64::from_bits(c.int(0) as u64), c.int(1));
+        if !(0..=100).contains(&digits) {
+            return c.fail(format!("a number cannot have {digits} decimals"));
+        }
+        let s = format!("{v:.*}", digits as usize);
+        c.ret_str(&s)
+    }
+    rt_n_file_mkdir(c) { let path = c.str(0); c.io(path, std::fs::create_dir_all(path)).err().unwrap_or(0) }
+    rt_n_file_rename(c) { let from = c.str(0); let r = std::fs::rename(from, c.str(1)); c.io(from, r).err().unwrap_or(0) }
     rt_n_empty(c) { let v = c.str(0).is_empty(); c.set(0, v as u64) }
     rt_n_upcase(c) { let s = c.str(0).to_uppercase(); c.ret_str(&s) }
     rt_n_downcase(c) { let s = c.str(0).to_lowercase(); c.ret_str(&s) }

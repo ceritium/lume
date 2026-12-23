@@ -186,3 +186,9 @@ struct W[T]\nx: T\nend\nstruct N\nw: W[N]\nend~line 4: N contains itself
 struct B[T]\nx: T?\nend\nputs B[Int?].new(3)~line 4: Int?? is not a type (in B[Int?])
 interface Ordered\ndef before?(o: Ordered) -> Bool\nend\nstruct S[Ordered]\nx: [Ordered]\nend\nputs S.new([1])~line 7: Int cannot be Ordered: Int has no method 'before?'
 interface Ordered\ndef before?(o: Ordered) -> Bool\nend\nstruct S[Ordered]\nx: [Ordered]\nend\ndef f(s: S[T])\nend~line 7: T cannot be Ordered
+[[1], [2]].uniq~[Int] cannot be Key: only Int and String can
+[true].max~Bool cannot be Comparable: only Int, Float and String can
+[1].flatten~[Int] has no method 'flatten'
+[1].take~take is missing 'n: Int'
+def f(a: T, b: T) -> Bool\n  a < b\nend~cannot use '<' with T and T
+{1.5 => 2}~the keys of a hash have to be Int or String, not Float

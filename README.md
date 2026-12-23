@@ -228,6 +228,9 @@ methods, or fields with those names, and does not declare it:
       list.reduce(list[0]) { |best, x| if x.price > best.price then x else best end }
     end
 
+`Comparable` is there for what `<` can compare, which is Int, Float and String, and `Key`
+for what can be the key of a hash: Int and String.
+
 `next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
 a `while` or an `each`:
 
@@ -294,6 +297,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/shape.rs`: descriptions of types for the runtime
 - `client/src/lib.rs`: HTTP client. Its static library, with the runtime, is what programs link
 - `runtime/src/time.rs`, `cli/std/time.lume`: dates and time zones
+- `cli/std/core.lume`: methods of arrays, hashes and strings that are written in Lume
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
