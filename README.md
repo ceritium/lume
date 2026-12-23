@@ -178,6 +178,14 @@ The same package makes requests, also with HTTPS:
 A status such as 404 is not an error. No answer, a certificate that is not valid or a
 response that is cut short are.
 
+`import time` has dates and time zones:
+
+    t = time.now("Europe/Madrid")
+    t.format("%d/%m/%Y %H:%M")
+    t.add(months: 1, days: -1).midnight            # keeps the hour when the clocks change
+    time.parse("23/12/2026", "%d/%m/%Y")           # a time.Time, or nil
+    time.parse_iso("2026-12-23T10:30:00Z", "Europe/Madrid")
+
 Arguments go in order or by name, and parameters and fields can have a value for when
 nobody gives one:
 
@@ -285,6 +293,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/shape.rs`: descriptions of types for the runtime
 - `client/src/lib.rs`: HTTP client. Its static library, with the runtime, is what programs link
+- `runtime/src/time.rs`, `cli/std/time.lume`: dates and time zones
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server

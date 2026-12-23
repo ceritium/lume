@@ -1,0 +1,107 @@
+# Dates and time zones. The calculations are in runtime/src/time.rs.
+
+# A moment, to the second, and the zone that its parts are in. Two of them can be
+# the same moment in different zones: compare them with `same?`, or their `unix`.
+struct Time
+  # Seconds since 1970.
+  unix: Int
+  zone: String = "UTC"
+
+  def year -> Int
+    Runtime.time_part(unix, zone, 0)
+  end
+  def month -> Int
+    Runtime.time_part(unix, zone, 1)
+  end
+  def day -> Int
+    Runtime.time_part(unix, zone, 2)
+  end
+  def hour -> Int
+    Runtime.time_part(unix, zone, 3)
+  end
+  def minute -> Int
+    Runtime.time_part(unix, zone, 4)
+  end
+  def second -> Int
+    Runtime.time_part(unix, zone, 5)
+  end
+  # From 1, Monday, to 7.
+  def weekday -> Int
+    Runtime.time_part(unix, zone, 6)
+  end
+  def yearday -> Int
+    Runtime.time_part(unix, zone, 7)
+  end
+  # Those of ISO 8601. The first days of January can be in a week of the year before.
+  def week_year -> Int
+    Runtime.time_part(unix, zone, 8)
+  end
+  def week -> Int
+    Runtime.time_part(unix, zone, 9)
+  end
+  # Seconds to the east of UTC.
+  def offset -> Int
+    Runtime.time_part(unix, zone, 10)
+  end
+
+  # With the directives of strftime: "%d/%m/%Y %H:%M". Names are in English, and
+  # %-d has no zero in front.
+  def format(text: String) -> String
+    Runtime.time_format(unix, zone, text)
+  end
+  # 2026-12-23T10:30:00Z, or with +01:00 at the end.
+  def iso -> String
+    format(if zone == "UTC" then "%FT%TZ" else "%FT%T%:z" end)
+  end
+  # The same moment with the clocks of another place.
+  def to_zone(name: String) -> Time
+    at(unix, name)
+  end
+
+  # Months and days keep the hour, also when the clocks change, and January 31 plus
+  # a month is the last day of February. Negative numbers go back.
+  def add(years: Int = 0, months: Int = 0, days: Int = 0, hours: Int = 0, minutes: Int = 0, seconds: Int = 0) -> Time
+    Time.new(Runtime.time_add(unix, zone, years * 12 + months, days, hours * 3600 + minutes * 60 + seconds), zone)
+  end
+  # The first moment of its day.
+  def midnight -> Time
+    date(year, month, day, zone: zone)
+  end
+
+  def before?(other: Time) -> Bool
+    unix < other.unix
+  end
+  def after?(other: Time) -> Bool
+    unix > other.unix
+  end
+  def same?(other: Time) -> Bool
+    unix == other.unix
+  end
+  # Seconds from another moment to this one.
+  def since(other: Time) -> Int
+    unix - other.unix
+  end
+end
+
+def now(zone: String = "UTC") -> Time
+  at(Runtime.time_now, zone)
+end
+def at(unix: Int, zone: String = "UTC") -> Time
+  # Also finds out whether the zone exists.
+  Runtime.time_part(unix, zone, 0)
+  Time.new(unix, zone)
+end
+def date(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0, zone: String = "UTC") -> Time
+  Time.new(Runtime.time_make(year, month, day, hour, minute, second, zone), zone)
+end
+# Nothing if the text is not a date with that format. The zone is for texts that do
+# not say theirs, and for the result.
+def parse(text: String, format: String, zone: String = "UTC") -> Time?
+  unix = Runtime.time_parse(text, format, zone)
+  if unix then Time.new(unix, zone) else nil end
+end
+# 2026-12-23, 2026-12-23 10:30 or 2026-12-23T10:30:00.123+01:00
+def parse_iso(text: String, zone: String = "UTC") -> Time?
+  unix = Runtime.time_parse_iso(text, zone)
+  if unix then Time.new(unix, zone) else nil end
+end

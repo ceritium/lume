@@ -19,6 +19,7 @@ mod multipart;
 mod sql;
 mod natives;
 mod shape;
+mod time;
 pub use evacuate::*;
 pub use hash::*;
 pub use http::*;

@@ -1,0 +1,73 @@
+import time
+
+t = time.date(2026, 12, 23, 10, 5, 9, zone: "Europe/Madrid")
+puts t.unix
+puts t.iso
+puts t.to_zone("UTC").iso
+puts "#{t.year} #{t.month} #{t.day} #{t.hour} #{t.minute} #{t.second} #{t.weekday} #{t.yearday} #{t.week_year} #{t.week} #{t.offset}"
+puts t.format("%d/%m/%Y %H:%M:%S %-d %e %I%p %j %A %a %B %b %u %G-W%V %F %T %s %Z %z %:z %y 100%%")
+puts t.midnight.iso
+puts time.date(2021, 1, 3).format("%G %V %e|%-m")
+
+# Months without that day, and days when the clocks change.
+puts time.date(2026, 1, 31).add(months: 1).iso
+puts time.date(2024, 2, 29).add(years: 1, days: 1).iso
+puts time.date(2026, 3, 31).add(months: -13).iso
+spring = time.date(2026, 3, 28, 12, zone: "Europe/Madrid")
+puts spring.add(days: 1).iso
+puts spring.add(hours: 24).iso
+puts time.date(2026, 3, 29, 2, 30, zone: "Europe/Madrid").iso
+autumn = time.date(2026, 10, 25, 2, 30, zone: "Europe/Madrid")
+puts autumn.iso
+puts autumn.add(hours: 1).iso
+puts time.date(2050, 7, 1, zone: "Europe/Madrid").iso
+puts time.date(1950, 7, 1, zone: "Europe/Madrid").iso
+puts time.date(2026, 1, 1, zone: "Australia/Sydney").iso
+puts time.date(2026, 7, 1, zone: "Asia/Kolkata").iso
+puts time.at(-1).iso
+
+def show(t: time.Time?)
+  text = if t then t.iso else "no" end
+  puts text
+end
+show(time.parse("Wed, 23 Dec 2026 10:05:09 +0100", "%a, %d %b %Y %H:%M:%S %z"))
+show(time.parse("Wed, 3 dec 26 10:05:09 GMT", "%a, %d %b %y %H:%M:%S %Z"))
+show(time.parse("3/7/2026 9:05 pm", "%d/%m/%Y %I:%M %p", "Europe/Madrid"))
+show(time.parse("12 AM", "%I %p"))
+show(time.parse("1798017645", "%s"))
+show(time.parse("31/02/2026", "%d/%m/%Y"))
+show(time.parse("23/12/2026 x", "%d/%m/%Y"))
+show(time.parse("13 pm", "%I %p"))
+show(time.parse("", "%Y"))
+show(time.parse_iso("2026-12-23"))
+show(time.parse_iso("2026-07-23 10:30:01.123456", "Europe/Madrid"))
+show(time.parse_iso("2026-12-23T10:30:00-05:00", "Europe/Madrid"))
+show(time.parse_iso("2026-12-23T10:30Z"))
+show(time.parse_iso("2026-13-23"))
+show(time.parse_iso("today ñ"))
+
+a = time.date(2026, 1, 2)
+b = time.date(2026, 1, 1)
+puts "#{a.after?(b)} #{a.before?(b)} #{a.since(b)} #{a.same?(a.to_zone("Asia/Tokyo"))} #{a == a.to_zone("Asia/Tokyo")}"
+puts [a, b].sort_by(&.unix).map(&.day)
+puts time.now.year >= 2026
+puts (1..1000).par_map { |i| time.at(i * 5_000_000, "Europe/Madrid").add(days: 1).hour }.sum
+
+def fails(&block: -> time.Time)
+  begin
+    puts yield.iso
+  rescue => e
+    puts e
+  end
+end
+fails { time.now("Europe/Oleiros") }
+fails { time.now("../../etc/passwd") }
+fails { time.date(2026, 2, 29) }
+fails { time.at(9_000_000_000_000) }
+fails { a.add(years: 9000) }
+fails { a.add(days: 9_000_000_000_000_000_000) }
+begin
+  puts a.format("%Q")
+rescue => e
+  puts e
+end

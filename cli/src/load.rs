@@ -12,6 +12,7 @@ const STANDARD: &[(&str, &str)] = &[
     ("http", include_str!("../std/http.lume")),
     ("json", include_str!("../std/json.lume")),
     ("sql", include_str!("../std/sql.lume")),
+    ("time", include_str!("../std/time.lume")),
     ("test", include_str!("../std/test.lume")),
 ];
 
