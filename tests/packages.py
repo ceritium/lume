@@ -65,6 +65,20 @@ expect("binary", run(f"{tmp}/app/build/app", cwd="x"), "HELLO ANA!")
 write("app/src/main.lume", 'import words\n')
 expect("only declared packages", lume("run", ok=False), "unknown package 'words': add it with lume add words")
 
+# A site, with the web framework of this repository.
+source = os.path.abspath("../packages/web")
+expect("new site", lume("new", "blog", "--web", cwd="."), "Created blog")
+with open(f"{source}/lume.toml") as f:
+    if f'version = "{read("blog/lume.toml").split('web = "')[1].split('"')[0]}.' not in f.read():
+        sys.exit("lume new --web asks for another version of web")
+write("blog/lume.toml", read("blog/lume.toml").replace('web = "0.1"', f'web = {{ path = "{source}" }}'))
+expect("style of the site", lume("fmt", "--check", cwd="blog") + "ok", "ok")
+expect("tests of the site", lume("test", cwd="blog"), "1 passed")
+expect("console of the site", run("sh", "-c", f"echo 'db.query(\"select 41 + 1 as n\").size' | {LUME} console", cwd="blog"), "=> 1\n")
+# Through a link, as when it is installed in a folder of the PATH.
+os.symlink(LUME, f"{tmp}/x/lume")
+expect("build with a link", run(f"{tmp}/x/lume", "build", cwd="blog"), "Built build/blog")
+
 # The lock keeps versions until lume update, and works without the network.
 release("words", "1.3.0", 'def shout(s: String) -> String\n  "three"\nend\n')
 write("app/src/main.lume", 'import greet\nputs greet.hello("ana")\n')

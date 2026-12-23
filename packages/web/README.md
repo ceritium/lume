@@ -3,7 +3,8 @@
 A small web framework for Lume, in the style of Sinatra: routes that are read from top to
 bottom, SQL, templates, and what every site ends up writing.
 
-    lume add web
+    lume new blog --web     # a new site
+    lume add web            # in a project
 
 [`examples/notes`](https://github.com/ceritium/lume/tree/main/examples/notes) is a whole
 program with it. It is as experimental as [Lume](https://github.com/ceritium/lume), where its

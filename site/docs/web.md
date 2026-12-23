@@ -1,5 +1,24 @@
 # Web
 
+## A new site
+
+```sh
+lume new blog --web && cd blog
+lume run          # http://localhost:3000
+```
+
+It creates a site that already works, with the framework described below, in "Sessions and forms":
+
+| | |
+| --- | --- |
+| `src/routes.lume` | Which address does what |
+| `src/views` | The pages |
+| `src/migrations.lume` | The tables |
+| `src/app.lume` | The database and the settings |
+| `src/console.lume` | What `lume console` starts with |
+| `public` | Styles and images |
+| `tests` | They ask for pages without a server |
+
 ## A server
 
 The package `http` is part of Lume. Each request runs in a task of its own, over all the cores.

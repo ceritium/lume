@@ -1,0 +1,20 @@
+# NAME
+
+A site in [Lume](https://github.com/ceritium/lume), with its [web framework](https://github.com/ceritium/lume-web).
+
+    lume run        # http://localhost:3000
+    lume test
+    lume console    # with the code of the site and db
+    lume build      # build/NAME, a single file with the pages and public inside
+
+| | |
+| --- | --- |
+| `src/routes.lume` | Which address does what |
+| `src/views` | The pages |
+| `src/migrations.lume` | The tables |
+| `src/app.lume` | The database and the settings |
+| `public` | Styles and images. Anybody can read what is here |
+
+It reads these variables: `PORT`, `DATABASE_URL` (`sqlite:FILE` or `postgres://...`),
+`SECRET`, which signs the sessions and has to be long and random, and `HTTPS=1` when there
+is a proxy with a certificate in front. Without `SECRET`, sessions end when the program does.

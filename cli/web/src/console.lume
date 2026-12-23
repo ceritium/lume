@@ -1,0 +1,4 @@
+# What `lume console` starts with.
+require "./app"
+
+db = open_app(database).db

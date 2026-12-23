@@ -5,7 +5,7 @@ Lume is a compiled language that reads like Ruby. There is nothing to download y
 ```sh
 git clone https://github.com/ceritium/lume && cd lume
 cargo build --release
-export PATH="$PWD/target/release:$PATH"
+ln -s "$PWD/target/release/lume" ~/.local/bin/   # or any folder of your PATH
 ```
 
 > Lume is an experiment. Its syntax will change and there are parts missing. Do not use it for anything that matters.

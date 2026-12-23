@@ -1,0 +1,15 @@
+require "./migrations"
+require "./routes"
+import http
+import sql
+import web
+
+def database -> String
+  env("DATABASE_URL") || "sqlite:NAME.db"
+end
+
+def open_app(database: String) -> web.App
+  db = sql.open(database)
+  db.migrate(migrations)
+  web.app(db, assets: http.embed("../public"), secret: env("SECRET"), https: env("HTTPS") != nil)
+end

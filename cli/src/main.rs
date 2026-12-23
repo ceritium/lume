@@ -116,7 +116,8 @@ fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), S
     let obj = out.with_extension("o");
     std::fs::write(&obj, be.module.finish().emit().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let lib = std::env::var("LUME_RUNTIME").map(Into::into).unwrap_or_else(|_| {
-        std::env::current_exe().unwrap().with_file_name("liblume_client.a")
+        // Through links, such as one in a folder of the PATH.
+        std::env::current_exe().and_then(|lume| lume.canonicalize()).unwrap().with_file_name("liblume_client.a")
     });
     let flags: &[&str] = if cfg!(target_os = "macos") {
         &["-Wl,-dead_strip", "-lpthread", "-lm"]
@@ -334,8 +335,9 @@ const USAGE: &str = "usage: lume                       open the console
                                   [--check] only lists them, - goes from the input to the output
 
 in a project, which has a lume.toml:
-       lume new NAME [--lib]      create one, for a program or a library
+       lume new NAME              create one for a program: [--lib] for a library, [--web] for a site
        lume run [ARGS...]         run src/main.lume
+       lume console               open it after running src/console.lume, if there is one
        lume build                 create build/NAME
        lume test [FILE]           run the tests in the folder tests
        lume check                 look for errors without running
@@ -392,7 +394,8 @@ fn main() {
     let done = |r: package::Res<()>| r.unwrap_or_else(|e| fail(format!("error: {e}")));
     match args[..] {
         [] | ["console"] | ["console", _] => {
-            let file = args.get(1).copied();
+            let own = if args.len() == 1 { package::console() } else { None };
+            let file = args.get(1).copied().or(own.as_ref().and_then(|f| f.to_str()));
             let files = Loader::new(packages(&file.map_or(Path::new("").into(), folder)));
             rt::init_threads();
             rt::with_big_stack(|| {
@@ -475,8 +478,9 @@ fn main() {
             let (m, file) = project();
             check(&m, &file);
         }
-        ["new", name] => done(package::new(name, false)),
-        ["new", name, "--lib"] | ["new", "--lib", name] => done(package::new(name, true)),
+        ["new", name] => done(package::new(name, package::Kind::Program)),
+        ["new", name, "--lib"] | ["new", "--lib", name] => done(package::new(name, package::Kind::Library)),
+        ["new", name, "--web"] | ["new", "--web", name] => done(package::new(name, package::Kind::Web)),
         ["add", name, ref options @ ..] => done(package::add(name, options)),
         ["remove", name] => done(package::remove(name)),
         ["update", ref names @ ..] => done(package::update(names)),

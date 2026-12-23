@@ -20,10 +20,10 @@ Errors never close it, and Ctrl+C stops the code that is running. `:help` lists 
 ## With your program
 
 ```sh
-lume console src/console.lume
+lume console
 ```
 
-It runs the file and leaves you with its variables, functions and types. Put there what you need to look at your data:
+In a project it runs `src/console.lume` and leaves you with its variables, functions and types. `lume console FILE` does it with any other. Put there what you need to look at your data:
 
 ```ruby
 require "./model"
