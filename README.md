@@ -188,6 +188,18 @@ A capital letter in the parameters is a type that each call decides:
     end
     convert(["a", "bcd"], &.size)      # => [1, 3]
 
+Structs and enums can have such types too, and each use decides them:
+
+    struct Page[T]
+      items: [T]
+      number: Int = 1
+      def convert(&block: T -> U) -> Page[U]
+        Page.new(items.map { |x| yield x }, number)
+      end
+    end
+    page = Page.new(orders)            # a Page[Order]
+    empty = Page[Order].new([])        # nothing else says it here
+
 An interface says what such a type can do. A type satisfies it by having the
 methods, or fields with those names, and does not declare it:
 
@@ -239,7 +251,7 @@ Versions that are not compatible can live in the same program: `lume add words
 
 ## Not there yet
 
-- Structs whose types each use decides, channels, interfaces outside of parameters.
+- Channels, interfaces outside of parameters.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - The console never frees replaced functions or values of its variables.

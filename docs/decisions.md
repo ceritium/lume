@@ -116,6 +116,17 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   program, so private repositories work with its credentials.
 - `toml` is a new dependency of the compiler, not of the runtime.
 
+## Structs and enums with types
+
+- `struct Page[T]`, `enum Result[T]`, and `Page[Order]` as a type, as in RBS. Crystal
+  uses parentheses, which in Lume always hold values.
+- The letters are declared, unlike in functions, because `Pair[A, B]` needs an order.
+  An interface works in the place of a letter: `struct Sorted[Ordered]`.
+- `Page.new(orders)` finds the types in the arguments, or in the type that is expected
+  there. When neither says it, `Page[Order].new([])` does.
+- Each use is a type of its own, as with functions, so it costs nothing at run time.
+- Methods can have more types than their struct: `def convert(&block: T -> U) -> Page[U]`.
+
 ## Default values
 
 - `def list(page: Int = 1)`, and the same in the fields of structs and enums. Each

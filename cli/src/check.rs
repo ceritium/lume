@@ -24,8 +24,8 @@ pub enum Ty {
     Hash(Box<Ty>, Box<Ty>),
     Opt(Box<Ty>),
     Tuple(Vec<(Option<String>, Ty)>),
-    Struct(String, Vec<(Option<String>, Ty)>),
-    Enum(String, Variants),
+    Struct(Id, Vec<(Option<String>, Ty)>),
+    Enum(Id, Variants),
     /// What a block takes and gives. Only parameters have this type.
     Block(Vec<Ty>, Box<Ty>),
     /// A type that each call decides, such as T.
@@ -33,9 +33,41 @@ pub enum Ty {
     /// A struct or enum inside of its own definition.
     Rec(Named),
 }
+/// The name of a struct or an enum with its types, such as `Page[Order]`.
+#[derive(Clone)]
+pub struct Id(Arc<(String, usize, Vec<Ty>)>);
+impl Id {
+    pub fn new(base: &str, args: Vec<Ty>) -> Id {
+        let all: Vec<String> = args.iter().map(Ty::to_string).collect();
+        let full = if all.is_empty() { base.into() } else { format!("{base}[{}]", all.join(", ")) };
+        Id(Arc::new((full, base.len(), args)))
+    }
+    pub fn base(&self) -> &str {
+        &self.0.0[..self.0.1]
+    }
+    fn args(&self) -> &[Ty] {
+        &self.0.2
+    }
+}
+impl std::ops::Deref for Id {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0.0
+    }
+}
+impl fmt::Display for Id {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(self)
+    }
+}
+impl fmt::Debug for Id {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(self)
+    }
+}
 /// The name of a type and its definition, which is known a bit later.
 #[derive(Clone)]
-pub struct Named(Arc<(String, OnceLock<Ty>)>);
+pub struct Named(Arc<(Id, OnceLock<Ty>)>);
 impl Named {
     pub fn def(&self) -> &Ty {
         self.0.1.get().expect("a definition")
@@ -71,7 +103,8 @@ impl fmt::Display for Ty {
             Ty::Hash(k, v) => write!(f, "{{{k} => {v}}}"),
             Ty::Opt(t) => write!(f, "{t}?"),
             Ty::Null => write!(f, "nil"),
-            Ty::Struct(n, _) | Ty::Enum(n, _) | Ty::Var(n) => write!(f, "{n}"),
+            Ty::Struct(n, _) | Ty::Enum(n, _) => write!(f, "{n}"),
+            Ty::Var(n) => write!(f, "{n}"),
             Ty::Block(takes, gives) => {
                 let takes: String = takes.iter().map(|t| format!("{t}, ")).collect();
                 write!(f, "{}-> {gives}", takes.trim_end_matches(", ").to_string() + if takes.is_empty() { "" } else { " " })
@@ -93,12 +126,15 @@ impl fmt::Display for Ty {
     }
 }
 impl Ty {
-    pub fn name(&self) -> Option<&str> {
+    fn id(&self) -> Option<&Id> {
         match self {
             Ty::Struct(n, _) | Ty::Enum(n, _) => Some(n),
             Ty::Rec(n) => Some(&n.0.0),
             _ => None,
         }
+    }
+    pub fn name(&self) -> Option<&str> {
+        self.id().map(|n| &**n)
     }
     /// With the definition of every type whose value is here, and not behind an
     /// array or a hash.
@@ -128,18 +164,46 @@ impl Ty {
     fn unknown(&self, types: &Types) -> Option<&str> {
         match self {
             Ty::Var(n) => Some(n.as_str()).filter(|n| !types.contains_key(*n)),
-            _ => self.parts().into_iter().find_map(|t| t.unknown(types)),
+            _ => match self.id() {
+                Some(id) => id.args().iter().find_map(|t| t.unknown(types)),
+                None => self.parts().into_iter().find_map(|t| t.unknown(types)),
+            },
         }
     }
     fn with(&self, types: &Types) -> Ty {
-        let one = |t: &Ty| Box::new(t.with(types));
+        self.with_in(types, &mut HashMap::new())
+    }
+    /// `made` are the types that contain themselves.
+    fn with_in(&self, types: &Types, made: &mut HashMap<String, Named>) -> Ty {
+        let mut fields = |f: &[(Option<String>, Ty)]| f.iter().map(|(n, t)| (n.clone(), t.with_in(types, made))).collect::<Vec<_>>();
+        if let Some(id) = self.id() {
+            if id.args().is_empty() {
+                return self.clone();
+            }
+            let new = Id::new(id.base(), id.args().iter().map(|t| t.with(types)).collect());
+            return match self {
+                Ty::Struct(_, f) => Ty::Struct(new, fields(f)),
+                Ty::Enum(_, v) => Ty::Enum(new, v.iter().map(|(n, f)| (n.clone(), fields(f))).collect()),
+                Ty::Rec(def) => {
+                    if let Some(known) = made.get(&*new) {
+                        return Ty::Rec(known.clone());
+                    }
+                    let named = Named(Arc::new((new.clone(), OnceLock::new())));
+                    made.insert(new.to_string(), named.clone());
+                    _ = named.0.1.set(def.def().with_in(types, made));
+                    Ty::Rec(named)
+                }
+                _ => unreachable!(),
+            };
+        }
+        let mut one = |t: &Ty| Box::new(t.with_in(types, made));
         match self {
             Ty::Var(n) => types.get(n).unwrap_or(self).clone(),
             Ty::Array(t) => Ty::Array(one(t)),
             Ty::Opt(t) => Ty::Opt(one(t)),
             Ty::Hash(k, v) => Ty::Hash(one(k), one(v)),
-            Ty::Tuple(t) => Ty::Tuple(t.iter().map(|(n, t)| (n.clone(), t.with(types))).collect()),
-            Ty::Block(takes, gives) => Ty::Block(takes.iter().map(|t| t.with(types)).collect(), one(gives)),
+            Ty::Tuple(t) => Ty::Tuple(t.iter().map(|(n, t)| (n.clone(), *one(t))).collect()),
+            Ty::Block(takes, gives) => Ty::Block(takes.iter().map(|t| *one(t)).collect(), one(gives)),
             _ => self.clone(),
         }
     }
@@ -149,6 +213,11 @@ impl Ty {
             (_, Ty::Never) => {}
             (Ty::Var(n), _) => _ = types.entry(n.clone()).or_insert_with(|| ty.clone().open()),
             (Ty::Opt(a), b) if !matches!(b, Ty::Opt(_)) => a.learn(b, types),
+            _ if self.id().is_some() => {
+                if let (Some(a), Some(b)) = (self.id(), ty.id().filter(|b| b.base() == self.id().unwrap().base())) {
+                    a.args().iter().zip(b.args()).for_each(|(a, b)| a.learn(b, types));
+                }
+            }
             _ => self.parts().into_iter().zip(ty.parts()).for_each(|(a, b)| a.learn(b, types)),
         }
     }
@@ -445,6 +514,14 @@ pub struct Checker<'a> {
     types: Types,
     /// Every struct and enum, from when its definition starts.
     names: HashMap<String, Named>,
+    /// The structs and enums around the one being defined, without their types.
+    defining: Vec<String>,
+    /// Those defined since the last one that was not inside of another.
+    fresh: Vec<(String, u32)>,
+    /// Types that have to have the methods of an interface: the line that uses
+    /// each one, the interface, and the line that asks for it.
+    bounds: Vec<(u32, Ty, String, u32)>,
+    ready: bool,
     f: Frame,
 }
 #[derive(Default)]
@@ -505,16 +582,27 @@ pub fn check(prog: &Program, main: &Body, globals: &[(String, Ty)], console: boo
 impl<'a> Checker<'a> {
     pub fn new(prog: &'a Program) -> Res<Self> {
         let mut c =
-            Checker { prog, structs: HashMap::new(), funcs: BTreeMap::new(), in_progress: HashSet::new(), types: Types::new(), names: HashMap::new(), f: Frame::default() };
+            Checker {
+                prog,
+                structs: HashMap::new(),
+                funcs: BTreeMap::new(),
+                in_progress: HashSet::new(),
+                types: Types::new(),
+                names: HashMap::new(),
+                defining: vec![],
+                fresh: vec![],
+                bounds: vec![],
+                ready: false,
+                f: Frame::default(),
+            };
         for (name, s) in &prog.structs {
-            c.struct_ty(name, s.line)?;
-        }
-        for (name, s) in &prog.structs {
-            if c.structs[name].endless(&mut vec![]) {
-                return err(s.line, format!("{name} contains itself, so it would never end: put it inside of an array, such as [{name}], or of a hash"));
+            if let Some(p) = s.params.iter().find(|p| !c.is_var(p, s.line)) {
+                return err(s.line, format!("the types of {name} are capital letters, such as T, or interfaces, and {p} is neither"));
             }
+            c.struct_ty(name, s.params.iter().map(|p| Ty::Var(p.clone())).collect(), s.line)?;
         }
-        c.structs = c.structs.into_iter().map(|(n, t)| (n, t.open())).collect();
+        c.ready = true;
+        c.check_bounds()?;
         Ok(c)
     }
 
@@ -558,19 +646,73 @@ impl<'a> Checker<'a> {
         out
     }
 
-    fn struct_ty(&mut self, name: &str, line: u32) -> Res<Ty> {
-        if let Some(ty) = self.structs.get(name) {
+    fn check_bounds(&mut self) -> Res<()> {
+        for (line, ty, interface, at) in std::mem::take(&mut self.bounds) {
+            self.satisfies(line, &ty, &interface, at)?;
+        }
+        Ok(())
+    }
+    /// The struct or enum `name` with some types, which are defined just once.
+    fn struct_ty(&mut self, name: &str, args: Vec<Ty>, line: u32) -> Res<Ty> {
+        let id = Id::new(name, args);
+        if let Some(ty) = self.structs.get(&*id) {
             return Ok(ty.clone());
         }
         if self.prog.interfaces.contains_key(name) {
             return err(line, format!("{name} is an interface, so only the functions that have it in a parameter can use it as a type"));
         }
         let Some(s) = self.prog.structs.get(name) else { return err(line, format!("unknown type {name}")) };
-        if let Some(named) = self.names.get(name) {
+        let (takes, found) = (s.params.len(), id.args().len());
+        if takes != found {
+            let short = short(name);
+            return err(line, match (takes, found) {
+                (0, _) => format!("{short} does not take types"),
+                (_, 0) => format!("{short} needs its types, for example {short}[{}]", vec!["Int"; takes].join(", ")),
+                _ => format!("{short} takes {takes} type{}, found {found}", if takes == 1 { "" } else { "s" }),
+            });
+        }
+        if let Some(named) = self.names.get(&*id) {
             return Ok(Ty::Rec(named.clone()));
         }
-        let named = Named(Arc::new((name.into(), OnceLock::new())));
-        self.names.insert(name.into(), named.clone());
+        if self.defining.iter().filter(|n| *n == name).count() > 10 {
+            return err(s.line, format!("{name} contains itself with other types without end"));
+        }
+        for (p, ty) in s.params.iter().zip(id.args()) {
+            if self.prog.interfaces.contains_key(&self.full(p, s.line)) {
+                self.bounds.push((line, ty.clone(), p.clone(), s.line));
+            }
+        }
+        let types = s.params.iter().cloned().zip(id.args().iter().cloned()).collect();
+        let outside = std::mem::replace(&mut self.types, types);
+        self.defining.push(name.into());
+        let ty = self.define(s, &id);
+        self.defining.pop();
+        self.types = outside;
+        // What is right for any type can still be wrong for these.
+        let ty = ty.map_err(|e| if line == s.line { e } else { Error { line, msg: format!("{} (in {id})", e.msg), ..e } })?;
+        if !self.defining.is_empty() {
+            return Ok(ty);
+        }
+        let mut fresh = std::mem::take(&mut self.fresh);
+        // `W[Node]` contains itself because of `Node`.
+        fresh.sort_by_key(|(name, _)| name.ends_with(']'));
+        for (name, line) in &fresh {
+            if self.structs[name].endless(&mut vec![]) {
+                return err(*line, format!("{name} contains itself, so it would never end: put it inside of an array, such as [{name}], or of a hash"));
+            }
+        }
+        for (name, _) in fresh {
+            let ty = self.structs[&name].clone().open();
+            self.structs.insert(name, ty);
+        }
+        if self.ready {
+            self.check_bounds()?;
+        }
+        Ok(self.structs[&*id].clone())
+    }
+    fn define(&mut self, s: &StructDef, id: &Id) -> Res<Ty> {
+        let named = Named(Arc::new((id.clone(), OnceLock::new())));
+        self.names.insert(id.to_string(), named.clone());
         let mut fields = vec![];
         for (n, ty) in &s.fields {
             fields.push((Some(n.clone()), self.ty(ty, s.line)?));
@@ -583,9 +725,10 @@ impl<'a> Checker<'a> {
             }
             variants.push((v.clone(), fields));
         }
-        let ty = if variants.is_empty() { Ty::Struct(name.into(), fields) } else { Ty::Enum(name.into(), variants) };
+        let ty = if variants.is_empty() { Ty::Struct(id.clone(), fields) } else { Ty::Enum(id.clone(), variants) };
         _ = named.0.1.set(ty.clone());
-        self.structs.insert(name.into(), ty.clone());
+        self.structs.insert(id.to_string(), ty.clone());
+        self.fresh.push((id.to_string(), s.line));
         Ok(ty)
     }
     /// The full name of `name` in the file of `line`, which may start with that
@@ -610,9 +753,18 @@ impl<'a> Checker<'a> {
                 _ if self.types.contains_key(n) => self.types[n].clone(),
                 _ => {
                     let full = self.full(n, line);
-                    self.struct_ty(&full, line)?
+                    self.struct_ty(&full, vec![], line)?
                 }
             },
+            TypeAst::Of(n, args) => {
+                let args: Res<Vec<Ty>> = args.iter().map(|t| self.ty(t, line)).collect();
+                let args = args?;
+                if let Some(t) = args.iter().find(|t| matches!(t, Ty::Nil | Ty::Block(..))) {
+                    return err(line, format!("{n}[{t}] is not a type"));
+                }
+                let full = self.full(n, line);
+                self.struct_ty(&full, args, line)?
+            }
             TypeAst::Opt(t) => match self.ty(t, line)? {
                 t @ (Ty::Opt(_) | Ty::Nil) => return err(line, format!("{t}? is not a type")),
                 t => Ty::Opt(Box::new(t)),
@@ -642,7 +794,12 @@ impl<'a> Checker<'a> {
     fn params(&mut self, d: &Def) -> Res<Vec<(String, Ty)>> {
         let mut params = vec![];
         if let Some(o) = d.owner.as_ref().filter(|_| !d.on_type) {
-            let me = if d.body.is_none() { self.types[short(o)].clone() } else { self.struct_ty(o, d.line)? };
+            let me = if d.body.is_none() {
+                self.types[short(o)].clone()
+            } else {
+                let args = self.prog.structs.get(o).map_or(vec![], |s| s.params.iter().map(|p| self.types[p].clone()).collect());
+                self.struct_ty(o, args, d.line)?
+            };
             params.push(("self".to_string(), me));
         }
         for (n, ty) in &d.params {
@@ -653,22 +810,24 @@ impl<'a> Checker<'a> {
         }
         Ok(params)
     }
+    fn is_var(&self, n: &str, line: u32) -> bool {
+        let full = self.full(n, line);
+        self.prog.interfaces.contains_key(&full) || n.len() == 1 && !self.prog.structs.contains_key(&full)
+    }
     /// The names in the signature that stand for any type: a capital letter that
     /// is not the name of a type, or an interface.
     fn type_vars(&self, d: &Def) -> Res<Vec<String>> {
         fn names(t: &TypeAst, out: &mut Vec<String>) {
             match t {
                 TypeAst::Name(n) => out.push(n.clone()),
+                TypeAst::Of(_, args) => args.iter().for_each(|t| names(t, out)),
                 TypeAst::Array(t) | TypeAst::Opt(t) => names(t, out),
                 TypeAst::Hash(k, v) => [k, v].into_iter().for_each(|t| names(t, out)),
                 TypeAst::Tuple(items) => items.iter().for_each(|t| names(&t.1, out)),
                 TypeAst::Block(takes, gives) => takes.iter().chain([&**gives]).for_each(|t| names(t, out)),
             }
         }
-        let known = |n: &String| {
-            let full = self.full(n, d.line);
-            self.prog.interfaces.contains_key(&full) || n.len() == 1 && !self.prog.structs.contains_key(&full)
-        };
+        let known = |n: &String| self.is_var(n, d.line);
         let (mut out, mut ret) = (vec![], vec![]);
         d.params.iter().for_each(|p| names(&p.1, &mut out));
         d.ret.iter().for_each(|t| names(t, &mut ret));
@@ -677,6 +836,7 @@ impl<'a> Checker<'a> {
             ret.retain(known);
             return Ok(ret);
         }
+        out.extend(d.owner.iter().filter_map(|o| self.prog.structs.get(o)).flat_map(|s| s.params.clone()));
         let me = d.owner.as_ref().filter(|_| d.body.is_none()).map(|o| short(o));
         if let Some(n) = ret.into_iter().find(|n| known(n) && !out.contains(n) && me != Some(n)) {
             return err(d.line, format!("no parameter of '{}' says what {n} is", d.name));
@@ -692,11 +852,11 @@ impl<'a> Checker<'a> {
         Ok(Sig { params: params?, ret: ret?, bang_self: d.name.ends_with('!') })
     }
     /// Checks that a type has the methods of an interface, by calling each one.
-    /// `d` is the function that needs it.
-    fn satisfies(&mut self, line: u32, ty: &Ty, interface: &str, d: &Def) -> Res<()> {
+    /// `at` is the line that asks for it.
+    fn satisfies(&mut self, line: u32, ty: &Ty, interface: &str, at: u32) -> Res<()> {
         let prog = self.prog;
-        let prefix = format!("{}#", self.full(interface, d.line));
-        if self.methods(ty, d.line).is_some_and(|m| m == prefix) {
+        let prefix = format!("{}#", self.full(interface, at));
+        if self.methods(ty, at).is_some_and(|m| m == prefix) {
             return Ok(());
         }
         for (_, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)) {
@@ -736,7 +896,7 @@ impl<'a> Checker<'a> {
     /// How the names of the methods of a type start.
     fn methods(&self, ty: &Ty, line: u32) -> Option<String> {
         match ty {
-            Ty::Struct(n, _) | Ty::Enum(n, _) => Some(format!("{n}#")),
+            Ty::Struct(n, _) | Ty::Enum(n, _) => Some(format!("{}#", n.base())),
             Ty::Var(n) => Some(format!("{}#", self.full(n, line))),
             _ => None,
         }
@@ -812,10 +972,10 @@ impl<'a> Checker<'a> {
     }
     /// Checks a call to a function of the program. Returns the type of its value,
     /// the version that the types of the call need, and its arguments after
-    /// `all`. `changes` is the variable that a method modifies, and `me` the type
-    /// that the method belongs to.
+    /// `all`. `changes` is the variable that a method modifies, `me` the type
+    /// that the method belongs to, and `want` the type that the value should have.
     #[allow(clippy::too_many_arguments)]
-    fn call_with(&mut self, line: u32, key: &str, name: &str, me: &Ty, mut all: Vec<TExpr>, changes: Option<Var>, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<(Ty, String, Vec<TExpr>)> {
+    fn call_with(&mut self, line: u32, key: &str, name: &str, me: &Ty, mut all: Vec<TExpr>, changes: Option<Var>, args: &[(Option<String>, Expr)], block: &Option<Block>, want: Option<&Ty>) -> Res<(Ty, String, Vec<TExpr>)> {
         let d = &self.prog.defs[key];
         let vars = self.type_vars(d)?;
         let mut open: Types = vars.iter().map(|n| (n.clone(), Ty::Var(n.clone()))).collect();
@@ -824,8 +984,12 @@ impl<'a> Checker<'a> {
             open.insert(short(o).into(), me.clone());
             types.insert(short(o).into(), me.clone());
         }
+        if let (Some(s), Some(id)) = (d.owner.as_ref().and_then(|o| self.prog.structs.get(o)), me.id()) {
+            types.extend(s.params.iter().cloned().zip(id.args().iter().map(|t| t.clone().open())));
+        }
         let outside = std::mem::replace(&mut self.types, open);
         let params = self.params(d);
+        let ret = d.ret.as_ref().filter(|_| d.on_type).map(|r| self.ty(r, d.line));
         self.types = outside;
         let mut params = params?.split_off(usize::from(d.owner.is_some() && !d.on_type));
         let wanted = params.pop_if(|p| matches!(p.1, Ty::Block(..)));
@@ -843,12 +1007,17 @@ impl<'a> Checker<'a> {
             (None, Some(_)) => return err(line, format!("'{name}' does not take a block")),
             (None, None) => {}
         }
+        if let (Some(ret), Some(want)) = (ret.transpose()?, want) {
+            let mut more = Types::new();
+            ret.learn(want, &mut more);
+            more.into_iter().for_each(|(n, ty)| _ = types.entry(n).or_insert(ty));
+        }
         if let Some(n) = vars.iter().find(|n| !types.contains_key(*n)) {
             return err(line, format!("nothing in this call to {name} says what {n} is"));
         }
         for n in &vars {
             if self.prog.interfaces.contains_key(&self.full(n, d.line)) {
-                self.satisfies(line, &types[n], n, d)?;
+                self.satisfies(line, &types[n], n, d.line)?;
             }
         }
         let sig = if d.body.is_none() { self.signature(d, &types)? } else { self.func(key, &types, line)? };
@@ -1251,9 +1420,9 @@ impl<'a> Checker<'a> {
                 if let Some(v) = self.lookup(n) {
                     return Ok(self.local(v, line));
                 }
-                self.call(line, None, n, &[], &None)
+                self.call(line, None, n, &[], &None, expected)
             }
-            Kind::Const(n) => err(line, format!("{n} is a type; use {n}.new(...) to create a value")),
+            Kind::Const(n) | Kind::Generic(n, _) => err(line, format!("{n} is a type; use {n}.new(...) to create a value")),
             Kind::Array(items) => {
                 let mut elem = match expected.map(without_nil) {
                     Some(a @ Ty::Array(_)) => a.elem(),
@@ -1501,7 +1670,7 @@ impl<'a> Checker<'a> {
                 ok(ty, TKind::Local(out))
             }
             Kind::Parallel(body) => self.parallel(line, body),
-            Kind::Call { recv, name, args, block } => self.call(line, recv.as_deref(), name, args, block),
+            Kind::Call { recv, name, args, block } => self.call(line, recv.as_deref(), name, args, block, expected),
         }
     }
 
@@ -1948,7 +2117,7 @@ impl<'a> Checker<'a> {
         Ok(out.into_iter().flatten().collect())
     }
 
-    fn call(&mut self, line: u32, recv: Option<&Expr>, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
+    fn call(&mut self, line: u32, recv: Option<&Expr>, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>, want: Option<&Ty>) -> Res<TExpr> {
         let ok = |ty, kind| Ok(t(ty, line, kind));
         let Some(recv) = recv else {
             if name == "yield" {
@@ -1959,19 +2128,19 @@ impl<'a> Checker<'a> {
                 if let (Some((off, ty)), true) = (field(&ty, name), args.is_empty()) {
                     return ok(ty, TKind::Field(bx(self.local(s, line)), off));
                 }
-                if self.prog.defs.contains_key(&format!("{ty}#{name}")) {
+                if self.methods(&ty, line).is_some_and(|m| self.prog.defs.contains_key(&(m + name))) {
                     let me = Expr { line, kind: Kind::Name("self".into()) };
-                    return self.call(line, Some(&me), name, args, block);
+                    return self.call(line, Some(&me), name, args, block, want);
                 }
             }
             let full = self.full(name, line);
             if self.prog.defs.contains_key(&full) {
-                return self.call_def(line, full, args, block);
+                return self.call_def(line, full, &Ty::Nil, args, block, None);
             }
             if name == "test" {
                 return match block {
                     None => err(line, "test needs a name and a block, for example test \"adds\" do"),
-                    _ if self.prog.defs.contains_key("test.run") => self.call_def(line, "test.run".into(), args, block),
+                    _ if self.prog.defs.contains_key("test.run") => self.call_def(line, "test.run".into(), &Ty::Nil, args, block, None),
                     _ => err(line, "tests run with lume test"),
                 };
             }
@@ -2014,17 +2183,17 @@ impl<'a> Checker<'a> {
                 if !self.prog.defs.contains_key(&full) {
                     return err(line, format!("the package {alias} has no function '{name}'"));
                 }
-                return self.call_def(line, full, args, block);
+                return self.call_def(line, full, &Ty::Nil, args, block, None);
             }
         }
         if let ("from_json" | "from_rows" | "from_row", Some(ty), [(None, e)], None) = (name, type_named(recv), args, block) {
             let ty = self.ty(&ty, line)?;
-            let defined = matches!(&recv.kind, Kind::Const(n) if self.prog.defs.contains_key(&format!("{}.{name}", self.full(n, line))));
+            let defined = matches!(&recv.kind, Kind::Const(n) | Kind::Generic(n, _) if self.prog.defs.contains_key(&format!("{}.{name}", self.full(n, line))));
             if !defined {
                 return self.convert(line, name, ty, e);
             }
         }
-        if let Kind::Const(n) = &recv.kind {
+        if let Kind::Const(n) | Kind::Generic(n, _) = &recv.kind {
             let short = n;
             let n = &self.full(n, line);
             if !self.prog.structs.contains_key(n) {
@@ -2040,27 +2209,47 @@ impl<'a> Checker<'a> {
                     return err(line, format!("{n} has no function '{name}'"));
                 }
             }
-            let ty = self.struct_ty(n, line)?;
+            let given = match &recv.kind {
+                Kind::Generic(..) => self.ty(&type_named(recv).unwrap(), line)?,
+                _ => Ty::Nil,
+            };
             let key = format!("{n}.{name}");
+            let want = want.map(|w| if let Ty::Opt(t) = w { t } else { w });
             if self.prog.defs.contains_key(&key) {
-                return self.call_def(line, key, args, block);
+                return self.call_def(line, key, &given, args, block, want);
             }
+            let params = self.prog.structs.get(n).map_or(&[][..], |s| &s.params);
+            let ty = self.struct_ty(n, params.iter().map(|p| Ty::Var(p.clone())).collect(), line)?;
+            // What the types are comes from `Page[Order]`, from what is expected
+            // here, or from the arguments.
+            let from = given.id().or(want.and_then(Ty::id).filter(|w| w.base() == n));
+            let mut types: Types = params.iter().cloned().zip(from.iter().flat_map(|f| f.args()).map(|t| t.clone().open())).collect();
+            let made = |c: &mut Self, types: Types| {
+                if params.is_empty() {
+                    return Ok(ty.clone());
+                }
+                if let Some(p) = params.iter().find(|p| !types.contains_key(*p)) {
+                    let example = vec!["Int"; params.len()].join(", ");
+                    return err(line, format!("nothing here says what {p} is, so write it, for example {short}[{example}].{name}"));
+                }
+                c.struct_ty(n, params.iter().map(|p| types[p].clone()).collect(), line)
+            };
             if let Ty::Enum(_, variants) = &ty {
                 let Some(tag) = variants.iter().position(|v| v.0 == name) else {
                     return err(line, format!("{n} has no variant '{name}'"));
                 };
                 let fields: Vec<_> = variants[tag].1.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
                 let key = format!("{n}.{name}");
-                let args = self.args(line, &key, &key, &fields, args, true, &mut Types::new())?;
-                return ok(ty, TKind::Variant(tag, args));
+                let args = self.args(line, &key, &key, &fields, args, true, &mut types)?;
+                return ok(made(self, types)?, TKind::Variant(tag, args));
             }
             let Ty::Struct(_, fields) = &ty else { unreachable!() };
             if name != "new" {
                 return err(line, format!("{n} has no function '{name}'"));
             }
             let fields: Vec<_> = fields.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-            let args = self.args(line, &format!("{n}.new"), n, &fields, args, true, &mut Types::new())?;
-            return ok(ty, TKind::Group(args));
+            let args = self.args(line, &format!("{n}.new"), n, &fields, args, true, &mut types)?;
+            return ok(made(self, types)?, TKind::Group(args));
         }
         if name.ends_with('!') {
             let p = self.place(recv)?;
@@ -2077,7 +2266,7 @@ impl<'a> Checker<'a> {
                 (Ty::Array(elem), "pop!", []) => ok((**elem).clone(), TKind::Pop(p)),
                 (ty, _, _) if self.methods(ty, line).is_some_and(|m| self.prog.defs.contains_key(&(m + name))) => {
                     let key = self.methods(ty, line).unwrap() + name;
-                    let (ret, key, args) = self.call_with(line, &key, name, ty, vec![], Some(p.root), args, block)?;
+                    let (ret, key, args) = self.call_with(line, &key, name, ty, vec![], Some(p.root), args, block, None)?;
                     ok(ret, TKind::CallBang(key, p, args))
                 }
                 (ty, _, _) => err(line, format!("{ty} has no method '{name}'")),
@@ -2091,7 +2280,7 @@ impl<'a> Checker<'a> {
         if let Some(methods) = self.methods(&r.ty, line) {
             let key = methods + name;
             if self.prog.defs.contains_key(&key) {
-                let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block)?;
+                let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block, None)?;
                 return ok(ret, TKind::Call(key, detach_all(all)));
             }
         }
@@ -2174,7 +2363,7 @@ impl<'a> Checker<'a> {
         let Some(block) = block.as_ref().filter(|b| b.params.len() == 1) else {
             return err(line, "http.serve needs a block, for example http.serve(3000) { |request| http.text(request.path) }");
         };
-        let (request, response) = (self.struct_ty("http.Request", line)?, self.struct_ty("http.Response", line)?);
+        let (request, response) = (self.struct_ty("http.Request", vec![], line)?, self.struct_ty("http.Response", vec![], line)?);
         self.forget_assigned(&block.body);
         let mut param = 0;
         let mut task = self.task(|c| {
@@ -2185,8 +2374,8 @@ impl<'a> Checker<'a> {
         task.param = Some(param);
         Ok(t(Ty::Nil, line, TKind::Serve(args, Box::new(task))))
     }
-    fn call_def(&mut self, line: u32, name: String, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
-        let (ret, key, args) = self.call_with(line, &name, &name, &Ty::Nil, vec![], None, args, block)?;
+    fn call_def(&mut self, line: u32, name: String, me: &Ty, args: &[(Option<String>, Expr)], block: &Option<Block>, want: Option<&Ty>) -> Res<TExpr> {
+        let (ret, key, args) = self.call_with(line, &name, &name, me, vec![], None, args, block, want)?;
         Ok(t(ret, line, TKind::Call(key, detach_all(args))))
     }
     fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
@@ -2397,6 +2586,7 @@ fn bx2(t: Ty) -> Box<Ty> {
 fn type_named(e: &Expr) -> Option<TypeAst> {
     Some(match &e.kind {
         Kind::Const(n) => TypeAst::Name(n.clone()),
+        Kind::Generic(n, args) => TypeAst::Of(n.clone(), args.clone()),
         Kind::Array(items) if items.len() == 1 => TypeAst::Array(Box::new(type_named(&items[0])?)),
         Kind::Hash(items) if items.len() == 1 => TypeAst::Hash(Box::new(type_named(&items[0].0)?), Box::new(type_named(&items[0].1)?)),
         _ => return None,
@@ -2417,7 +2607,7 @@ fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
             no_json(n.def(), seen)
         }
         // The name of the variant takes that place.
-        Ty::Enum(n, v) if n != "json.Value" && v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty.clone()),
+        Ty::Enum(n, v) if &**n != "json.Value" && v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty.clone()),
         Ty::Array(_) | Ty::Opt(_) | Ty::Hash(..) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..) => ty.parts().into_iter().find_map(|t| no_json(t, seen)),
         _ => Some(ty.clone()),
     }

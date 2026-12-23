@@ -171,3 +171,18 @@ interface A\ndef f(a: Int = 1)\nend~the methods of an interface cannot have defa
 def f(a: T? = nil)\nend\nf~nothing in this call to f says what T is
 def f(a: Int = 1 / 0)\nend\nf~error: line 1: division by zero
 import http\nhttp.serve(0, "h", 1, 2, 3) { |r| http.text("") }~http.serve takes 4 arguments, found 5
+struct P[T]\nx: [T]\ndef self.one -> Int\n1\nend\nend\ndef f(p: P)\nend~line 7: P needs its types, for example P[Int]
+struct P[T]\nx: [T]\ndef self.one -> Int\n1\nend\nend\ndef f(p: P[Int, Int])\nend~P takes 1 type, found 2
+struct A\nx: Int\nend\ndef f(a: A[Int])\nend~A does not take types
+struct P[T]\nx: [T]\ndef self.one -> Int\n1\nend\nend\nP[String].new([1])~expected String, found Int
+struct P[T]\nx: [T]\ndef self.one -> Int\n1\nend\nend\ndef f(p: P[Int])\nend\nf(P.new(["a"]))~line 9: expected Int, found String
+struct P[T]\nx: [T]\ndef self.one -> Int\n1\nend\nend\nputs P.one~nothing in this call to P.one says what T is
+enum O[T]\nNone\nSome(v: T)\nend\nputs O.None~line 5: nothing here says what T is, so write it, for example O[Int].None
+struct A[Foo]\nx: Int\nend~the types of A are capital letters, such as T, or interfaces, and Foo is neither
+struct A[T, T]\nx: T\nend~duplicate type 'T'
+struct A[T]\nx: U\nend~unknown type U
+struct A[T]\nx: [A[[T]]]\nend~A contains itself with other types without end
+struct W[T]\nx: T\nend\nstruct N\nw: W[N]\nend~line 4: N contains itself
+struct B[T]\nx: T?\nend\nputs B[Int?].new(3)~line 4: Int?? is not a type (in B[Int?])
+interface Ordered\ndef before?(o: Ordered) -> Bool\nend\nstruct S[Ordered]\nx: [Ordered]\nend\nputs S.new([1])~line 7: Int cannot be Ordered: Int has no method 'before?'
+interface Ordered\ndef before?(o: Ordered) -> Bool\nend\nstruct S[Ordered]\nx: [Ordered]\nend\ndef f(s: S[T])\nend~line 7: T cannot be Ordered

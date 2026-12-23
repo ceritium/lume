@@ -1,0 +1,31 @@
+tea, milk
+2
+Page(items: ["tea", "milk"], number: 1)
+tea
+Page(items: ["tea", "milk", "salt", "oil"], number: 1)
+Page(items: ["tea", "milk", "salt"], number: 1)
+Page(items: [], number: 3)
+nil
+Page(items: [2.5], number: 1)
+Page(items: [[1, 2], [3]], number: 1)
+true
+Page(items: [], number: 1)
+Page(items: [], number: 1)
+nil
+Pair(a: "x", b: 1)
+Pair(a: {"a" => [1]}, b: 1)
+Pair(a: Pair(a: 1, b: 2), b: "z")
+Ok(value: 2)
+Failed(message: "3 is odd")
+102
+Failed(message: "no")
+9 is odd
+4
+Tree(value: "n1", children: [Tree(value: "n2", children: []), Tree(value: "n3", children: [Tree(value: "n4", children: [])])])
+8.0
+[2, 4, 5, 9]
+Page(items: [Order(id: 7, name: "jam")], number: 2)
+{"items":[{"a":"a","b":1}],"number":1}
+true
+[Page(items: [1, 4, 9], number: 1), Page(items: [10], number: 1)]
+Page(items: [1, 2, 3, 4, 5], number: 1)

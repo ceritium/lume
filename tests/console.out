@@ -62,3 +62,10 @@ error: line 1: Cat cannot be Named: Cat has no method 'age'
 => 2
 => step(by: Int) -> Int
 => 10
+=> Box#get() -> T
+=> Box(x: 1)
+=> 1
+=> Box(x: "a")
+=> "a"
+=> Box(x: Box(x: 1))
+error: line 1: Box already exists with other fields; restart the console to change them
