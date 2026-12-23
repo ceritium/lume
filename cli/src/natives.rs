@@ -110,6 +110,8 @@ pub const NATIVES: &[Native] = &[
     n("", "sleep", &["Float"], "Nil", "rt_n_sleep"),
     n("", "random", &["Int"], "Int", "rt_n_random"),
     n("", "now", &[], "String", "rt_n_now"),
+    n("", "exit", &["Int"], "Never", "rt_n_exit"),
+    n("", "abort", &["String"], "Never", "rt_n_abort"),
 ];
 
 pub fn ty(s: &str) -> Ty {
@@ -128,6 +130,7 @@ pub fn ty(s: &str) -> Ty {
         "Bool" => Ty::Bool,
         "String" => Ty::Str,
         "Nil" => Ty::Nil,
+        "Never" => Ty::Never,
         _ => unreachable!("{s}"),
     }
 }

@@ -15,7 +15,7 @@ Each package needs its `import`.
 | `base64` | Base64 and hexadecimal |
 | `png` | Writes images |
 
-Without an import there are `File`, `puts`, `gets`, `env`, `arguments`, `now`, `clock`, `random` and `sleep`.
+Without an import there are `File`, `puts`, `gets`, `env`, `arguments`, `now`, `clock`, `random`, `sleep`, `exit` and `abort`.
 
 ## Dates
 

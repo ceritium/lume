@@ -2234,6 +2234,7 @@ impl<'a> Checker<'a> {
                     let v = self.want(e, &Ty::Str)?;
                     ok(Ty::Never, TKind::Raise(bx(v)))
                 }
+                ("exit", []) => self.native(line, natives::function(name).unwrap(), vec![], &[(None, Expr { kind: Kind::Int(0), line })]),
                 (_, _) if natives::function(name).is_some() => self.native(line, natives::function(name).unwrap(), vec![], args),
                 _ => err(line, format!("unknown name '{name}'")),
             };

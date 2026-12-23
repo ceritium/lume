@@ -234,7 +234,7 @@ impl Console {
         let mut out = inside(&self.prog, "");
         out.extend(natives(""));
         out.extend(NATIVES.iter().map(|n| n.on).filter(|on| on.starts_with(char::is_uppercase) && *on != "Runtime").map(String::from));
-        out.extend(KEYWORDS.iter().chain(&["import", "require", "yield", "puts", "clock", "assert", "raise", "Int", "Float", "Bool", "String"]).map(|s| s.to_string()));
+        out.extend(KEYWORDS.iter().chain(&["import", "require", "yield", "puts", "clock", "assert", "raise", "exit", "abort", "Int", "Float", "Bool", "String"]).map(|s| s.to_string()));
         out.extend(self.prog.files.get(&0).into_iter().flat_map(|f| f.imports.keys().cloned()));
         out.extend(self.globals.keys().cloned());
         if let Some(Cursor::Name(visible, me)) = at {

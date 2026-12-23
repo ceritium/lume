@@ -158,7 +158,8 @@ in `!`. `cli/src/natives.rs` lists those of strings.
 
 `File` has `read`, `write`, `append`, `delete`, `exists?` and `list`, and `hex` for the first
 bytes of one that is not text. There are also `gets`, `env`, `arguments`, `now`, `random`
-and `sleep`.
+and `sleep`. `exit(3)` ends the program with that status, and `abort("no such file")` with 1
+after writing the message to the error output.
 
 ## Files, packages and the web
 

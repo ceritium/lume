@@ -10,6 +10,3 @@ Status: done
 - [x] `lume exec web new NAME` replaces `lume new NAME --web`.
 - [x] `lume exec web generate NAME FIELD:TYPE...` adds a table with its pages and its test,
       which pass on SQLite and PostgreSQL. It changes nothing if something does not fit.
-
-A program has no way to end with an error of its own: the command uses `raise`, which adds a
-line number that does not help who runs it.

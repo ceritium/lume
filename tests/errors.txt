@@ -209,3 +209,4 @@ struct A\nx: Int\nend\nstruct B[Record]\nx: [Record]\nend\nputs B[Int].new([])~I
 def f(a: T) -> T\n  T.from_json(a.to_json)\nend~T cannot be read with from_json
 def f(a: Record) -> Int\n  a.id\nend~Record has no method 'id'
 def f(rows: [{String => String}]) -> [Record]\n  [Record].from_rows(rows)\nend~no parameter of 'f' says what Record is
+exit("a")~expected Int, found String
