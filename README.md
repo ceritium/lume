@@ -186,6 +186,11 @@ response that is cut short are.
     time.parse("23/12/2026", "%d/%m/%Y")           # a time.Time, or nil
     time.parse_iso("2026-12-23T10:30:00Z", "Europe/Madrid")
 
+`import process` runs other programs, without a shell in between:
+
+    res = process.run(["python3", "extract.py", url], timeout: 30.0)
+    puts res.output if res.ok?
+
 Arguments go in order or by name, and parameters and fields can have a value for when
 nobody gives one:
 
@@ -298,6 +303,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `client/src/lib.rs`: HTTP client. Its static library, with the runtime, is what programs link
 - `runtime/src/time.rs`, `cli/std/time.lume`: dates and time zones
 - `cli/std/core.lume`: methods of arrays, hashes and strings that are written in Lume
+- `runtime/src/process.rs`, `cli/std/process.lume`: running other programs
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server

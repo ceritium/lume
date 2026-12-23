@@ -1,0 +1,47 @@
+import process
+import base64
+import crypto
+
+r = process.run(["echo", "a b", "$HOME; ls", "ñ"])
+puts "#{r.status} #{r.ok?} [#{r.output}] [#{r.errors}]"
+r = process.run(["sh", "-c", "cat; echo no >&2; exit 3"], input: "in\n")
+puts "#{r.status} #{r.ok?} [#{r.output}] [#{r.errors}]"
+puts process.run(["pwd"], folder: "/").output
+puts process.run(["sh", "-c", "kill -9 $$"]).status
+# A lot in both directions, and a program that does not read its input.
+big = "0123456789" * 200_000
+puts process.run(["cat"], input: big).output == big
+puts process.run(["true"], input: big).status
+puts (1..20).par_map { |i| process.run(["echo", i.to_s]).output.strip.to_i || 0 }.sum
+def fails(&block: -> process.Result)
+  begin
+    puts yield.status
+  rescue => e
+    puts e
+  end
+end
+fails { process.run(["no-such-program"]) }
+fails { process.run([]) }
+fails { process.run(["true"], folder: "/no/such") }
+start = clock
+fails { process.run(["sleep", "20"], timeout: 0.2) }
+puts clock - start < 5.0
+
+["", "f", "fo", "foo", "foob", "ñ?>~~~"].each { |s|
+  a = base64.encode(s)
+  b = base64.encode_url(s)
+  puts "#{a} #{b} #{base64.decode(a) == s} #{base64.decode(b) == s}"
+}
+puts "#{base64.decode("a")} #{base64.decode("Zg=")} #{base64.decode("Z*==")} #{base64.decode("/w==")} #{base64.decode("====")}"
+puts "#{base64.from_hex("ff00fe")} #{base64.url_from_hex("fbff")}"
+puts "#{crypto.md5("")} #{crypto.md5("abc")} #{crypto.md5("a" * 200)}"
+puts crypto.hmac_hex("what do ya want for nothing?", crypto.to_hex("Jefe")) == crypto.hmac("what do ya want for nothing?", "Jefe")
+path = "#{env("TMPDIR") || "/tmp"}/lume-process-#{crypto.token}"
+File.write(path, "abc")
+puts "#{File.size(path)} #{crypto.md5_file(path)} #{crypto.sha256_file(path) == crypto.sha256("abc")}"
+File.delete(path)
+begin
+  puts base64.from_hex("abc")
+rescue => e
+  puts e
+end

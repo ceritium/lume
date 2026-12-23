@@ -1,0 +1,21 @@
+# Runs other programs, in runtime/src/process.rs.
+
+struct Result
+  # 0 is success.
+  status: Int
+  output: String
+  errors: String
+
+  def ok? -> Bool
+    status == 0
+  end
+end
+
+# A program and its arguments, which go to it as they are: no shell reads them, so
+# text from anywhere is safe there. A status that is not 0 is not an error, but a
+# program that does not exist is, and so is one that takes too long, which is ended.
+# `timeout` is in seconds.
+def run(command: [String], input: String = "", folder: String = "", timeout: Float = 60.0) -> Result
+  parts = Runtime.process_run(command, input, folder, timeout)
+  Result.new(parts[0].to_i || 0, parts[1], parts[2])
+end

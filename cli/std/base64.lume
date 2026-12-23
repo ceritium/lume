@@ -1,0 +1,21 @@
+# Bytes as text, in runtime/src/crypto.rs. The version for addresses has - and _ in
+# place of + and /, and no = at the end.
+
+def encode(text: String) -> String
+  Runtime.base64_encode(text, false)
+end
+def encode_url(text: String) -> String
+  Runtime.base64_encode(text, true)
+end
+# Any of the two. Nothing if the text is not right or what is inside is not text.
+def decode(text: String) -> String?
+  Runtime.base64_decode(text)
+end
+
+# Of bytes in hexadecimal, as the functions of crypto give them.
+def from_hex(hex: String) -> String
+  Runtime.base64_from_hex(hex, false)
+end
+def url_from_hex(hex: String) -> String
+  Runtime.base64_from_hex(hex, true)
+end
