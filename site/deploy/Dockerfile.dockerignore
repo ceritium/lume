@@ -1,8 +1,0 @@
-*
-!Cargo.toml
-!Cargo.lock
-!runtime
-!client
-!cli
-!site
-site/build

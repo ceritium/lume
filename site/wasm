@@ -1,0 +1,5 @@
+#!/bin/sh
+# Builds the compiler for the playground. Once: rustup target add wasm32-wasip1
+cd "$(dirname "$0")/.." || exit 1
+CARGO_PROFILE_RELEASE_STRIP=true cargo build --release --locked -p lume-browser --target wasm32-wasip1 &&
+  cp target/wasm32-wasip1/release/lume-browser.wasm site/public/lume.wasm

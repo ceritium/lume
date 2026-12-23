@@ -2,7 +2,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "browser/**", "cli/**", "runtime/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,8 +24,11 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ubuntu-latest-${{ hashFiles('Cargo.lock') }}
+          key: website-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --release --locked
+      - run: rustup target add wasm32-wasip1
+      - run: site/wasm
+      - run: node tests/browser.mjs
       - run: python3 site/pages.py pages /lume
       - uses: actions/upload-pages-artifact@v3
         with:

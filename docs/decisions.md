@@ -389,3 +389,14 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - What a DOCTYPE declares is ignored, so a text cannot grow or read files with it.
 - `unescape_html` knows the entities of western languages and of punctuation, not the
   2,000 names of HTML.
+
+## Playground
+
+- Programs run in the page of who writes them. A server would need a sandbox for code of
+  strangers, limits and somebody to look after it.
+- Cranelift does not generate WebAssembly, but it does generate the bytecode of Pulley, and
+  its interpreter works in a page. So the one code generator stays, and only the module that
+  links the code is new.
+- Structures that generated code reads have 64-bit words also where pointers have 32.
+- Checks of overflow, which Pulley does not have, become other instructions just before.
+- A page does not try to have files, databases or network. The program gets an error.

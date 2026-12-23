@@ -418,12 +418,15 @@ several. It compares the program before and after, and never writes a file that 
 
 ## Website
 
-`site/` has the documentation and a playground, and is a Lume program. `cd site && RUNNER=./run.sh
-lume run` serves it on port 3000. `run.sh` runs the code of the playground without isolating
-it, so it is only for your own machine.
+`site/` has the documentation and a playground, and is a Lume program: `cd site && lume run`
+serves it on port 3000. `site/pages.py` saves it as files, and a workflow publishes them in
+GitHub Pages.
 
-`site/pages.py` saves the site as files, without the playground, and a workflow publishes them
-in GitHub Pages when `site/` changes.
+The playground has no server. `browser/` is the same compiler in WebAssembly, which generates
+the bytecode of [Pulley](https://docs.rs/pulley-interpreter), from Cranelift, and interprets it
+in the page. `site/wasm` builds it, and `node tests/browser.mjs` checks that programs give the
+same there. It is much slower than native code, tasks run one after another, and there are no
+files, databases, network or time zones.
 
 ## Not there yet
 
@@ -447,6 +450,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/check.rs`: types, value semantics, race checks, regions
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`
+- `browser/src/pulley.rs`: a Cranelift module with bytecode, and the machine that runs it in a page
 - `cli/src/editor.rs`: colors and completion of the console
 - `runtime/src/lib.rs`: arenas, scheduler, strings
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs

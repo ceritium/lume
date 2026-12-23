@@ -1,22 +1,11 @@
-# The website of Lume: its documentation and a place to try it. Run it from here with:
-#   RUNNER=./run.sh lume run
-# RUNNER is the program that runs the code of visitors, which comes in its input. Without
-# it there is no playground. run.sh does not isolate that code: it is only for your machine.
-import cache
+# The website of Lume: its documentation and a place to try it. Run it from here with
+# `lume run`. The playground needs public/lume.wasm, which `./wasm` builds.
 import http
-import json
 import markdown
-import process
 
 struct Page
   slug: String
   title: String
-end
-
-struct Ran
-  output: String
-  # The program in the style of lume fmt, if it was that.
-  code: String = ""
 end
 
 def pages -> [Page]
@@ -41,66 +30,46 @@ struct Site
   docs: http.Assets
   samples: http.Assets
   assets: http.Assets
-  runner: String
 
   def text(name: String) -> String
     docs.read("#{name}.md") || raise("there is no #{name}.md")
   end
 
-  def play? -> Bool
-    !runner.empty?
-  end
-
   def home -> http.Response
     sections = self.text("home").split("\n---\n").map { |s| markdown.html(s) }
-    http.html(render("views/home", sections: sections, sample: samples.read("shapes.lume") || "", output: samples.read("shapes.out") || "", play: self.play?))
+    http.html(render("views/home", sections: sections, sample: samples.read("shapes.lume") || ""))
   end
 
   def doc(slug: String) -> http.Response
     at = (0...pages.size).find { |i| pages[i].slug == slug }
     return self.missing if at == nil
     after = if at + 1 < pages.size then pages[at + 1] else nil end
-    http.html(render("views/doc", page: pages[at], pages: pages, body: markdown.html(self.text(slug)), after: after, play: self.play?))
+    http.html(render("views/doc", page: pages[at], pages: pages, body: markdown.html(self.text(slug)), after: after))
   end
 
   def missing -> http.Response
-    page = http.html(render("views/missing", play: self.play?))
+    page = http.html(render("views/missing"))
     page.status = 404
     page
-  end
-
-  # `mode` is run or fmt.
-  def run(req: http.Request, mode: String) -> http.Response
-    # Pages of other sites cannot send this header, so they cannot run code here.
-    return http.respond(403, "text/plain", "") if req.headers["x-lume"] != "1"
-    return http.json(Ran.new("This program is too long.").to_json) if req.body.size > 20_000
-    if cache.increment("run #{req.remote_ip}", 60.0) > 20
-      return http.json(Ran.new("These are many programs for a minute. Try again later.").to_json)
-    end
-    done = process.run([runner, mode], input: req.body, timeout: 15.0)
-    return http.json(Ran.new("", done.output).to_json) if mode == "fmt" && done.ok?
-    http.json(Ran.new(done.output).to_json)
   end
 
   def answer(req: http.Request) -> http.Response
     r = http.router(req)
     return self.home if r.match!("GET /")
-    return http.html(render("views/play", sample: samples.read("greetings.lume") || "")) if self.play? && r.match!("GET /play")
+    return http.html(render("views/play", sample: samples.read("greetings.lume") || "")) if r.match!("GET /play")
     return http.redirect("/docs/start") if r.match!("GET /docs")
     return self.doc(r.param("slug")) if r.match!("GET /docs/:slug")
-    return self.run(req, "run") if self.play? && r.match!("POST /run")
-    return self.run(req, "fmt") if self.play? && r.match!("POST /format")
     file = if req.verb == "GET" then assets.file(req.path) else nil end
     file || self.missing
   end
 end
 
-site = Site.new(http.embed("../docs"), http.embed("../samples"), http.embed("../public"), env("RUNNER") || "")
+site = Site.new(http.embed("../docs"), http.embed("../samples"), http.embed("../public"))
 port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
-http.serve(port, host: env("HOST") || "127.0.0.1", max_body: 100_000) do |req|
+http.serve(port, host: env("HOST") || "127.0.0.1") do |req|
   http.logged(req) do
     response = site.answer(req)
-    response.headers["content-security-policy"] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    response.headers["content-security-policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'; base-uri 'none'"
     response.headers["x-content-type-options"] = "nosniff"
     response
   end

@@ -509,6 +509,7 @@ pub fn catch_interrupts() {
 
 // ---- SIGTERM ----
 
+#[cfg(not(target_family = "wasm"))]
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_family = "wasm")]

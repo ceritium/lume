@@ -229,6 +229,7 @@ def type_of(file: String) -> String
   when "webp" then "image/webp"
   when "ico" then "image/x-icon"
   when "woff2" then "font/woff2"
+  when "wasm" then "application/wasm"
   when "pdf" then "application/pdf"
   else "application/octet-stream"
   end

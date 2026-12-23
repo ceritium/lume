@@ -75,6 +75,7 @@ pub unsafe extern "C" fn rt_embed(index: *const usize, data: *const usize) {
 fn get(file: &str) -> Option<&'static Embedded> {
     file.starts_with(NAME).then(|| FILES.get()?.get(file))?
 }
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn contents(file: &str) -> Option<&'static [u8]> {
     get(file).map(|f| f.data)
 }
