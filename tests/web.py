@@ -227,7 +227,8 @@ for command in [[lume, "run", SOURCE], [binary]]:
 # The examples still work.
 form = "Content-Type: application/x-www-form-urlencoded\r\n"
 for name in "web", "notes":
-    subprocess.run([LUME, "build", f"../examples/{name}/main.lume", "-o", binary], check=True)
+    source = "main.lume" if name == "web" else "src/main.lume"
+    subprocess.run([LUME, "build", f"../examples/{name}/{source}", "-o", binary], check=True)
     server = subprocess.Popen([binary], cwd=f"../examples/{name}", env={"PORT": "0", "DATABASE_URL": "sqlite::memory:"}, stdout=subprocess.PIPE, text=True)
     try:
         port = int(server.stdout.readline().rsplit(":", 1)[1])
@@ -238,10 +239,11 @@ for name in "web", "notes":
         else:
             expect("no session", get(port, "/api/notes")[0], 303)
             head = get(port, "/signup", form, "POST", b"name=Ana&password=12345678")[1]
-            cookie = "Cookie: " + re.search("set-cookie: (session=[0-9a-f]{64});", head)[1] + "\r\n"
+            cookie = "Cookie: " + re.search("set-cookie: (session=[^;]+);", head)[1] + "\r\n"
             expect("note", get(port, "/notes", form + cookie, "POST", b"text=milk")[0], 303)
             expect("notes", get(port, "/api/notes", cookie)[2], b'[{"id":1,"text":"milk"}]')
             expect("another session", get(port, "/api/notes", "Cookie: session=x\r\n")[0], 303)
+            expect("another site", get(port, "/notes", form + cookie + "Origin: http://other\r\n", "POST", b"text=x")[0], 403)
     finally:
         server.kill()
 subprocess.run(["rm", "-r", tmp])
