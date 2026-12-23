@@ -232,3 +232,6 @@ puts 1.shift_left(64)~line 1: cannot shift 64 bits: it has to be between 0 and 6
 puts "a".bytes + "b"~line 1: cannot use '+' with Bytes and String
 puts "a".bytes < "b".bytes~line 1: cannot use '<' with Bytes and Bytes
 puts "a".bytes.to_json~line 1: Bytes cannot be written as JSON
+puts 0x~line 1: 0x is not a number
+puts 0b12~line 1: 0b12 is not a number
+puts 0xffffffffffffffffff~line 1: 0xffffffffffffffffff does not fit in Int

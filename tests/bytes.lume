@@ -37,6 +37,8 @@ puts file
 puts "#{data}"
 
 # bits
+puts 0xff + 0b101
+puts 0xFFFF_FFFF
 puts 12.bit_and(10)
 puts 12.bit_or(10)
 puts 12.bit_xor(10)
@@ -45,12 +47,12 @@ puts 1024.shift_right(3)
 puts (-8).shift_right(1)
 
 def crc32(data: Bytes) -> Int
-  crc = 4294967295
+  crc = 0xffffffff
   data.size.times do |i|
     crc = crc.bit_xor(data[i])
-    8.times { |_| crc = if crc % 2 == 1 then crc.shift_right(1).bit_xor(3988292384) else crc.shift_right(1) end }
+    8.times { |_| crc = if crc % 2 == 1 then crc.shift_right(1).bit_xor(0xedb88320) else crc.shift_right(1) end }
   end
-  crc.bit_xor(4294967295)
+  crc.bit_xor(0xffffffff)
 end
 
 puts crc32("123456789".bytes)
