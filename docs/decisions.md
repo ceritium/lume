@@ -298,3 +298,13 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - Formats are those of `strftime`, with names in English.
 - A date that does not exist is an error in `date`, and nil in `parse`, whose text can
   come from anywhere.
+
+## Methods written in Lume
+
+- New methods of arrays, hashes and strings go in `cli/std/core.lume`. Only those that
+  need the compiler or have to be faster are elsewhere. Every program loads them, and
+  only those that it calls are compiled.
+- `Comparable` and `Key` are interfaces that basic types satisfy, for functions that
+  compare or that keep values in a hash. A type of the program can use those names.
+- `max`, `min`, `index` and similar give nil when there is nothing.
+- `round`, `floor` and `ceil` give an Int, and `fixed(2)` a text with two decimals.

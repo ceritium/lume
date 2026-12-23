@@ -678,7 +678,7 @@ impl<'a> Checker<'a> {
             return err(s.line, format!("{name} contains itself with other types without end"));
         }
         for (p, ty) in s.params.iter().zip(id.args()) {
-            if self.prog.interfaces.contains_key(&self.full(p, s.line)) {
+            if self.is_interface(&self.full(p, s.line)) {
                 self.bounds.push((line, ty.clone(), p.clone(), s.line));
             }
         }
@@ -770,7 +770,7 @@ impl<'a> Checker<'a> {
                 t => Ty::Opt(Box::new(t)),
             },
             TypeAst::Hash(k, v) => match self.ty(k, line)? {
-                k @ (Ty::Int | Ty::Str) => match self.ty(v, line)? {
+                k if basic(&k, "Key") => match self.ty(v, line)? {
                     Ty::Opt(_) => return err(line, "the values of a hash cannot be optional: leave the key out instead"),
                     v => Ty::Hash(Box::new(k), Box::new(v)),
                 },
@@ -810,9 +810,12 @@ impl<'a> Checker<'a> {
         }
         Ok(params)
     }
+    fn is_interface(&self, full: &str) -> bool {
+        self.prog.interfaces.contains_key(full) || BASIC.contains(&short(full)) && !self.prog.structs.contains_key(full)
+    }
     fn is_var(&self, n: &str, line: u32) -> bool {
         let full = self.full(n, line);
-        self.prog.interfaces.contains_key(&full) || n.len() == 1 && !self.prog.structs.contains_key(&full)
+        self.is_interface(&full) || n.len() == 1 && !self.prog.structs.contains_key(&full)
     }
     /// The names in the signature that stand for any type: a capital letter that
     /// is not the name of a type, or an interface.
@@ -855,7 +858,12 @@ impl<'a> Checker<'a> {
     /// `at` is the line that asks for it.
     fn satisfies(&mut self, line: u32, ty: &Ty, interface: &str, at: u32) -> Res<()> {
         let prog = self.prog;
-        let prefix = format!("{}#", self.full(interface, at));
+        let full = self.full(interface, at);
+        if !prog.interfaces.contains_key(&full) {
+            let only = if interface == "Key" { "Int and String" } else { "Int, Float and String" };
+            return if basic(ty, interface) { Ok(()) } else { err(line, format!("{ty} cannot be {interface}: only {only} can")) };
+        }
+        let prefix = format!("{full}#");
         if self.methods(ty, at).is_some_and(|m| m == prefix) {
             return Ok(());
         }
@@ -991,7 +999,16 @@ impl<'a> Checker<'a> {
         let params = self.params(d);
         let ret = d.ret.as_ref().filter(|_| d.on_type).map(|r| self.ty(r, d.line));
         self.types = outside;
-        let mut params = params?.split_off(usize::from(d.owner.is_some() && !d.on_type));
+        let mut params = params?;
+        // The methods of core are functions that take their value first.
+        let on_core = d.owner.is_none() && !all.is_empty();
+        if on_core {
+            params[0].1.learn(me, &mut types);
+            if params[0].1.unknown(&types).is_some() || params[0].1.with(&types) != *me {
+                return err(line, format!("{me} has no method '{name}'"));
+            }
+        }
+        let mut params = params.split_off(usize::from(on_core || d.owner.is_some() && !d.on_type));
         let wanted = params.pop_if(|p| matches!(p.1, Ty::Block(..)));
 
         all.extend(self.args(line, name, key, &params, args, changes.is_some(), &mut types)?);
@@ -1016,7 +1033,7 @@ impl<'a> Checker<'a> {
             return err(line, format!("nothing in this call to {name} says what {n} is"));
         }
         for n in &vars {
-            if self.prog.interfaces.contains_key(&self.full(n, d.line)) {
+            if self.is_interface(&self.full(n, d.line)) {
                 self.satisfies(line, &types[n], n, d.line)?;
             }
         }
@@ -1461,7 +1478,7 @@ impl<'a> Checker<'a> {
                 let mut out = vec![];
                 for (k, v) in pairs {
                     let k = self.owned(k, types.as_ref().map(|t| &t.0))?;
-                    if !matches!(k.ty, Ty::Int | Ty::Str) {
+                    if !basic(&k.ty, "Key") {
                         return err(line, format!("the keys of a hash have to be Int or String, not {}", k.ty));
                     }
                     let v = self.owned(v, types.as_ref().map(|t| &t.1))?;
@@ -2016,7 +2033,7 @@ impl<'a> Checker<'a> {
             && match a.ty {
                 Ty::Int | Ty::Float => true,
                 Ty::Str => compares || op == "+",
-                _ => false,
+                _ => compares && basic(&a.ty, "Comparable"),
             };
         if !fine {
             return err(line, format!("cannot use '{op}' with {} and {}", a.ty, b.ty));
@@ -2297,6 +2314,11 @@ impl<'a> Checker<'a> {
         if let (Some(n), None) = (natives::find(&r.ty, name), block) {
             return self.native(line, n, vec![r], args);
         }
+        if let Some(key) = core(&r.ty).map(|on| format!("core.{on}_{name}")).filter(|k| self.prog.defs.contains_key(k)) {
+            let r = if r.ty == Ty::Range { t(Ty::Array(Box::new(Ty::Int)), line, TKind::ToArray(bx(r))) } else { r };
+            let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block, None)?;
+            return ok(ret, TKind::Call(key, detach_all(all)));
+        }
         match (&r.ty.clone(), name) {
             (Ty::Int, "to_f") if no_block => Ok(to_float(r)),
             (Ty::Float, "to_i") if no_block => ok(Ty::Int, TKind::ToInt(bx(r))),
@@ -2403,6 +2425,8 @@ impl<'a> Checker<'a> {
             Some(Ty::Int) => 0,
             Some(Ty::Float) => 1,
             Some(Ty::Str) => 2,
+            // Never runs: each type has a version of its own.
+            Some(ty) if basic(&ty, "Comparable") => 0,
             _ => return err(line, "only Int, Float and String can be sorted: use sort_by with one of them"),
         };
         let args = vec![a, keys, t(Ty::Int, line, TKind::Int(kind))];
@@ -2543,6 +2567,26 @@ fn field(ty: &Ty, name: &str) -> Option<(usize, Ty)> {
         }
     }
     None
+}
+/// How the methods of a basic type start in `cli/std/core.lume`.
+fn core(ty: &Ty) -> Option<&'static str> {
+    match ty {
+        Ty::Array(_) | Ty::Range => Some("array"),
+        Ty::Hash(..) => Some("hash"),
+        Ty::Str => Some("string"),
+        _ => None,
+    }
+}
+/// Interfaces that only basic types satisfy: what `<` compares and what finds the
+/// values of a hash.
+const BASIC: [&str; 2] = ["Comparable", "Key"];
+fn basic(ty: &Ty, interface: &str) -> bool {
+    match ty {
+        Ty::Int | Ty::Str => true,
+        Ty::Float => interface == "Comparable",
+        Ty::Var(n) => n == interface,
+        _ => false,
+    }
 }
 fn optional(ty: Ty) -> Ty {
     if let Ty::Opt(_) = ty { ty } else { Ty::Opt(Box::new(ty)) }

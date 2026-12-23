@@ -1,0 +1,165 @@
+# Methods of the basic types that are written in Lume. Every program has them, and
+# array_take is the method take of an array.
+
+def array_take(list: [T], n: Int) -> [T]
+  list[0...at_least_0(n)]
+end
+def array_drop(list: [T], n: Int) -> [T]
+  list[at_least_0(n)..-1]
+end
+def at_least_0(n: Int) -> Int
+  raise "cannot use a negative number of elements: #{n}" if n < 0
+  n
+end
+# Lists with n elements each. The last one can have fewer.
+def array_each_slice(list: [T], n: Int) -> [[T]]
+  raise "each_slice needs a positive number, not #{n}" if n < 1
+  out: [[T]] = []
+  i = 0
+  while i < list.size
+    out.push!(list[i...i + n])
+    i += n
+  end
+  out
+end
+
+def array_max(list: [Comparable]) -> Comparable?
+  return nil if list.empty?
+  list.reduce(list[0]) { |best, x| if x > best then x else best end }
+end
+def array_min(list: [Comparable]) -> Comparable?
+  return nil if list.empty?
+  list.reduce(list[0]) { |best, x| if x < best then x else best end }
+end
+# The first one, if many have the same.
+def array_max_by(list: [T], &block: T -> Comparable) -> T?
+  return nil if list.empty?
+  keys = list.map { |x| yield x }
+  best = 0
+  (1...keys.size).each { |i| best = i if keys[i] > keys[best] }
+  list[best]
+end
+def array_min_by(list: [T], &block: T -> Comparable) -> T?
+  return nil if list.empty?
+  keys = list.map { |x| yield x }
+  best = 0
+  (1...keys.size).each { |i| best = i if keys[i] < keys[best] }
+  list[best]
+end
+
+# Without those that come again later.
+def array_uniq(list: [Key]) -> [Key]
+  seen: {Key => Bool} = {}
+  list.each { |x| seen[x] = true }
+  seen.keys
+end
+def array_uniq_by(list: [T], &block: T -> Key) -> [T]
+  seen: {Key => Bool} = {}
+  list.select { |x|
+    key = yield x
+    fresh = !seen.key?(key)
+    seen[key] = true
+    fresh
+  }
+end
+def array_group_by(list: [T], &block: T -> Key) -> {Key => [T]}
+  at: {Key => Int} = {}
+  groups: [[T]] = []
+  list.each { |x|
+    key = yield x
+    i = at[key]
+    if i
+      groups[i].push!(x)
+    else
+      at[key] = groups.size
+      groups.push!([x])
+    end
+  }
+  out: {Key => [T]} = {}
+  at.each { |key, i| out[key] = groups[i] }
+  out
+end
+# How many times each one is there.
+def array_tally(list: [Key]) -> {Key => Int}
+  times: {Key => Int} = {}
+  list.each { |x| times[x] = (times[x] || 0) + 1 }
+  times
+end
+
+def array_count(list: [T], &block: T -> Bool) -> Int
+  n = 0
+  list.each { |x| n += 1 if yield x }
+  n
+end
+def array_reject(list: [T], &block: T -> Bool) -> [T]
+  list.select { |x| !(yield x) }
+end
+def array_index(list: [T], item: T) -> Int?
+  i = 0
+  while i < list.size
+    return i if list[i] == item
+    i += 1
+  end
+  nil
+end
+def array_find_index(list: [T], &block: T -> Bool) -> Int?
+  i = 0
+  while i < list.size
+    return i if yield list[i]
+    i += 1
+  end
+  nil
+end
+def array_each_with_index(list: [T], &block: T, Int -> Nil)
+  i = 0
+  while i < list.size
+    yield list[i], i
+    i += 1
+  end
+end
+def array_map_with_index(list: [T], &block: T, Int -> U) -> [U]
+  (0...list.size).map { |i| yield list[i], i }
+end
+def array_flatten(list: [[T]]) -> [T]
+  out: [T] = []
+  list.each { |part| part.each { |x| out.push!(x) } }
+  out
+end
+def array_flat_map(list: [T], &block: T -> [U]) -> [U]
+  out: [U] = []
+  list.each { |x| (yield x).each { |y| out.push!(y) } }
+  out
+end
+# As many pairs as the shorter one has.
+def array_zip(list: [T], other: [U]) -> [{T, U}]
+  size = if list.size < other.size then list.size else other.size end
+  (0...size).map { |i| {list[i], other[i]} }
+end
+
+def hash_select(hash: {Key => T}, &block: Key, T -> Bool) -> {Key => T}
+  out: {Key => T} = {}
+  hash.each { |k, v| out[k] = v if yield k, v }
+  out
+end
+def hash_map_values(hash: {Key => T}, &block: T -> U) -> {Key => U}
+  out: {Key => U} = {}
+  hash.each { |k, v| out[k] = yield v }
+  out
+end
+# The values of the other one win.
+def hash_merge(hash: {Key => T}, other: {Key => T}) -> {Key => T}
+  out = hash
+  other.each { |k, v| out[k] = v }
+  out
+end
+
+# At least `size` characters, with `with` in front or behind.
+def string_rjust(text: String, size: Int, with: String = " ") -> String
+  with * missing(text, size) + text
+end
+def string_ljust(text: String, size: Int, with: String = " ") -> String
+  text + with * missing(text, size)
+end
+def missing(text: String, size: Int) -> Int
+  if size > text.size then size - text.size else 0 end
+end

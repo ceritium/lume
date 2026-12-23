@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Packages that come with the compiler.
 const STANDARD: &[(&str, &str)] = &[
+    (CORE, include_str!("../std/core.lume")),
     ("crypto", include_str!("../std/crypto.lume")),
     ("http", include_str!("../std/http.lume")),
     ("json", include_str!("../std/json.lume")),
@@ -15,6 +16,9 @@ const STANDARD: &[(&str, &str)] = &[
     ("time", include_str!("../std/time.lume")),
     ("test", include_str!("../std/test.lume")),
 ];
+
+/// The package that every program has, without an import.
+const CORE: &str = "core";
 
 const LOOSE: &str = "only the main file can have statements outside of a function";
 
@@ -49,6 +53,7 @@ impl Loader {
         prog.added.clear();
         let file = parse(src, 0)?;
         self.requires(&file, dir, "", prog)?;
+        self.package(CORE, 0, "", prog)?;
         if self.testing {
             self.package("test", 0, "", prog)?;
         }

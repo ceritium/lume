@@ -1,0 +1,24 @@
+[5, 3] [] [5, 3, 9, 1, 3] [1, 3] [] []
+9 1 nil 2.5 a
+[5, 3, 9, 1] ["a", "b"] {5 => 1, 3 => 2, 9 => 1, 1 => 1} 4 [5, 9, 1]
+1 nil 2 1
+[[5, 3], [9, 1], [3]] [{5, "a"}, {3, "b"}] [1, 2, 3] [5, 5, 3, 3]
+[1, 2] 5 {1 => [1, 4], 2 => [2, 5], 0 => [3, 6]}
+P(name: "Ana", age: 30)
+P(name: "Carl", age: 30)
+["Ana", "Bea"]
+30: ["Ana", "Carl"]
+20: ["Bea"]
+0 Ana
+2 Carl
+["0Ana", "1Bea", "2Carl"]
+Ana changed [["x"]]
+{"b" => 2} {"a" => 1.5, "b" => 3.0} {"a" => 1, "b" => 3, "c" => 4} {"a" => 1, "b" => 2}
+[007] [ab  ] [abc] ["a", "b"] Nandu CA ß e
+3 -3 2 -3 3 3.14 2
+["Carl", "Ana", "Bea"] 1.5 b
+Index(at: {"a" => 1})
+6459
+cannot use a negative number of elements: -1
+each_slice needs a positive number, not 0
+a number cannot have -1 decimals
