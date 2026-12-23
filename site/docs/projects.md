@@ -5,6 +5,7 @@ lume new shop && cd shop
 lume run
 lume test
 lume build        # creates build/shop
+lume console      # runs src/console.lume, if there is one, and opens a console
 ```
 
 `lume.toml` says which packages a project uses, and `lume.lock` the exact commit of each one.

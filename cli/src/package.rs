@@ -533,32 +533,54 @@ pub fn tests() -> Res<(PathBuf, Vec<String>)> {
 fn project() -> Res<Manifest> {
     Manifest::find(Path::new("."))?.ok_or(format!("there is no {MANIFEST} here: create a project with lume new NAME"))
 }
-pub fn new(name: &str, lib: bool) -> Res<()> {
+pub enum Kind {
+    Program,
+    Library,
+    Web,
+}
+/// The files of a new site, with NAME where its name goes.
+const WEB: &[(&str, &str)] = &[
+    ("README.md", include_str!("../web/README.md")),
+    ("public/style.css", include_str!("../web/public/style.css")),
+    ("src/app.lume", include_str!("../web/src/app.lume")),
+    ("src/console.lume", include_str!("../web/src/console.lume")),
+    ("src/main.lume", include_str!("../web/src/main.lume")),
+    ("src/migrations.lume", include_str!("../web/src/migrations.lume")),
+    ("src/routes.lume", include_str!("../web/src/routes.lume")),
+    ("src/views/home.html.elume", include_str!("../web/src/views/home.html.elume")),
+    ("src/views/layout.html.elume", include_str!("../web/src/views/layout.html.elume")),
+    ("tests/app.lume", include_str!("../web/tests/app.lume")),
+];
+pub fn new(name: &str, kind: Kind) -> Res<()> {
     check_name(name)?;
     let dir = Path::new(name);
     if dir.exists() {
         return Err(format!("{name} already exists"));
     }
-    let (file, code) = if lib {
-        ("lib.lume", "def hello(name: String) -> String\n  \"Hello #{name}\"\nend\n")
-    } else {
-        ("main.lume", "puts \"Hello\"\n")
-    };
     let write = |path: &str, text: &str| {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap())
-            .and_then(|_| std::fs::write(&path, text))
+            .and_then(|_| std::fs::write(&path, text.replace("NAME", name)))
             .map_err(|e| format!("cannot write {}: {e}", path.display()))
     };
-    write(MANIFEST, &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n"))?;
-    write(&format!("src/{file}"), code)?;
-    if lib {
-        let test = format!("import {name}\n\ntest \"says hello\" do\n  assert {name}.hello(\"Ana\") == \"Hello Ana\"\nend\n");
-        write(&format!("tests/{name}.lume"), &test)?;
+    let (needs, ignored) = if let Kind::Web = kind { ("web = \"0.1\"\n", "/build\n*.db\n*.db-*\n") } else { ("", "/build\n") };
+    write(MANIFEST, &format!("[package]\nname = \"NAME\"\nversion = \"0.1.0\"\n\n[dependencies]\n{needs}"))?;
+    write(".gitignore", ignored)?;
+    match kind {
+        Kind::Program => write("src/main.lume", "puts \"Hello\"\n")?,
+        Kind::Library => {
+            write("src/lib.lume", "def hello(name: String) -> String\n  \"Hello #{name}\"\nend\n")?;
+            write(&format!("tests/{name}.lume"), "import NAME\n\ntest \"says hello\" do\n  assert NAME.hello(\"Ana\") == \"Hello Ana\"\nend\n")?;
+        }
+        Kind::Web => WEB.iter().try_for_each(|(path, text)| write(path, text))?,
     }
-    write(".gitignore", "/build\n")?;
-    println!("Created {name}. Next: cd {name} && {}", if lib { "lume test" } else { "lume run" });
+    println!("Created {name}. Next: cd {name} && {}", if let Kind::Library = kind { "lume test" } else { "lume run" });
     Ok(())
+}
+/// What `lume console` opens in a project.
+pub fn console() -> Option<PathBuf> {
+    let m = project().ok()?;
+    Some(m.dir.join("src/console.lume")).filter(|f| f.is_file())
 }
 /// Changes the manifest, and puts it back if the dependencies no longer work.
 fn edit(m: &Manifest, change: impl Fn(&mut Vec<String>) -> Res<()>) -> Res<Packages> {

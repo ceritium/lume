@@ -49,6 +49,7 @@ and Go use every core and Ruby one. They are small programs written for this com
 ## Build and use
 
     cargo build --release
+    ln -s "$PWD/target/release/lume" ~/.local/bin/   # or any folder of your PATH
     target/release/lume                              # console (:help, Ctrl+C stops running code)
     target/release/lume console FILE                 # the console, with what a file defines
     target/release/lume run examples/tour.lume       # compile in memory
@@ -363,7 +364,7 @@ tables, task lists and links of GitHub: `<%== markdown.html(comment.body) %>`.
 
 ## Projects
 
-    lume new shop && cd shop
+    lume new shop && cd shop        # --web for a site, --lib for a library
     lume add words                  # by its name in the index
     lume add greet --git https://github.com/you/greet
     lume run
@@ -386,6 +387,9 @@ new NAME --lib` and published with `lume publish`, which pushes a version tag.
 Versions that are not compatible can live in the same program: `lume add words
 --version 1.2 --as words_old` gives one of them another name.
 `packages/README.md` explains how to give a package a name in the index. `lume add web` brings the web framework.
+
+`lume new blog --web` creates a site that already works: a page, its styles, a list of
+migrations, a test and `src/console.lume`, which `lume console` opens in any project.
 
 ## One style
 
