@@ -5,5 +5,4 @@ edition = "2021"
 [lib]
 name = "lume_runtime"
 [dependencies]
-rayon = "1"
 libc = "0.2"

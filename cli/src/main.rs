@@ -383,7 +383,6 @@ fn main() {
             let own = if args.len() == 1 { package::console() } else { None };
             let file = args.get(1).copied().or(own.as_ref().and_then(|f| f.to_str()));
             let files = Loader::new(packages(&file.map_or(Path::new("").into(), folder)));
-            rt::init_threads();
             rt::with_big_stack(|| {
                 println!("Lume 0.1 console. Type :help for commands, :quit to leave.");
                 Console::new(files).run(file)

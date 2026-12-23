@@ -2,6 +2,7 @@
 //!
 //! It has a crate of its own because TLS makes programs larger, and the linker only
 //! leaves it out when no object of the runtime shares code with it.
+use lume_runtime::tasks::waiting;
 use lume_runtime::{stopped, token, MAX_HEAD, TICK};
 use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -466,10 +467,10 @@ fn request(r: Request) -> Result<Vec<String>, String> {
 lume_runtime::natives! {
     rt_n_http_request(c) {
         let headers = c.strs(3);
-        let request = request(Request {
+        let request = waiting(|| request(Request {
             verb: c.str(0), url: c.str(1), data: c.str(2), headers: &headers, timeout: f64::from_bits(c.int(4) as u64),
             path: c.str(5), upload: c.str(6), max: c.int(7),
-        });
+        }));
         match request {
             Ok(parts) => c.ret_strs(parts.iter().map(|s| s.as_str())),
             Err(e) => c.fail(e),

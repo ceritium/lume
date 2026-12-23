@@ -2,6 +2,7 @@
 //! machine. They are loaded when a program opens a database, so other programs do
 //! not need them.
 use crate::natives::Call;
+use crate::tasks::waiting;
 use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, Ctx, INTERRUPTED};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::atomic::Ordering;
@@ -203,7 +204,7 @@ impl Connection {
                 if (l.sqlite3_exec)(*db, sql.as_ptr(), null, null, null) == 0 { Ok(()) } else { Err(self.error()) }
             }
             Connection::Postgres(l, db) => {
-                let r = PgResult(l, (l.PQexec)(*db, sql.as_ptr()));
+                let r = PgResult(l, waiting(|| (l.PQexec)(*db, sql.as_ptr())));
                 r.check(self)
             }
         }
@@ -252,7 +253,7 @@ impl Connection {
                 let pointers: Vec<*const c_char> = texts.iter().map(|t| t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr())).collect();
                 let (null, sql) = (std::ptr::null(), c_text(sql)?);
                 let n = pointers.len() as c_int;
-                let r = PgResult(l, (l.PQexecParams)(*db, sql.as_ptr(), n, null as _, pointers.as_ptr(), null as _, null as _, 0));
+                let r = PgResult(l, waiting(|| (l.PQexecParams)(*db, sql.as_ptr(), n, null as _, pointers.as_ptr(), null as _, null as _, 0)));
                 r.check(self)?;
                 for i in 0..(l.PQnfields)(r.1) {
                     rows.name((l.PQfname)(r.1, i));
@@ -387,7 +388,7 @@ fn find(id: i64) -> Res<Handle> {
 unsafe fn with<T>(id: i64, f: impl FnOnce(&Connection) -> Res<T>) -> Res<T> {
     match find(id)? {
         Handle::Pool(pool) => {
-            let c = pool.take()?;
+            let c = waiting(|| pool.take())?;
             let result = f(&c);
             pool.give(c);
             result
@@ -404,13 +405,13 @@ pub(crate) unsafe fn open(address: &str) -> Res<u64> {
     let max = if address.starts_with("sqlite::memory:") { 1 } else { MAX_CONNECTIONS };
     let pool = Pool { address: address.into(), max, state: Mutex::new((vec![], 0)), freed: Condvar::new() };
     // Now, so that a wrong address fails here and not in the first query.
-    let first = pool.take()?;
+    let first = waiting(|| pool.take())?;
     pool.give(first);
     Ok(add(Handle::Pool(Arc::new(pool))))
 }
 pub(crate) unsafe fn pin(id: i64) -> Res<u64> {
     let Handle::Pool(pool) = find(id)? else { return Err("this is already a single connection".into()) };
-    let c = pool.take()?;
+    let c = waiting(|| pool.take())?;
     Ok(add(Handle::Pinned(Arc::new(Mutex::new(Some(c))), pool)))
 }
 pub(crate) unsafe fn close(id: i64) {

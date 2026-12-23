@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::tasks::waiting;
 use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
 
 pub type Native = unsafe extern "C" fn(&mut Ctx, *const u64, *mut u64, i64) -> i64;
@@ -424,7 +425,7 @@ natives! {
     rt_n_process_stopping(c) { c.set(0, crate::stopping() as u64) }
     rt_n_process_run(c) {
         let command = c.strs(0);
-        match crate::process::run(&command, c.str(1), c.str(2), f64::from_bits(c.int(3) as u64)) {
+        match waiting(|| crate::process::run(&command, c.str(1), c.str(2), f64::from_bits(c.int(3) as u64))) {
             Ok(d) => { let status = d.status.to_string(); c.ret_strs([status.as_str(), &d.output, &d.errors].into_iter()) }
             Err(e) => c.fail(e),
         }
@@ -505,7 +506,7 @@ natives! {
     }
     rt_n_sleep(c) {
         match std::time::Duration::try_from_secs_f64(f64::from_bits(c.int(0) as u64)) {
-            Ok(d) => std::thread::sleep(d),
+            Ok(d) => waiting(|| std::thread::sleep(d)),
             Err(_) => return c.fail("cannot sleep for that long"),
         }
         0

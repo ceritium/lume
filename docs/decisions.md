@@ -423,3 +423,14 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - In memory they are immutable, as strings, so nobody copies them.
 - They cannot be compared, printed as code or written as JSON.
 - Blocks stay as they were. They change variables around them, so they cannot be kept.
+
+## Tasks that wait
+
+- As many tasks run as cores, without counting those that wait for the network, PostgreSQL,
+  another program or `sleep`: `waiting` in `tasks.rs` says when. Another thread takes the core.
+- Tasks are not suspended, so each one that waits keeps its thread. It is simpler, and only
+  matters with thousands of them. `par_map` makes 8 pieces for each core.
+- This needs a scheduler of its own, because rayon has a fixed number of threads. Who starts
+  tasks also runs them, so a program never depends on a free thread.
+- Threads share the groups that are not deep and keep the rest, or recursive programs with
+  small tasks would only fight for the lock.

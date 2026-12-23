@@ -445,7 +445,6 @@ files, databases, network or time zones.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - The console never frees replaced functions or values of its variables.
-- Blocking work in `spawn` would occupy a core: tasks are not suspendable.
 
 ## Contributing
 
@@ -461,7 +460,8 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/main.rs`: console, `run`, `build`
 - `browser/src/pulley.rs`: a Cranelift module with bytecode, and the machine that runs it in a page
 - `cli/src/editor.rs`: colors and completion of the console
-- `runtime/src/lib.rs`: arenas, scheduler, strings
+- `runtime/src/lib.rs`: arenas, strings
+- `runtime/src/tasks.rs`: runs the tasks
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/shape.rs`: descriptions of types for the runtime
