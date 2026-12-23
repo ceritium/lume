@@ -27,4 +27,4 @@ false
 T
 [Event(id: 1, data: List(items: [List(items: [Int(value: 1)])]), more: nil), Event(id: 2, data: Null, more: Int(value: 3))]
 {"n":1,"list":[null]}
-error: line 134: json: [1]: expected true or false, found 'tru'
+error: line 148: json: [1]: expected true or false, found 'tru'

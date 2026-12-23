@@ -4,6 +4,7 @@
 def rgb(red: Int, green: Int, blue: Int) -> Int
   red * 65536 + green * 256 + blue
 end
+
 # The pixels go row by row from the top.
 def write(path: String, width: Int, pixels: [Int])
   Runtime.png_write(path, width, pixels)

@@ -17,12 +17,14 @@ def find_user(db: sql.Db, name: String) -> User?
   row = db.first("select * from users where name = $1", name)
   if row then User.from_row(row) else nil end
 end
+
 def sign_up(db: sql.Db, name: String, password: String) -> User?
   return nil if name.empty? || name.size > 60 || password.size < 8
   stored = crypto.hash_password(password)
   added = db.exec("insert into users (id, name, password) select coalesce(max(id), 0) + 1, $1, $2 from users where true on conflict do nothing", name, stored)
   if added == 1 then find_user(db, name) else nil end
 end
+
 def log_in(db: sql.Db, name: String, password: String) -> User?
   user = find_user(db, name)
   if user
@@ -43,9 +45,11 @@ def start_session(db: sql.Db, user: User) -> http.Response
   response.set_cookie!("session", token)
   response
 end
+
 def close_session(db: sql.Db, req: http.Request)
   db.exec("delete from sessions where token = $1", crypto.sha256(req.cookie("session") || ""))
 end
+
 # Runs its block with the user of the session, or asks for a name and password.
 def with_user(req: http.Request, db: sql.Db, &block: User -> http.Response) -> http.Response
   token = crypto.sha256(req.cookie("session") || "")

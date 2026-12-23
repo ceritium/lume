@@ -8,6 +8,7 @@ struct Session
     self.hits = [n, n + 1, n + 2]
   end
 end
+
 session = Session.new("", [])
 i = 0
 while i < 1_000_000

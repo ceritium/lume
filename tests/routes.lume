@@ -4,6 +4,7 @@ import http
 def request(verb: String, path: String, headers: {String => String} = {}) -> http.Request
   http.Request.new(verb, path, {}, headers, "", {}, [])
 end
+
 def go(verb: String, path: String) -> String
   r = http.router(request(verb, path))
   return "home" if r.match!("GET /")
@@ -14,6 +15,7 @@ def go(verb: String, path: String) -> String
   return "file #{r.param("path")}" if r.match!("GET /files/*path")
   "none"
 end
+
 puts go("GET", "/")
 puts go("HEAD", "/")
 puts go("GET", "/news/new")
@@ -45,6 +47,7 @@ end
 def login(header: String) -> Bool
   request("GET", "/", {"authorization" => header}).login?("ana", "a:b ñ")
 end
+
 puts login("Basic #{base64.encode("ana:a:b ñ")}")
 puts login("basic #{base64.encode("ana:a:b ñ")}")
 puts login("Basic #{base64.encode("ana:a:b")}")

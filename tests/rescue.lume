@@ -1,32 +1,39 @@
 struct Account
   owner: String
   moves: [Int]
+
   def balance
     moves.sum
   end
+
   def take!(n: Int)
     raise "#{owner} only has #{balance}" if n > balance
     self.moves.push!(-n)
   end
+
   def self.open(owner: String) -> Account
     Account.new(owner, [100])
   end
 end
+
 enum Shape
   Dot
   Square(side: Float)
+
   def area -> Float
     case self
     when Dot then 0.0
     when Square(s) then s * s
     end
   end
+
   def grow!
     self = case self
     when Dot then Shape.Square(1.0)
     when Square(s) then Shape.Square(s * 2)
     end
   end
+
   def self.unit
     Shape.Square(1.0)
   end
@@ -36,6 +43,7 @@ def risky(n: Int) -> Int
   raise "three" if n == 3
   10 / (n - 1)
 end
+
 puts (0..4).map do |n|
   begin
     risky(n).to_s
@@ -74,6 +82,7 @@ rescue => e
   e.upcase
 end
 puts r
+
 def first_even(xs: [Int]) -> Int?
   begin
     xs.each { |x| return x if 100 / x % 2 == 0 }
@@ -82,6 +91,7 @@ def first_even(xs: [Int]) -> Int?
     return -1
   end
 end
+
 puts "#{first_even([3, 50])} #{first_even([3])} #{first_even([3, 0])}"
 n: Int? = 5
 begin
@@ -90,10 +100,12 @@ begin
 rescue
   puts n == nil
 end
+
 def port(s: String?) -> Int
   text = s || raise("no port")
   text.to_i || raise("bad port #{text}")
 end
+
 ["80", "x"].each do |s|
   begin
     puts port(s)
@@ -101,9 +113,11 @@ end
     puts e
   end
 end
+
 def forever(n: Int) -> Int
   forever(n + 1) + 1
 end
+
 begin
   forever(0)
 rescue => e

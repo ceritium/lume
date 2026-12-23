@@ -1,12 +1,15 @@
 import sql
+
 def join(sep: String, *words: String) -> String
   words.join(sep)
 end
+
 enum Item
   Nothing
   Number(n: Int)
   Word(text: String)
 end
+
 def count(*items: Item) -> Int
   items.sum do |i|
     case i
@@ -16,9 +19,11 @@ def count(*items: Item) -> Int
     end
   end
 end
+
 def spread(first: Int, *rest: Int) -> String
   "#{first} #{rest}"
 end
+
 maybe: Int? = 5
 puts "#{count} #{count(1, "abc", nil, maybe, Item.Number(1000))} #{spread(1)} #{spread(1, 2, 3)} #{spread(first: 4)}"
 puts join("-", "a", "b", "c") + join("x") + join("+", *["p", "q"])

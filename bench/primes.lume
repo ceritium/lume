@@ -7,4 +7,5 @@ def prime?(n: Int) -> Bool
   end
   true
 end
+
 puts (1..3_000_000).par_map { |n| if prime?(n) then 1 else 0 end }.sum

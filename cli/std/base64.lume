@@ -4,9 +4,11 @@
 def encode(text: String) -> String
   Runtime.base64_encode(text, false)
 end
+
 def encode_url(text: String) -> String
   Runtime.base64_encode(text, true)
 end
+
 # Any of the two. Nothing if the text is not right or what is inside is not text.
 def decode(text: String) -> String?
   Runtime.base64_decode(text)
@@ -16,6 +18,7 @@ end
 def from_hex(hex: String) -> String
   Runtime.base64_from_hex(hex, false)
 end
+
 def url_from_hex(hex: String) -> String
   Runtime.base64_from_hex(hex, true)
 end

@@ -3,6 +3,7 @@ enum Tree
   Leaf(name: String)
   Node(children: [Tree])
 end
+
 kept = Tree.Leaf("none")
 i = 0
 while i < 200_000

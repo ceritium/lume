@@ -1,10 +1,12 @@
 import http
 
 file = "/tmp/lume-sniff-#{random(1_000_000_000)}"
+
 def kind(file: String, bytes: String) -> String
   File.write(file, bytes)
   "#{File.hex(file, 4)} #{http.sniff(file) || "nothing"}"
 end
+
 puts kind(file, "GIF89a...")
 puts kind(file, "GIF8")
 puts kind(file, "RIFF1234WEBPVP8 ")

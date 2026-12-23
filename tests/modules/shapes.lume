@@ -1,14 +1,18 @@
 require "./deep/units"
+
 struct Box
   side: Float
+
   def area
     square(side)
   end
 end
+
 enum Mark
   Tick(n: Int)
   Cross
 end
+
 def broken(n: Int) -> Int
   10 / n
 end

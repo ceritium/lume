@@ -3,23 +3,28 @@ interface Priced
   def price -> Float
   def label(prefix: String) -> String
 end
+
 struct Book
   title: String
   # A field is as good as a method without parameters.
   price: Float
+
   def label(prefix: String) -> String
     prefix + title
   end
 end
+
 enum Ticket
   Child
   Adult(name: String)
+
   def price -> Float
     case self
     when Child then 5.0
     when Adult(_) then 10.5
     end
   end
+
   def label(prefix: String) -> String
     prefix + case self
     when Child then "child"
@@ -27,12 +32,15 @@ enum Ticket
     end
   end
 end
+
 def with_tax(x: Priced) -> Float
   x.price * 1.5
 end
+
 def total(list: [Priced]) -> Float
   list.map { |x| with_tax(x) }.sum
 end
+
 def dearest(list: [Priced]) -> Priced?
   best: Priced? = nil
   list.each do |x|
@@ -40,6 +48,7 @@ def dearest(list: [Priced]) -> Priced?
   end
   best
 end
+
 puts with_tax(Book.new("Emma", 10.0))
 puts total([Ticket.Child, Ticket.Adult("Ana")])
 puts dearest([Book.new("a", 1.0), Book.new("b", 3.0), Book.new("c", 2.0)])
@@ -52,13 +61,16 @@ puts best.label("for ") if best
 interface Ordered
   def before?(other: Ordered) -> Bool
 end
+
 struct Version
   major: Int
   minor: Int
+
   def before?(other: Version) -> Bool
     major < other.major || major == other.major && minor < other.minor
   end
 end
+
 def insert_sort(list: [Ordered]) -> [Ordered]
   out: [Ordered] = []
   list.each do |x|
@@ -72,6 +84,7 @@ def insert_sort(list: [Ordered]) -> [Ordered]
   end
   out
 end
+
 puts insert_sort([Version.new(2, 1), Version.new(1, 9), Version.new(2, 0)])
 
 # Methods that modify, that take blocks and those of types of the language.
@@ -79,15 +92,19 @@ interface Counter
   def add!(n: Int)
   def each_step(&block: Int -> Nil)
 end
+
 struct Steps
   done: [Int]
+
   def add!(n: Int)
     self.done.push!(n)
   end
+
   def each_step(&block: Int -> Nil)
     done.each { |n| yield n }
   end
 end
+
 def twice(c: Counter, n: Int) -> Counter
   copy = c
   copy.add!(n)
@@ -95,15 +112,19 @@ def twice(c: Counter, n: Int) -> Counter
   copy.each_step { |x| puts "step #{x}" }
   copy
 end
+
 steps = Steps.new([1])
 puts twice(steps, 7)
 puts steps
+
 interface Sized
   def size -> Int
 end
+
 def longest(a: Sized, b: Sized) -> Sized
   if a.size > b.size then a else b end
 end
+
 puts longest("abc", "de")
 puts longest([1], [2, 3])
 
@@ -112,5 +133,6 @@ def show(x: Priced, y: Sized, z: T, &block: Priced -> T) -> [T]
   puts "#{x.price} #{y.size}"
   [z, yield x]
 end
+
 puts show(Book.new("d", 4.0), "four", "z") { |b| b.title }
 puts (1..2).par_map { |i| with_tax(Book.new("p", i.to_f)) }

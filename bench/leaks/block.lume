@@ -8,6 +8,7 @@ def pick(words: [String], &block: String -> String) -> String
   end
   "none"
 end
+
 i = 0
 size = 0
 while i < 300_000

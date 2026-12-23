@@ -3,6 +3,7 @@ struct Item
   price: Float
   tags: [String]
 end
+
 xs = [5, 3, 9, 1]
 puts "#{xs.sort} #{xs.reverse} #{xs}"
 puts "#{[2.5, -1.0, 0.0].sort} #{["b", "ñ", "a", "B"].sort}"

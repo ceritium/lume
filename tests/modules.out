@@ -5,4 +5,4 @@
 José 1 nil nil
 15
 division by zero
-error: modules/shapes.lume: line 13: division by zero
+error: modules/shapes.lume: line 17: division by zero

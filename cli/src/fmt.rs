@@ -341,7 +341,29 @@ fn arrange(items: &[Item], change: &[usize]) -> Vec<Item> {
     let places: Vec<usize> = drop.iter().scan(0, |n, d| { *n += usize::from(!d); Some(*n - usize::from(!d)) }).collect();
     let mut kept: Vec<Item> = out.into_iter().zip(&drop).filter(|(_, d)| !**d).map(|(i, _)| i).collect();
     kept.iter_mut().for_each(|i| i.pair = i.pair.map(|(p, k)| (places[p], k)));
+    separate(&mut kept);
     kept
+}
+
+/// Leaves a blank line around each definition of several lines.
+fn separate(items: &mut [Item]) {
+    for i in 0..items.len() {
+        let Some((end, _)) = items[i].pair.filter(|p| p.0 > i) else { continue };
+        if !items[i].any(&["def", "struct", "enum", "interface"]) || items[i + 1..=end].iter().all(|n| n.breaks == 0) {
+            continue;
+        }
+        // The comments right above it go with it.
+        let mut first = i;
+        while first > 0 && items[first].breaks == 1 && items[first - 1].comment && (first == 1 || items[first - 1].breaks > 0) {
+            first -= 1;
+        }
+        let next = (end + 1..items.len()).find(|n| items[*n].breaks > 0);
+        for n in std::iter::once(first).chain(next) {
+            if items[n].breaks > 0 {
+                items[n].breaks = items[n].breaks.max(2);
+            }
+        }
+    }
 }
 
 /// Whether there is a space between `a` and `b`, words of the same line.

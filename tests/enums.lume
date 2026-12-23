@@ -4,20 +4,25 @@ enum Payment
   Transfer(iban: String, days: Int)
   Split(parts: [Float], who: [String], fee: Float?)
 end
+
 enum Color
   Red
   Green
 end
+
 enum Box
   Full(p: Payment, at: {x: Int, y: Float})
   Hollow
 end
+
 struct Order
   id: Int
   payment: Payment
+
   def pay!(p: Payment)
     self.payment = p
   end
+
   def label
     case payment
     when Cash then "#{id} cash"
@@ -38,6 +43,7 @@ def describe(p: Payment) -> String
     "#{parts.sum} from #{who} fee #{fee || 0.0}"
   end
 end
+
 def fee(p: Payment) -> Float?
   case p
   when Cash, Card then nil

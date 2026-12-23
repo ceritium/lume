@@ -3,14 +3,17 @@ struct Point
   x: Int
   name: String
 end
+
 struct Line
   points: [Point]
   color: String?
 end
+
 enum Tree
   Leaf(n: Int, tag: String?)
   Node(kids: [Tree], w: Float)
 end
+
 puts [1, 2] == [1, 2]
 puts [1, 2] != [1, 2]
 puts [1, 2] == [1, 2, 3]
@@ -77,6 +80,7 @@ def index_of(list: [T], wanted: T) -> Int?
   end
   nil
 end
+
 puts index_of([Point.new(1, "a"), Point.new(2, "b")], Point.new(2, "b"))
 puts index_of(["a", "b"], "z")
 puts [[1], [2, 3]].include?([2, 3])

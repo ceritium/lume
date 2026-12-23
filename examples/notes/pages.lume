@@ -14,6 +14,7 @@ def layout(body: String) -> String
     </html>
   HTML
 end
+
 def notes_page(name: String, items: String) -> String
   layout(<<~HTML)
     <h1>Notes of #{name.escape_html}</h1>
@@ -22,6 +23,7 @@ def notes_page(name: String, items: String) -> String
     <form method="post" action="/logout"><button>Log out</button></form>
   HTML
 end
+
 def login_page(problem: String) -> String
   layout(<<~HTML)
     <h1>Notes</h1>
