@@ -1,7 +1,7 @@
 # The website of Lume: its documentation and a place to try it. Run it from here with:
 #   RUNNER=./run.sh lume run
 # RUNNER is the program that runs the code of visitors, which comes in its input. Without
-# it nobody can run anything. run.sh does not isolate that code: it is only for your machine.
+# it there is no playground. run.sh does not isolate that code: it is only for your machine.
 import cache
 import http
 import json
@@ -47,20 +47,24 @@ struct Site
     docs.read("#{name}.md") || raise("there is no #{name}.md")
   end
 
+  def play? -> Bool
+    !runner.empty?
+  end
+
   def home -> http.Response
     sections = self.text("home").split("\n---\n").map { |s| markdown.html(s) }
-    http.html(render("views/home", sections: sections, sample: samples.read("shapes.lume") || ""))
+    http.html(render("views/home", sections: sections, sample: samples.read("shapes.lume") || "", output: samples.read("shapes.out") || "", play: self.play?))
   end
 
   def doc(slug: String) -> http.Response
     at = (0...pages.size).find { |i| pages[i].slug == slug }
     return self.missing if at == nil
     after = if at + 1 < pages.size then pages[at + 1] else nil end
-    http.html(render("views/doc", page: pages[at], pages: pages, body: markdown.html(self.text(slug)), after: after))
+    http.html(render("views/doc", page: pages[at], pages: pages, body: markdown.html(self.text(slug)), after: after, play: self.play?))
   end
 
   def missing -> http.Response
-    page = http.html(render("views/missing"))
+    page = http.html(render("views/missing", play: self.play?))
     page.status = 404
     page
   end
@@ -69,7 +73,6 @@ struct Site
   def run(req: http.Request, mode: String) -> http.Response
     # Pages of other sites cannot send this header, so they cannot run code here.
     return http.respond(403, "text/plain", "") if req.headers["x-lume"] != "1"
-    return http.json(Ran.new("The playground is not available now.").to_json) if runner.empty?
     return http.json(Ran.new("This program is too long.").to_json) if req.body.size > 20_000
     if cache.increment("run #{req.remote_ip}", 60.0) > 20
       return http.json(Ran.new("These are many programs for a minute. Try again later.").to_json)
@@ -82,11 +85,11 @@ struct Site
   def answer(req: http.Request) -> http.Response
     r = http.router(req)
     return self.home if r.match!("GET /")
-    return http.html(render("views/play", sample: samples.read("greetings.lume") || "")) if r.match!("GET /play")
+    return http.html(render("views/play", sample: samples.read("greetings.lume") || "")) if self.play? && r.match!("GET /play")
     return http.redirect("/docs/start") if r.match!("GET /docs")
     return self.doc(r.param("slug")) if r.match!("GET /docs/:slug")
-    return self.run(req, "run") if r.match!("POST /run")
-    return self.run(req, "fmt") if r.match!("POST /format")
+    return self.run(req, "run") if self.play? && r.match!("POST /run")
+    return self.run(req, "fmt") if self.play? && r.match!("POST /format")
     file = if req.verb == "GET" then assets.file(req.path) else nil end
     file || self.missing
   end

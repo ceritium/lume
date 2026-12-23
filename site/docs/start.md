@@ -55,5 +55,3 @@ Brais spent 40.0
 ```
 
 `best` returns an `Order?`, because the list can be empty. Without the `if order`, this program does not compile.
-
-Every example with a **Try it** button can be changed and run in the [playground](/play).

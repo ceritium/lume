@@ -9,6 +9,8 @@
 native code, no garbage collector, parallel work without data races, and a console to look
 inside while it runs.
 
+**[Website and documentation](https://ceritium.github.io/lume/)**
+
 ```ruby
 enum Shape
   Circle(radius: Float)
@@ -419,6 +421,9 @@ several. It compares the program before and after, and never writes a file that 
 `site/` has the documentation and a playground, and is a Lume program. `cd site && RUNNER=./run.sh
 lume run` serves it on port 3000. `run.sh` runs the code of the playground without isolating
 it, so it is only for your own machine.
+
+`site/pages.py` saves the site as files, without the playground, and a workflow publishes them
+in GitHub Pages when `site/` changes.
 
 ## Not there yet
 
