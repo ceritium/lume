@@ -440,6 +440,10 @@ natives! {
         let file = c.str(0);
         match c.io(file, crate::embed::digest(file)) { Ok(s) => c.ret_str(&s), Err(e) => e }
     }
+    rt_n_http_read(c) {
+        let file = c.str(0);
+        match c.io(file, crate::embed::text(file)) { Ok(s) => c.ret_str(&s), Err(e) => e }
+    }
     rt_n_file_list(c) {
         let path = c.str(0);
         let names = std::fs::read_dir(path).and_then(|d| {

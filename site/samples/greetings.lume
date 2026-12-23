@@ -1,0 +1,2 @@
+names = ["Ana", "Brais", "Carme"]
+names.each { |name| puts "Hello, #{name}" }

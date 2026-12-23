@@ -1,0 +1,98 @@
+# Web
+
+## A server
+
+The package `http` is part of Lume. Each request runs in a task of its own, over all the cores.
+
+```lume
+import http
+
+http.serve(3000) do |req|
+  case req.path
+  when "/" then http.html("<h1>Hello #{(req.query["name"] || "you").escape_html}</h1>")
+  else http.static("public", req.path) || http.not_found
+  end
+end
+```
+
+`req` has `verb`, `path`, `query`, `form`, `headers`, `body`, `files` and `cookie(name)`. The server has no TLS, so on the internet it needs a proxy in front.
+
+## Addresses with parts that change
+
+```lume
+import http
+
+def handle(req: http.Request) -> http.Response
+  r = http.router(req)
+  return http.text("home") if r.match!("GET /")
+  return http.text("article #{r.param("slug")}") if r.match!("GET /news/:slug")
+  http.not_found
+end
+
+http.serve(3000) { |req| handle(req) }
+```
+
+## Templates
+
+`hello.html.elume` is HTML with Lume inside, and becomes a function of the program:
+
+```html
+<%# locals: (name: String, tags: [String] = []) %>
+<h1>Hello <%= name %></h1>
+<% tags.each do |tag| %>
+  <a href="/tags/<%= tag %>"><%= tag %></a>
+<% end %>
+```
+
+```ruby
+http.html(render("views/hello", name: "Ana"))
+```
+
+The compiler follows the HTML. A tag without its end, a local that is missing and a value that can be `nil` are errors with their line. It also escapes each value for the place where it is: text, attribute, address, `<script>` or `<style>`.
+
+## Files inside of the program
+
+`http.embed` puts a folder in the binary, so a site is a single file:
+
+```ruby
+assets = http.embed("../public")
+assets.file(req.path) || http.not_found
+```
+
+## JSON
+
+Types convert to JSON and from it.
+
+```lume
+import json
+
+struct Order
+  name: String
+  total: Float
+end
+
+order = Order.from_json("{\"name\": \"book\", \"total\": 12.5}")
+puts order.name
+puts [order].to_json
+
+data = json.parse("{\"user\": {\"tags\": [\"new\"]}}")
+puts data.get("user").get("tags").at(0).text || "none"
+```
+
+```output
+book
+[{"name":"book","total":12.5}]
+new
+```
+
+## Asking others
+
+```lume
+import http
+
+res = http.get("https://example.com/", timeout: 5.0)
+puts res.status
+puts res.body if res.ok?
+```
+
+A status such as 404 is not an error. No answer, or a certificate that is not valid, is.

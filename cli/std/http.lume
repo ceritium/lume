@@ -189,6 +189,14 @@ struct Assets
     end
   end
 
+  # What a text file has inside.
+  def read(path: String) -> String?
+    file = Runtime.http_find(folder, path)
+    if file
+      Runtime.http_read(file)
+    end
+  end
+
   # The SHA-256 of a file in hexadecimal, for addresses that change with it.
   def digest(path: String) -> String?
     file = Runtime.http_find(folder, path)

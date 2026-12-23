@@ -140,6 +140,7 @@ so that a site is a single file:
     assets = http.embed("../public")   # from the folder of this file
     assets.file(req.path) || http.not_found
     assets.digest("site.css")          # for addresses that change with the file
+    assets.read("about.md")            # its text, or nil
 
     import sql
     db = sql.open("sqlite:shop.db")     # or postgres://user@host/shop
@@ -356,6 +357,12 @@ There are no options. As in gofmt, you decide where lines end, and the rest is
 decided: indentation, spaces, a blank line around each definition, comments side by
 side, `&&` instead of `and`, and blocks with braces in one line and `do ... end` in
 several. It compares the program before and after, and never writes a file that would do something else.
+
+## Website
+
+`site/` has the documentation and a playground, and is a Lume program. `cd site && RUNNER=./run.sh
+lume run` serves it on port 3000. `run.sh` runs the code of the playground without isolating
+it, so it is only for your own machine.
 
 ## Not there yet
 

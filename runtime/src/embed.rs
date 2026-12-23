@@ -93,3 +93,9 @@ pub(crate) fn digest(file: &str) -> std::io::Result<String> {
         None => Ok(hex(&sha256(&std::fs::read(file)?))),
     }
 }
+pub(crate) fn text(file: &str) -> std::io::Result<String> {
+    match get(file) {
+        Some(f) => String::from_utf8(f.data.into()).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "not text in UTF-8")),
+        None => std::fs::read_to_string(file),
+    }
+}

@@ -1,0 +1,28 @@
+<%# locals: (title: String, kind: String) %>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title><%= title %></title>
+  <meta name="description" content="Lume is an experimental compiled language that reads like Ruby: native code, no garbage collector, parallel work without data races and a live console.">
+  <link rel="icon" href="/flame.svg">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body class="<%= kind %>">
+  <header class="top">
+    <a class="logo" href="/"><img src="/flame.svg" alt="" width="22" height="28">Lume</a>
+    <nav>
+      <a href="/docs/start">Docs</a>
+      <a href="/play">Playground</a>
+      <a href="https://github.com/ceritium/lume">GitHub</a>
+    </nav>
+  </header>
+<%= yield %>
+  <footer class="bottom">
+    <p>Lume means fire in Galician. It is an experiment, so do not use it for anything that matters.</p>
+    <p>This site is a program written in Lume. <a href="https://github.com/ceritium/lume/tree/main/site">Look at its code</a>.</p>
+  </footer>
+</body>
+</html>

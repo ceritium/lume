@@ -88,6 +88,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "http_request", &["String", "String", "String", "[String]", "Float", "String", "String", "Int"], "[String]", "rt_n_http_request"),
     n("Runtime", "http_find", &["String", "String"], "String?", "rt_n_http_find"),
     n("Runtime", "http_digest", &["String"], "String", "rt_n_http_digest"),
+    n("Runtime", "http_read", &["String"], "String", "rt_n_http_read"),
     n("Runtime", "sql_open", &["String"], "Int", "rt_n_sql_open"),
     n("Runtime", "sql_pin", &["Int"], "Int", "rt_n_sql_pin"),
     n("Runtime", "sql_close", &["Int"], "Nil", "rt_n_sql_close"),

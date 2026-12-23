@@ -1,0 +1,29 @@
+<%# locals: (sections: [String], sample: String) %>
+<%= render "layout", title: "Lume, a compiled language that reads like Ruby", kind: "home" do %>
+<main>
+  <section class="hero">
+    <img class="fire" src="/fire.svg" alt="">
+    <div class="pitch">
+      <h1>Written by agents. Readable by you.</h1>
+      <p>Lume is a compiled language that reads like Ruby. Native code, no garbage collector, parallel work without data races, and a console to look inside while it runs.</p>
+      <p class="links"><a class="button" href="/docs/start">Get started</a> <a href="/play">Open the playground</a></p>
+    </div>
+    <%= render "editor", code: sample %>
+  </section>
+  <% sections.each do |section| %>
+    <section class="point"><%== section %></section>
+  <% end %>
+  <section class="numbers">
+    <h2>Close to Go, with less memory</h2>
+    <p>Time and peak memory of 50,000 tasks that build a piece of HTML each, as a web server would. It is the program <code>requests</code> of the repository: Lume and Go use every core, and Ruby one. Apple M1, best of three runs, one for Ruby.</p>
+    <table>
+      <tbody>
+      <tr><th>Lume</th><td><svg aria-hidden="true"><rect width="8.9%" height="22" rx="3"/></svg> 0.54 s</td><td>3.2 MB</td></tr>
+      <tr><th>Go</th><td><svg aria-hidden="true"><rect width="7.1%" height="22" rx="3"/></svg> 0.43 s</td><td>15.8 MB</td></tr>
+      <tr><th>Ruby</th><td><svg aria-hidden="true"><rect width="100.0%" height="22" rx="3"/></svg> 6.06 s</td><td>18.0 MB</td></tr>
+      </tbody>
+    </table>
+    <p><a href="/docs/memory">How the memory works, and the other programs</a></p>
+  </section>
+</main>
+<% end %>

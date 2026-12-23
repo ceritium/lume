@@ -1,0 +1,131 @@
+# Types of your own
+
+## Structs
+
+A struct is a value, like a number. There are no classes and no inheritance.
+
+```lume
+struct Order
+  id: Int
+  total: Float
+  paid: Bool = false
+
+  def discount!(part: Float)
+    self.total = total * (1 - part)
+  end
+end
+
+order = Order.new(1, 80.0)
+sale = order
+sale.discount!(0.5)
+puts order.total
+puts sale.total
+```
+
+```output
+80.0
+40.0
+```
+
+`sale` is a copy, so the original does not change. A method that modifies its struct has to end in `!`.
+
+## Enums
+
+A value is always one of the variants, which can have fields. `case` has to cover them all: add a variant, and the compiler shows every place that forgot about it.
+
+```lume
+enum Payment
+  Cash
+  Card(last4: String)
+  Transfer(iban: String)
+end
+
+def about(payment: Payment) -> String
+  case payment
+  when Cash then "cash"
+  when Card(last4) then "card ending in #{last4}"
+  when Transfer(iban) then "transfer from #{iban}"
+  end
+end
+
+puts about(Payment.Card("4242"))
+puts about(Payment.Cash)
+```
+
+```output
+card ending in 4242
+cash
+```
+
+## Interfaces
+
+An interface says what a value can do. A type has it by having the methods, without declaring it.
+
+```lume
+interface Priced
+  def price -> Float
+end
+
+struct Book
+  price: Float
+end
+
+struct Menu
+  dishes: Int
+
+  def price -> Float
+    dishes * 9.5
+  end
+end
+
+def label(item: Priced) -> String
+  "#{item.price} euros"
+end
+
+puts label(Book.new(20.0))
+puts label(Menu.new(2))
+```
+
+```output
+20.0 euros
+19.0 euros
+```
+
+## Types that each use decides
+
+A capital letter stands for any type.
+
+```lume
+struct Page[T]
+  items: [T]
+  number: Int = 1
+end
+
+def last_of(page: Page[T]) -> T?
+  page.items.last
+end
+
+puts last_of(Page.new(["a", "b"])) || "empty"
+puts last_of(Page.new([1, 2, 3])) || 0
+```
+
+```output
+b
+3
+```
+
+## Tuples
+
+For a few values together without giving them a name.
+
+```lume
+point = {x: 3, y: 4}
+puts point.x + point.y
+pair = {"ana", 31}
+puts pair[0]
+```
+
+```output
+7
+ana
+```

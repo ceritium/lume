@@ -191,6 +191,7 @@ site = web.embed("../public")
 other = web.embed("../other")
 web.serve(0) { |req|
   next web.text(site.digest(req.query["of"] || "") || "none") if req.path == "/digest"
+  next web.text(site.read(req.query["of"] || "") || "none") if req.path == "/read"
   site.file(req.path) || other.file(req.path) || web.not_found
 }
 """)
@@ -213,6 +214,9 @@ for command in [[lume, "run", SOURCE], [binary]]:
         status, head, body = get(port, "/big.bin", verb="HEAD")
         expect("embedded HEAD", (status, "content-length: 1048576" in head, body), (200, True, b""))
         expect("digest", get(port, "/digest?of=big.bin")[2].decode(), hashlib.sha256(photo).hexdigest())
+        expect("read", get(port, "/read?of=index.html")[2], b"<p>home")
+        expect("read nothing", get(port, "/read?of=nope")[2], b"none")
+        expect("read what is not text", get(port, "/read?of=big.bin")[0], 500)
         expect("no digest", get(port, "/digest?of=nope")[2], b"none")
         if command != [binary]:
             with open(os.path.join(tmp, "app/other/css/x.css"), "w") as f:

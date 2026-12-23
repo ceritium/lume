@@ -1,0 +1,14 @@
+<%# locals: (code: String = "") %>
+<div class="editor">
+  <div class="code">
+    <pre aria-hidden="true"><code></code></pre>
+    <textarea id="code" aria-label="Lume program" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"><%= code %></textarea>
+  </div>
+  <div class="actions">
+    <button id="run" type="button">Run</button>
+    <button id="format" type="button" class="quiet">Format</button>
+    <button id="share" type="button" class="quiet">Copy link</button>
+    <span id="state" role="status"></span>
+  </div>
+  <pre id="output" class="output" aria-live="polite" tabindex="0" aria-label="Output"></pre>
+</div>

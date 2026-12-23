@@ -1,0 +1,74 @@
+# Standard library
+
+Each package needs its `import`.
+
+| Package | What it does |
+| --- | --- |
+| `http` | [Server and client](/docs/web) |
+| `sql` | [SQLite and PostgreSQL](/docs/databases) |
+| `json` | JSON of unknown shape |
+| `time` | Dates and time zones |
+| `crypto` | Passwords, tokens and signatures |
+| `markdown` | Markdown to safe HTML |
+| `xml` | Reads XML with data, such as feeds |
+| `process` | Runs other programs |
+| `base64` | Base64 and hexadecimal |
+| `png` | Writes images |
+
+Without an import there are `File`, `puts`, `gets`, `env`, `arguments`, `now`, `clock`, `random` and `sleep`.
+
+## Dates
+
+```lume
+import time
+
+day = time.parse("23/12/2026", "%d/%m/%Y")
+if day
+  puts day.add(months: 1, days: -1).format("%d/%m/%Y")
+end
+```
+
+```output
+22/01/2027
+```
+
+## Markdown
+
+```lume
+import markdown
+
+puts markdown.html("Some *text* with a [link](https://example.com).")
+```
+
+```output
+<p>Some <em>text</em> with a <a href="https://example.com">link</a>.</p>
+
+```
+
+It is safe with text from anybody. This documentation is Markdown that a Lume program shows with it.
+
+## Files
+
+```lume
+File.write("notes.txt", "one\ntwo\n")
+File.append("notes.txt", "three\n")
+puts File.read("notes.txt").strip.split("\n").size
+File.delete("notes.txt")
+puts File.exists?("notes.txt")
+```
+
+```output
+3
+false
+```
+
+## Other programs
+
+```lume
+import process
+
+res = process.run(["echo", "hello"], timeout: 5.0)
+puts res.output if res.ok?
+```
+
+No shell reads the arguments, so text from anywhere is safe there.
