@@ -105,3 +105,7 @@ assert res.status == 303
   nobody keeps a copy.
 - An error is a line in the output and a page with status 500 that tells nothing.
 - Without `secret`, sessions end when the program does.
+
+## License
+
+[MIT](LICENSE).
