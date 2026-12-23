@@ -95,8 +95,8 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   deprecated it because it has no post-quantum algorithms.
 - It trusts the authorities of the machine, which it updates, or those of the file
   in `SSL_CERT_FILE`. There is no way to skip the check of a certificate.
-- It is a crate of its own, so that programs without `import http` stay as small as
-  before. With it they grow 0.7 MB, and 2.9 MB when they make requests.
+- It is a crate of its own, so that only programs that make requests grow, by 2.9 MB.
+  This also needs that functions that nobody calls are checked but not compiled.
 - It returns the same `Response` as the server. A status such as 404 is not an error.
 - Redirects are not followed: a program that sends a token, or takes an address from
   its users, has to decide where it goes.
