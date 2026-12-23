@@ -1,4 +1,4 @@
-import sql
+REQUIRESimport sql
 import web
 
 struct TYPE
@@ -11,7 +11,7 @@ def ROWS(db: sql.Db) -> web.Table[TYPE]
 end
 
 # What visitors sent, with what is wrong with it in the form.
-def read_ROW(form: web.Form, id: Int) -> {TYPE, web.Form}
+def read_ROW(form: web.Form, id: IntOWNERS) -> {TYPE, web.Form}
   checked = form
   ROW = TYPE.new(id, READ)
   {ROW, checked}

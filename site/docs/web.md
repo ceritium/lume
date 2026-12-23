@@ -31,7 +31,12 @@ The types are `String`, `Text`, `Int`, `Float` and `Bool`. Everything it writes 
 lume exec web generate accounts
 ```
 
-It adds pages to create one, log in and log out. From then on, every resource asks for it.
+It adds pages to create one, log in and log out. From then on, every resource asks for it, and rows can belong to a user or to another resource:
+
+```sh
+lume exec web generate task name:String user:User      # each user only sees their own
+lume exec web generate step name:String task:Task      # in the page of its task
+```
 
 ## A server
 

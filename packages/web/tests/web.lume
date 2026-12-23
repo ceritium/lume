@@ -122,6 +122,9 @@ end
 test "paths and numbers" do
   c = web.Context.new(http.Request.new("GET", "/notes/3", {}, {}, "", {}, []), web.app(sql.open("sqlite::memory:")), {}, nil)
   assert c.under?("/notes") && c.under?("/notes/3") && !c.under?("/note")
+  assert c.parent("/notes", "comments") == 0
+  c.req.path = "/notes/3/comments/7"
+  assert c.parent("/notes", "comments") == 3 && c.parent("/notes", "photos") == 0 && c.parent("/note", "comments") == 0
   form = web.Form.new({"price" => " 2.5 ", "size" => "x"})
   assert form.float!("price") == 2.5
   assert form.ok?

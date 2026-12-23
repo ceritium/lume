@@ -115,11 +115,11 @@ try:
             sys.exit(f"packages/web with PostgreSQL: {models.stdout}{models.stderr}")
         # And a site that it generates.
         web = os.path.abspath("../packages/web")
-        for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"], ["generate", "accounts"]):
+        for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"], ["generate", "accounts"], ["generate", "task", "name:String", "user:User"], ["generate", "step", "name:String", "done:Bool", "task:Task"]):
             subprocess.run([LUME, "run", f"{web}/src/main.lume", *args], cwd=tmp if args[0] == "new" else f"{tmp}/site", check=True, stdout=subprocess.DEVNULL)
-        for name in ("notes", "accounts"):
+        for name in ("notes", "accounts", "tasks", "steps"):
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", name], check=True)
-        for name, change in (("lume.toml", lambda t: t[:t.index("web = ")] + f'web = {{ path = "{web}" }}\n'), *((f"tests/{db}.lume", lambda t, db=db: t.replace("sqlite::memory:", f"postgres://lume@/{db}?host={tmp}")) for db in ("notes", "accounts"))):
+        for name, change in (("lume.toml", lambda t: t[:t.index("web = ")] + f'web = {{ path = "{web}" }}\n'), *((f"tests/{db}.lume", lambda t, db=db: t.replace("sqlite::memory:", f"postgres://lume@/{db}?host={tmp}")) for db in ("notes", "accounts", "tasks", "steps"))):
             with open(f"{tmp}/site/{name}") as f:
                 text = change(f.read())
             with open(f"{tmp}/site/{name}", "w") as f:

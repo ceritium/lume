@@ -1,0 +1,132 @@
+# What a resource belongs to: a user, who is the only one that sees it, or another resource,
+# in whose pages it is.
+
+struct Parent
+  row: String
+  rows: String
+  type: String
+  owned: Bool
+  # What it belongs to itself, if anything.
+  above: String?
+end
+
+# As its routes say: def comment_routes(c: web.Context, user: User, note: Note, path: String)
+def read_parent(row: String, type: String) -> Parent
+  file = "src/routes/#{plural(row)}.lume"
+  raise "there is no #{file}: generate #{row} before what belongs to it" if !File.exists?(file)
+  start = "def #{row}_routes(c: web.Context"
+  line = File.read(file).split("\n").find { |l| l.starts_with?(start) } || raise("#{file} needs a line that starts with `#{start}`")
+  names = line.split("(")[1].split(")")[0].split(", ").map { |p| p.split(":")[0] }
+  Parent.new(row, plural(row), type, names.include?("user"), names.find { |n| !["c", "user", "path"].include?(n) })
+end
+
+# Where the pages of a resource are, in a string of Lume.
+def path_of(rows: String, above: String?) -> String
+  if above then "\#{path}/#{rows}" else "/#{rows}" end
+end
+
+# The condition for the rows that a request can reach, and its values.
+def scope(owned: Bool, above: String?, first: Int) -> {[String], [String]}
+  conditions: [String] = []
+  values: [String] = []
+  if owned
+    conditions.push!("user_id = $#{first}")
+    values.push!("user.id")
+  end
+  if above
+    conditions.push!("#{above}_id = $#{first + values.size}")
+    values.push!("#{above}.id")
+  end
+  {conditions, values}
+end
+
+# The code that finds one.
+def find(rows: String, owned: Bool, above: String?, id: String) -> String
+  conditions, values = scope(owned, above, 2)
+  return "#{rows}(c.db).find(#{id})" if values.empty?
+  "#{rows}(c.db).first(\"id = $1 and #{conditions.join(" and ")}\", #{id}, #{values.join(", ")})"
+end
+
+def list(r: Resource) -> String
+  conditions, values = scope(r.owned, above(r), 1)
+  conditions.push!("1 = 1") if values.empty?
+  "#{r.rows}(c.db).where(#{(["\"#{conditions.join(" and ")} order by id desc\""] + values).join(", ")})"
+end
+
+# The names of what it belongs to.
+def owners(r: Resource) -> [String]
+  names: [String] = []
+  names.push!("user") if r.owned
+  parent = r.parent
+  names.push!(parent.row) if parent
+  names
+end
+
+def above(r: Resource) -> String?
+  parent = r.parent
+  if parent then parent.row else nil end
+end
+
+# What the routes of the parent need to reach those of the child.
+def child_routes(r: Resource, p: Parent) -> [String]
+  path = path_of(p.rows, p.above)
+  arguments = "c, #{if r.owned then "user, " else "" end}#{p.row}, \"#{path}/\#{#{p.row}.id}\""
+  asks = r.owned && !p.owned
+  lines = [
+    "  #{p.row} = #{find(p.rows, p.owned, p.above, "c.parent(\"#{path}\", \"#{r.rows}\")")}",
+    "  return #{r.row}_routes(#{arguments}) if #{p.row}#{if asks then " && user" else "" end}",
+  ]
+  if asks then ["  user = current_user(c)"] + lines else lines end
+end
+
+# The page of the parent has a link to them.
+def child_link(source: String, r: Resource, p: Parent) -> String
+  path = path_of(p.rows, p.above).replace("\#{path}", "<%= path %>")
+  form = "<form method=\"post\" action=\"#{path}/<%= #{p.row}.id %>/delete\">"
+  changed(source, form, "<p><a href=\"#{path}/<%= #{p.row}.id %>/#{r.rows}\">#{title(r.rows)}</a></p>\n#{form}", "src/views/#{p.rows}/show.html.elume")
+end
+
+# ---- for the test ----
+
+# Creates the rows that the first one of a child needs, all of them with the id 1.
+def samples(p: Parent) -> [String]
+  above = p.above
+  rows = ["#{p.rows}(app.db).insert(#{p.type}.new(#{model_values(p).join(", ")}))"]
+  if above then samples(read_parent(above, camel(above))) + rows else rows end
+end
+
+def model_values(p: Parent) -> [String]
+  file = "src/models/#{p.row}.lume"
+  lines = File.read(file).split("\n")
+  start = lines.index("struct #{p.type}") || raise("#{file} has no struct #{p.type}")
+  values: [String] = []
+  lines.drop(start + 1).each do |line|
+    parts = line.strip.split(": ")
+    break if line == "end" || line.starts_with?("  def ") || line.include?(" = ")
+    values.push!(sample(parts[0], parts[1], file)) if parts.size == 2 && !line.strip.starts_with?("#")
+  end
+  values
+end
+
+def sample(name: String, type: String, file: String) -> String
+  return "0" if name == "id"
+  return "nil" if type.ends_with?("?")
+  case type
+  when "Int" then "1"
+  when "Float" then "1.0"
+  when "Bool" then "true"
+  when "String" then "\"milk\""
+  else raise "#{file}: there is no example of #{type} for the test"
+  end
+end
+
+# Where the test finds the rows, with all of its parents being the first one.
+def test_path(rows: String, above: String?) -> String
+  return "/#{rows}" if above == nil
+  p = read_parent(above, camel(above))
+  "#{test_path(p.rows, p.above)}/1/#{rows}"
+end
+
+def camel(name: String) -> String
+  name.split("_").map { |w| capital(w) }.join("")
+end

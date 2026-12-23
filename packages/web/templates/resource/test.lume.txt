@@ -2,18 +2,20 @@ require "./support/ask"
 
 app = open_app("sqlite::memory:")
 good = {SENT}
+BEFORE
 
 test "ROWS" do
-  assert ask(app, "GET", "/ROWS/new").status == 200
+  assert ask(app, "GET", "PATH/new").status == 200
 EMPTY
-  assert ask(app, "POST", "/ROWS", form: good).status == 303
+  assert ask(app, "POST", "PATH", form: good).status == 303
 WRONG
-  assert ask(app, "GET", "/ROWS").body.include?("/ROWS/1")
-  assert ask(app, "GET", "/ROWS/1").status == 200
-  assert ask(app, "GET", "/ROWS/1/edit").status == 200
+  assert ask(app, "GET", "PATH").body.include?("PATH/1")
+  assert ask(app, "GET", "PATH/1").status == 200
+  assert ask(app, "GET", "PATH/1/edit").status == 200
 CHECKED
-  assert ask(app, "POST", "/ROWS/1", form: good).status == 303
-  assert ask(app, "POST", "/ROWS/9", form: good).status == 404
-  assert ask(app, "POST", "/ROWS/1/delete").status == 303
-  assert ask(app, "GET", "/ROWS/1").status == 404
+  assert ask(app, "POST", "PATH/1", form: good).status == 303
+  assert ask(app, "POST", "PATH/9", form: good).status == 404
+OTHERS
+  assert ask(app, "POST", "PATH/1/delete").status == 303
+  assert ask(app, "GET", "PATH/1").status == 404
 end

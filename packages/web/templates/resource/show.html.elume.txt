@@ -1,7 +1,7 @@
-<%# locals: (c: web.Context, ROW: TYPE) %>
+<%# locals: (c: web.ContextLOCALS, ROW: TYPE) %>
 <%= render "../layout", c: c, title: "TITLE" do %>
 <h1>TITLE</h1>
 SHOW
-<form method="post" action="/ROWS/<%= ROW.id %>/delete"><button>Delete</button></form>
-<p><a href="/ROWS/<%= ROW.id %>/edit">Edit</a> <a href="/ROWS">All</a></p>
+<form method="post" action="PATH/<%= ROW.id %>/delete"><button>Delete</button></form>
+<p><a href="PATH/<%= ROW.id %>/edit">Edit</a> <a href="PATH">All</a></p>
 <% end %>

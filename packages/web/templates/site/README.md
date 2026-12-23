@@ -24,6 +24,11 @@ And this adds users, and asks for an account to use the rest:
 
     lume exec web generate accounts
 
+Rows can belong to a user, who is the only one that sees them, or to another resource:
+
+    lume exec web generate task name:String user:User
+    lume exec web generate step name:String task:Task
+
 It reads these variables: `PORT`, `DATABASE_URL` (`sqlite:FILE` or `postgres://...`),
 `SECRET`, which signs the sessions and has to be long and random, and `HTTPS=1` when there
 is a proxy with a certificate in front. Without `SECRET`, sessions end when the program does.
