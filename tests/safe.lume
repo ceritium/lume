@@ -1,0 +1,77 @@
+# `value&.name` is nil when the value is.
+struct Order
+  id: Int
+  note: String?
+  tags: [String]
+
+  def label(prefix: String, &block: String -> String) -> String
+    yield("#{prefix} #{id}")
+  end
+
+  def tag!(name: String)
+    self.tags.push!(name)
+  end
+
+  def short -> String?
+    note&.upcase
+  end
+end
+
+struct Shop
+  best: Order?
+
+  def tags -> Int
+    self.best&.tags&.size || 0
+  end
+end
+
+def find(orders: [Order], id: Int) -> Order?
+  puts "looking for #{id}"
+  orders.find { |o| o.id == id }
+end
+
+orders = [Order.new(1, "fragile", ["a"]), Order.new(2, nil, [])]
+
+# the value is evaluated once
+puts find(orders, 1)&.note
+puts find(orders, 9)&.id
+puts find(orders, 2)&.note&.size
+
+# what is optional inside does not become twice optional
+note: String? = find(orders, 1)&.note
+puts note || "none"
+
+# a variable, with arguments and a block
+first = orders.first
+none = orders.find { |o| o.id == 5 }
+puts first&.label("order") { |text| text + "!" }
+puts none&.label("order") { |text| text + "!" }
+puts first&.id == 1
+puts "#{none&.id || -1} #{first&.short} #{Shop.new(first).tags} #{Shop.new(nil).tags}"
+
+# one inside of another
+puts first&.label(none&.note || first.note || "x") { |text| text.reverse }
+
+# methods that change a variable, and values that are copies
+first&.tag!("new")
+none&.tag!("new")
+puts "#{first&.tags} #{orders[0].tags}"
+tags = first&.tags || [""]
+tags.push!("mine")
+puts "#{tags} #{first&.tags}"
+
+# `x` may not be there after the arguments
+def size(text: String?, other: Int) -> Int
+  (text&.size || 0) + other
+end
+
+# a loop that allocates more than 1 MB
+last: String? = nil
+sizes = 0
+60_000.times do |i|
+  last = if i % 3 == 0 then nil else "last #{i}" end
+  sizes += last&.upcase&.size || 0
+  sizes += ["x #{i}", "y"].find { |s| s.size > 1 }&.reverse&.size || 0
+end
+puts "#{sizes} #{last&.upcase} #{size(last, 1)}"
+puts (1..4).par_map { |i| orders.find { |o| o.id == i }&.note&.size || i }

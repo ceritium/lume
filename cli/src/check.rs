@@ -1276,6 +1276,47 @@ impl<'a> Checker<'a> {
         let ty = e.ty.clone();
         (t(Ty::Nil, line, TKind::Let(tmp, bx(consume(e)))), t(ty, line, TKind::Local(tmp)))
     }
+    fn not_nil(&mut self, ty: &Ty, from: &Expr, line: u32) -> Res<()> {
+        if !matches!(ty, Ty::Opt(_)) {
+            return Ok(());
+        }
+        match &from.kind {
+            // An `if` only remembers variables.
+            Kind::Name(n) if self.lookup(n).is_some() => err(line, format!("this {ty} may be nil: use it inside of 'if {n}', or give another value with '{n} || ...'")),
+            _ => err(line, format!("this {ty} may be nil: store it in a variable and check it with 'if', or give another value with '||'")),
+        }
+    }
+    /// `value&.name`, which is nil when the value is.
+    fn safe(&mut self, line: u32, value: &Expr, call: &Expr) -> Res<TExpr> {
+        let v = self.expr(value, None)?;
+        if !matches!(v.ty, Ty::Opt(_)) {
+            return err(line, format!("this {} is never nil: use . instead of &.", v.ty));
+        }
+        let Kind::Call { name, args, block, .. } = &call.kind else { unreachable!() };
+        let own = if let Kind::Name(n) = &value.kind { self.lookup(n) } else { None };
+        if name.ends_with('!') && own.is_none() {
+            return err(line, format!("{name} changes a value: store it in a variable first"));
+        }
+        self.f.scopes.push(HashMap::new());
+        let (first, var) = match own {
+            Some(var) => (t(Ty::Nil, line, TKind::Nil), var),
+            None => {
+                let ty = v.ty.clone();
+                let var = self.new_var(MAYBE, ty, VarKind::Local);
+                (t(Ty::Nil, line, TKind::Let(var, bx(consume(v)))), var)
+            }
+        };
+        self.f.scopes.last_mut().unwrap().insert(MAYBE.into(), var);
+        let before = self.f.known.clone();
+        self.f.known.insert(var);
+        let recv = if own.is_some() { value } else { &Expr { line, kind: Kind::Name(MAYBE.into()) } };
+        let some = self.call(line, Some(recv), name, args, block, None);
+        self.f.known = &self.f.known & &before;
+        self.f.scopes.pop();
+        let test = has_value(t(self.f.vars[var].ty.clone(), line, TKind::Local(var)));
+        let e = self.join(line, test, some?, t(Ty::Null, line, TKind::Empty), None)?;
+        Ok(t(e.ty.clone(), line, TKind::Seq(vec![first, e])))
+    }
     fn check_writable(&self, v: Var, line: u32) -> Res<()> {
         let info = &self.f.vars[v];
         if self.f.task_base.is_some_and(|b| v < b) {
@@ -1376,7 +1417,7 @@ impl<'a> Checker<'a> {
             }
             Kind::Call { recv: Some(r), name, args, block: None } if args.is_empty() => {
                 let mut p = self.place(r)?;
-                not_nil(&p.ty, e.line)?;
+                self.not_nil(&p.ty, r, e.line)?;
                 let Some((off, ty)) = field(&p.ty, name) else {
                     return err(e.line, format!("{} has no field '{name}'", p.ty));
                 };
@@ -1532,6 +1573,7 @@ impl<'a> Checker<'a> {
                 ok(Ty::Range, TKind::Range(bx(a), bx(b), *inclusive))
             }
             Kind::Index(a, i) => {
+                let from = a;
                 let a = self.expr(a, None)?;
                 if let (Ty::Array(_) | Ty::Str, Some(range)) = (&a.ty, self.slice(i)?) {
                     let ty = a.ty.clone();
@@ -1560,11 +1602,12 @@ impl<'a> Checker<'a> {
                         ok(ty.clone(), TKind::Field(bx(a), off))
                     }
                     other => {
-                        not_nil(&other, line)?;
+                        self.not_nil(&other, from, line)?;
                         err(line, format!("cannot index {other}"))
                     }
                 }
             }
+            Kind::Safe(value, call) => self.safe(line, value, call),
             Kind::Neg(a) => {
                 let a = self.expr(a, expected)?;
                 match a.ty {
@@ -2004,6 +2047,7 @@ impl<'a> Checker<'a> {
         Ok(Some(vec![from, to, t(Ty::Bool, i.line, TKind::Bool(*inclusive))]))
     }
     fn binary(&mut self, line: u32, op: &'static str, a: &Expr, b: &Expr) -> Res<TExpr> {
+        let sources = (a, b);
         if op == "&&" {
             let a2 = self.cond(a)?;
             return self.logic(line, op, a, a2, b);
@@ -2053,8 +2097,8 @@ impl<'a> Checker<'a> {
                 return Ok(t(Ty::Bool, line, TKind::Bin(op, bx(detach(a, [&b])), bx(b))));
             }
         }
-        not_nil(&a.ty, line)?;
-        not_nil(&b.ty, line)?;
+        self.not_nil(&a.ty, sources.0, line)?;
+        self.not_nil(&b.ty, sources.1, line)?;
         if let ("*", Ty::Str, Ty::Int) = (op, &a.ty, &b.ty) {
             return Ok(t(Ty::Str, line, TKind::Native("rt_n_repeat", vec![a, b])));
         }
@@ -2328,7 +2372,7 @@ impl<'a> Checker<'a> {
         }
         if name.ends_with('!') {
             let p = self.place(recv)?;
-            not_nil(&p.ty, line)?;
+            self.not_nil(&p.ty, recv, line)?;
             return match (&p.ty.clone(), name, args) {
                 (Ty::Array(elem), "push!", [(None, e)]) => {
                     let v = self.owned(e, Some(elem))?;
@@ -2351,7 +2395,7 @@ impl<'a> Checker<'a> {
         if name == CURSOR {
             return self.found(line, Cursor::Value(r.ty));
         }
-        not_nil(&r.ty, line)?;
+        self.not_nil(&r.ty, recv, line)?;
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
             return ok(ty, TKind::Field(bx(r), off));
         }
@@ -2693,12 +2737,6 @@ fn is_nil(p: &Pattern) -> bool {
 }
 fn without_nil(ty: &Ty) -> &Ty {
     if let Ty::Opt(t) = ty { t } else { ty }
-}
-fn not_nil(ty: &Ty, line: u32) -> Res<()> {
-    match ty {
-        Ty::Opt(_) => err(line, format!("this {ty} may be nil: store it in a variable x and use it inside 'if x'")),
-        _ => Ok(()),
-    }
 }
 /// The name of a parameter without the mark of those that are special.
 fn bare(name: &str) -> &str {

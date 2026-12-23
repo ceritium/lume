@@ -386,6 +386,10 @@ fn spaced(first: Option<&Item>, a: &Item, b: &Item) -> bool {
     if a.is("{") {
         return block(a);
     }
+    // `order&.total`, but `map(&.total)` and `reduce(0, &.total)`.
+    if b.is("&.") && a.ends_value() {
+        return false;
+    }
     if b.any(&["(", "["]) && a.ends_value() {
         let name = matches!(a.tok, Tok::Const(_)) || b.is("(") && first.is_some_and(|f| f.any(&["def", "."]));
         return b.space && !name;

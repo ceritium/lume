@@ -97,7 +97,7 @@ follows the checks:
     name = user.nickname || "none"
 
 Only local variables are tracked, so a field has to be stored in one first.
-`first`, `last` and `find` return optionals; `xs[i]` and `pop!` stop with an error.
+`order&.total` is `nil` when `order` is. `first`, `last` and `find` return optionals; `xs[i]` and `pop!` stop with an error.
 
 ## Enums
 

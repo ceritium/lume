@@ -400,3 +400,9 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - Structures that generated code reads have 64-bit words also where pointers have 32.
 - Checks of overflow, which Pulley does not have, become other instructions just before.
 - A page does not try to have files, databases or network. The program gets an error.
+
+## Safe calls
+
+- `value&.name` is nil when the value is. As in Ruby, it does not skip the calls after it,
+  so `a&.b.c` does not compile and `a&.b&.c` does. Where nil comes from is always visible.
+- Unlike in Ruby, it is an error if the value is never nil: whoever reads `&.` can trust it.

@@ -36,7 +36,7 @@ puts found.upcase
 ```
 
 ```output
-main.lume: line 3: this String? may be nil: store it in a variable x and use it inside 'if x'
+main.lume: line 3: this String? may be nil: use it inside of 'if found', or give another value with 'found || ...'
 ```
 
 ---

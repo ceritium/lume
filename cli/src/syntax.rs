@@ -244,6 +244,9 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
     Ok(out)
 }
 
+/// The name of the value of a `&.`, which nobody can write.
+pub const MAYBE: &str = "(maybe)";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeAst {
     Name(String),
@@ -287,6 +290,8 @@ pub enum Kind {
     Range(Box<Expr>, Box<Expr>, bool),
     Call { recv: Option<Box<Expr>>, name: String, args: Vec<(Option<String>, Expr)>, block: Option<Block> },
     Index(Box<Expr>, Box<Expr>),
+    /// `order&.total`: a value, and a call on `MAYBE`, which is that value.
+    Safe(Box<Expr>, Box<Expr>),
     /// `Page[Order]`, to call its functions.
     Generic(String, Vec<TypeAst>),
     Bin(&'static str, Box<Expr>, Box<Expr>),
@@ -1199,6 +1204,12 @@ impl Parser {
                 };
                 let (args, block) = self.call_rest()?;
                 e = Expr { line, kind: Kind::Call { recv: Some(Box::new(e)), name, args, block } };
+            } else if self.op("&.") {
+                let name = self.ident("a method name")?;
+                let (args, block) = self.call_rest()?;
+                let it = Expr { line, kind: Kind::Name(MAYBE.into()) };
+                let call = Expr { line, kind: Kind::Call { recv: Some(Box::new(it)), name, args, block } };
+                e = Expr { line, kind: Kind::Safe(Box::new(e), Box::new(call)) };
             } else if self.is_op("[") && !self.space() {
                 self.next();
                 if let Kind::Const(n) = &e.kind {
@@ -1221,7 +1232,8 @@ impl Parser {
         if self.is_op("(") && !self.space() {
             self.next();
             args = self.args(Some(")"))?;
-            if self.op("&.") {
+            // After the `)`, it is a call on the result.
+            if self.toks[self.pos - 1].tok != Tok::Op(")") && self.op("&.") {
                 // xs.map(&.total) is short for xs.map { |it| it.total }
                 let line = self.line();
                 let name = self.ident("a method name")?;
@@ -1399,7 +1411,7 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
             assigned(k, out);
             assigned(e, out);
         }),
-        Kind::Range(a, b, _) | Kind::Index(a, b) | Kind::Bin(_, a, b) => {
+        Kind::Range(a, b, _) | Kind::Index(a, b) | Kind::Safe(a, b) | Kind::Bin(_, a, b) => {
             assigned(a, out);
             assigned(b, out);
         }
