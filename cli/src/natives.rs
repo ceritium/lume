@@ -37,6 +37,7 @@ pub const NATIVES: &[Native] = &[
     n("String", "to_i", &[], "Int?", "rt_n_to_i"),
     n("String", "to_f", &[], "Float?", "rt_n_to_f"),
     n("String", "escape_html", &[], "String", "rt_n_escape_html"),
+    n("String", "unescape_html", &[], "String", "rt_n_unescape_html"),
     // For the templates. Nobody can write names with spaces.
     n("String", "html link", &[], "String", "rt_n_html_link"),
     n("String", "html path", &[], "String", "rt_n_html_path"),

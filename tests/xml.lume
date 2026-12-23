@@ -1,0 +1,43 @@
+import xml
+
+feed = <<~XML
+  <?xml version="1.0" encoding="UTF-8"?>
+  <!DOCTYPE rss [ <!ENTITY a "b"> <!ENTITY c "d"> ]>
+  <!-- <not> read -->
+  <rss version='2.0' title = "1 > 0 &amp; &quot;x&quot;">
+    <channel>
+      <title>News &amp; caf&#233;</title>
+      <item><title><![CDATA[1 <b>2</b> &amp; ]]>3</title><media:content url="a.png" /></item>
+      <item><title> Two
+  lines </title><link/></item>
+    </channel>
+  </rss>
+XML
+doc = xml.parse(feed)
+puts doc.name
+puts doc.attributes
+channel = doc.child("channel") || raise("no channel")
+puts channel.value("title")
+puts channel.value("link") == nil
+doc.all("item").each do |item|
+  image = item.child("media:content")
+  puts [item.value("title") || "", if image then image.attributes["url"] || "" else "no image" end].to_json
+end
+puts doc.all("title").size
+puts xml.parse("<a>1<b>2</b>3</a>")
+puts xml.parse("#{"<a>" * 50}#{"</a>" * 50}").all("a").size
+
+wrong = [
+  "", "text", "<a>", "<a></b>", "</a>", "<a/><b/>", "<a/>x", "<a b></a>", "<a b=\"1></a>", "<a>\n<b>\n</a>", "<a", "<a>\n\n< b></a>",
+  "<!-- x", "<!DOCTYPE a [", "<a>" * 65,
+]
+wrong.each do |text|
+  begin
+    puts xml.parse(text)
+  rescue => e
+    puts e
+  end
+end
+
+puts "&lt;&copy;&eacute;&#x20AC;&euro;&amp;lt; &nada; &#0; & &".unescape_html
+puts "<a href='x'>\"1\" & 2</a>".escape_html.unescape_html

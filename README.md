@@ -294,6 +294,12 @@ write each value: `<%= %>` is escaped as text, as an attribute, as part of an ad
 `import markdown` turns Markdown into HTML that is safe for text from anybody, with the
 tables, task lists and links of GitHub: `<%== markdown.html(comment.body) %>`.
 
+`import xml` reads XML that has data, such as a feed:
+
+    feed = xml.parse(http.get("https://example.com/feed.xml").body)
+    feed.all("item").each { |item| puts item.value("title") || "" }
+    feed.all("media:content").map { |image| image.attributes["url"] || "" }
+
 ## Projects
 
     lume new shop && cd shop
@@ -335,6 +341,7 @@ the program before and after, and never writes a file that would do something el
 
 - Channels, interfaces outside of parameters.
 - The HTTP client opens a connection for each request, and has no HTTP/2 or compression.
+  The text that it receives has to be UTF-8.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - The console never frees replaced functions or values of its variables.
@@ -364,7 +371,9 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/embed.rs`: folders inside of a binary
+- `runtime/src/entities.rs`: the entities of HTML
 - `cli/std/markdown.lume`: Markdown to HTML
+- `cli/std/xml.lume`: reads XML
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
 - `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

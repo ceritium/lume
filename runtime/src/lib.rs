@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 
 mod crypto;
 pub mod embed;
+mod entities;
 mod evacuate;
 mod hash;
 mod http;
