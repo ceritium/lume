@@ -28,9 +28,9 @@ end
 def md5_file(path: String) -> String
   Runtime.crypto_file(path, false)
 end
-# With a key of bytes that are not text, written in hexadecimal.
-def hmac_hex(text: String, key: String) -> String
-  Runtime.crypto_hmac_hex(text, key)
+# Of bytes that are not text. Both are in hexadecimal, as what `to_hex` gives.
+def hmac_hex(data: String, key: String) -> String
+  Runtime.crypto_hmac_hex(data, key)
 end
 def to_hex(text: String) -> String
   Runtime.crypto_to_hex(text)

@@ -52,6 +52,7 @@ pub const NATIVES: &[Native] = &[
     n("Float", "round", &[], "Int", "rt_n_round"),
     n("Float", "floor", &[], "Int", "rt_n_floor"),
     n("Float", "ceil", &[], "Int", "rt_n_ceil"),
+    n("Float", "pow", &["Float"], "Float", "rt_n_pow"),
     n("Float", "fixed", &["Int"], "String", "rt_n_fixed"),
     n("File", "size", &["String"], "Int", "rt_n_file_size"),
     n("File", "mkdir", &["String"], "Nil", "rt_n_file_mkdir"),

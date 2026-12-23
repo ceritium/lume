@@ -30,7 +30,7 @@ puts "#{people[0].name} #{part[0].name} #{groups}"
 h = {"a" => 1, "b" => 2}
 puts "#{h.select { |k, v| v > 1 }} #{h.map_values { |v| v * 1.5 }} #{h.merge({"b" => 3, "c" => 4})} #{h}"
 puts "[#{"7".rjust(3, "0")}] [#{"ab".ljust(4)}] [#{"abc".rjust(2)}] #{"  a \n b ".words} #{"Ñandú ÇÀ ß é".unaccent}"
-puts "#{2.5.round} #{(-2.5).round} #{2.9.floor} #{(-2.1).floor} #{2.1.ceil} #{3.14159.fixed(2)} #{2.0.fixed(0)}"
+puts "#{2.5.round} #{(-2.5).round} #{2.9.floor} #{(-2.1).floor} #{2.1.ceil} #{3.14159.fixed(2)} #{2.0.fixed(0)} #{2.0.pow(0.5)} #{2.0.pow(-1.0)}"
 
 # Comparable and Key are also for other functions
 def ranking(list: [T], &block: T -> Comparable) -> [T]
