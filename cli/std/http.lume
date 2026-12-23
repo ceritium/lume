@@ -28,6 +28,14 @@ struct Request
     end
     nil
   end
+  # Whether the browser sent this name and password. See `ask_password`.
+  def login?(user: String, password: String) -> Bool
+    header = headers["authorization"] || ""
+    return false if header[0...6].downcase != "basic "
+    given = Runtime.base64_decode(header[6..-1].strip) || ""
+    # Takes the same time however much of it is right.
+    Runtime.crypto_same(given, "#{user}:#{password}")
+  end
 end
 
 struct Upload
@@ -86,6 +94,54 @@ end
 # With 303 the browser asks for the new page with GET, also after a form.
 def redirect(path: String) -> Response
   Response.new(303, {"location" => path}, "", nil, [])
+end
+
+# The browser asks for a name and a password, and repeats the request with them.
+def ask_password(realm: String) -> Response
+  response = respond(401, "text/plain; charset=utf-8", "Unauthorized\n")
+  response.headers["www-authenticate"] = "Basic realm=\"#{realm.replace("\"", "'")}\", charset=\"UTF-8\""
+  response
+end
+
+# Finds the route of a request: return show(r.param("slug")) if r.match!("GET /news/:slug")
+struct Router
+  verb: String
+  parts: [String]
+  params: {String => String} = {}
+
+  # `:name` is a part of the path, and `*name` at the end is all the rest of it.
+  # A GET route also answers HEAD.
+  def match!(route: String) -> Bool
+    at = route.index(" ") || raise("a route is a verb and a path, for example GET /news/:slug")
+    wanted = route[0...at]
+    return false if wanted != verb && !(wanted == "GET" && verb == "HEAD")
+    names = route[at + 1..-1].split("/")
+    rest = names[-1][0...1] == "*"
+    return false if names.size > parts.size || !rest && names.size < parts.size
+    found: {String => String} = {}
+    i = 0
+    while i < names.size
+      name = names[i][1..-1]
+      case names[i][0...1]
+      when ":"
+        return false if parts[i].empty?
+        found[name] = parts[i]
+      when "*" then found[name] = parts[i..-1].join("/")
+      else
+        return false if names[i] != parts[i]
+      end
+      i += 1
+    end
+    self.params = found
+    true
+  end
+  # A part of the path, of the last route that matched.
+  def param(name: String) -> String
+    params[name] || raise("the route has no :#{name}")
+  end
+end
+def router(req: Request) -> Router
+  Router.new(req.verb, req.path.split("/"))
 end
 
 # Prints a line for each request: GET /orders 200 3 ms
