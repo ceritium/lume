@@ -61,7 +61,7 @@ fn list(folder: &Path, prefix: &str, open: &mut Vec<PathBuf>, out: &mut Vec<Stri
 #[no_mangle]
 pub unsafe extern "C" fn rt_embed(index: *const usize, data: *const usize) {
     let index: &'static str = crate::str_ref(index);
-    let mut data: &'static [u8] = std::slice::from_raw_parts(data.add(1) as *const u8, *data);
+    let mut data: &'static [u8] = std::slice::from_raw_parts((data as *const u64).add(1) as *const u8, *data);
     let files = index.lines().map(|line| {
         let mut parts = line.splitn(3, ' ');
         let mut next = || parts.next().unwrap();

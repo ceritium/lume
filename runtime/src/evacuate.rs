@@ -1,18 +1,21 @@
 //! Frees the garbage of long loops: between turns, moves the values that are
 //! still alive to new memory and drops everything else the loop allocated.
-use crate::{debug, max_chunk, poison, rt_array_copy, rt_hash_copy, str_ref, Array, Chunk, Ctx, Hash, FIRST_CHUNK, MAX_CHUNK};
+use crate::{debug, max_chunk, poison, rt_array_copy, rt_hash_copy, str_ref, Array, Chunk, Ctx, Hash, Pad, FIRST_CHUNK, MAX_CHUNK, PAD};
 use std::ops::Range;
 
 pub(crate) const MIN_QUOTA: usize = 1024 * 1024;
 /// Marks the first word of a string that has moved. The rest is its new address.
-const MOVED: usize = 1 << 63;
+const MOVED: u64 = 1 << 63;
 
 #[repr(C)]
 pub struct Loop {
     chunks: usize,
+    _chunks: Pad,
     ptr: usize,
+    _ptr: Pad,
     /// Generated code calls `rt_evacuate` once `Ctx::bytes` reaches this.
     limit: usize,
+    _limit: Pad,
     /// How many results of a `map` have moved out, and the free memory where the
     /// next ones go.
     done: usize,
@@ -56,13 +59,13 @@ impl Evacuation<'_> {
         if !self.is_new(s) {
             return s;
         }
-        let head = s as *mut usize;
+        let head = s as *mut u64;
         if *head & MOVED != 0 {
-            return *head & !MOVED;
+            return (*head & !MOVED) as usize;
         }
-        let to = self.relocate(s, 8 + *head);
+        let to = self.relocate(s, 8 + *head as usize);
         if to != s {
-            *head = to | MOVED;
+            *head = to as u64 | MOVED;
         }
         to
     }
@@ -232,7 +235,7 @@ impl Ctx {
 #[no_mangle]
 pub unsafe extern "C" fn rt_loop(ctx: &mut Ctx, out: *mut Loop) {
     let (chunks, ptr) = ctx.mark();
-    out.write(Loop { chunks, ptr, limit: ctx.loop_limit(), done: 0, free: (0, 0) });
+    out.write(Loop { chunks, _chunks: PAD, ptr, _ptr: PAD, limit: ctx.loop_limit(), _limit: PAD, done: 0, free: (0, 0) });
 }
 /// `roots` holds every value through which the program can still reach memory
 /// that the loop allocated. They are updated in place.
@@ -282,7 +285,7 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
 
     let slots = { let layout = Layout::new(layout); layout.list(layout.main).slots };
     // Without a capacity, its elements stay where they are.
-    let mut new = Array { len: results.len - l.done, cap: 0, data: results.data.add(l.done * slots) };
+    let mut new = Array::of(results.len - l.done, 0, results.data.add(l.done * slots));
     let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0 };
     Layout::visit(&mut (&raw mut new as u64), layout, |p, list| match list {
         None => e.string(p),
