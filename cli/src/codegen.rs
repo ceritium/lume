@@ -98,6 +98,7 @@ pub struct Backend<M: Module> {
     pub funcs: HashMap<String, (Callee, Sig)>,
     /// Address of the flag that stops running code. Only the console has one.
     pub interrupt: Option<usize>,
+    /// The functions of the runtime that the program uses.
     runtime: HashMap<&'static str, FuncId>,
     literals: HashMap<String, DataId>,
     pending: Vec<Outlined>,
@@ -203,25 +204,31 @@ fn describe(ty: &Ty) -> String {
 }
 
 impl<M: Module> Backend<M> {
-    pub fn new(mut module: M) -> Self {
-        let mut runtime = HashMap::new();
-        let natives = NATIVES.iter().map(|n| (n.symbol, &[PTR, PTR, PTR, I64][..], &[I64][..]));
-        for (name, params, rets) in RUNTIME.iter().copied().chain(natives) {
-            let mut sig = module.make_signature();
-            sig.params.extend(params.iter().map(|t| AbiParam::new(*t)));
-            sig.returns.extend(rets.iter().map(|t| AbiParam::new(*t)));
-            runtime.insert(name, module.declare_function(name, Linkage::Import, &sig).unwrap());
-        }
+    pub fn new(module: M) -> Self {
         Backend {
             module,
             funcs: HashMap::new(),
             interrupt: None,
-            runtime,
+            runtime: HashMap::new(),
             literals: HashMap::new(),
             pending: vec![],
             counter: 0,
             fctx: FunctionBuilderContext::new(),
         }
+    }
+    /// Only declared when used: the linker loads what the object names.
+    fn runtime(&mut self, name: &str) -> FuncId {
+        if let Some(id) = self.runtime.get(name) {
+            return *id;
+        }
+        let natives = NATIVES.iter().map(|n| (n.symbol, &[PTR, PTR, PTR, I64][..], &[I64][..]));
+        let (name, params, rets) = RUNTIME.iter().copied().chain(natives).find(|f| f.0 == name).unwrap();
+        let mut sig = self.module.make_signature();
+        sig.params.extend(params.iter().map(|t| AbiParam::new(*t)));
+        sig.returns.extend(rets.iter().map(|t| AbiParam::new(*t)));
+        let id = self.module.declare_function(name, Linkage::Import, &sig).unwrap();
+        self.runtime.insert(name, id);
+        id
     }
     fn signature(&self, s: &Sig) -> Signature {
         let mut sig = self.module.make_signature();
@@ -395,7 +402,8 @@ impl<M: Module> Gen<'_, '_, M> {
         self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, bytes.max(8), 3))
     }
     fn rt(&mut self, name: &str, args: &[Value]) -> Option<Value> {
-        let f = self.be.module.declare_func_in_func(self.be.runtime[name], self.b.func);
+        let f = self.be.runtime(name);
+        let f = self.be.module.declare_func_in_func(f, self.b.func);
         let call = self.b.ins().call(f, args);
         self.b.inst_results(call).first().copied()
     }

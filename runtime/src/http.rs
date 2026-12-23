@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_CONNECTIONS: usize = 1000;
-const MAX_HEAD: usize = 64 * 1024;
+pub const MAX_HEAD: usize = 64 * 1024;
 /// How long to wait for the next request, for each `PART` of one, and for a client
 /// that does not read its response.
 const IDLE: Duration = Duration::from_secs(10);
@@ -18,7 +18,7 @@ const WHOLE: Duration = Duration::from_secs(30);
 const WRITE: Duration = Duration::from_secs(30);
 const PART: usize = 1024 * 1024;
 /// How often waiting threads look at the clock and at Ctrl+C.
-const TICK: Duration = Duration::from_millis(200);
+pub const TICK: Duration = Duration::from_millis(200);
 
 type Handler = unsafe extern "C" fn(*mut Ctx, *const u64, *const u64, *mut u64) -> i64;
 #[derive(Clone, Copy)]
@@ -58,10 +58,10 @@ pub(crate) enum Stop {
     Refuse(u16),
 }
 
-fn stopped() -> bool {
+pub fn stopped() -> bool {
     INTERRUPTED.load(Ordering::Relaxed)
 }
-fn token(s: &str) -> bool {
+pub fn token(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 

@@ -168,6 +168,16 @@ arrive. A server can change both:
 
     http.serve(3000, max_body: 100_000, max_upload: 2_000_000_000) { |req| ... }
 
+The same package makes requests, also with HTTPS:
+
+    res = http.get("https://api.example.com/orders", {"accept" => "application/json"})
+    puts res.body if res.ok?
+    http.post(url, order.to_json, {"content-type" => "application/json"}, timeout: 5.0)
+    http.download("https://example.com/photo.png", "photo.png")
+
+A status such as 404 is not an error. No answer, a certificate that is not valid or a
+response that is cut short are.
+
 Arguments go in order or by name, and parameters and fields can have a value for when
 nobody gives one:
 
@@ -220,8 +230,8 @@ a `while` or an `each`:
 
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database, and `examples/notes` has accounts with passwords (`import
-crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. There is no TLS:
-to be on the internet it needs a proxy in front.
+crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
+TLS: to be on the internet it needs a proxy in front.
 
 ## Projects
 
@@ -252,6 +262,7 @@ Versions that are not compatible can live in the same program: `lume add words
 ## Not there yet
 
 - Channels, interfaces outside of parameters.
+- The HTTP client opens a connection for each request, and has no HTTP/2 or compression.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - The console never frees replaced functions or values of its variables.
@@ -273,6 +284,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/shape.rs`: descriptions of types for the runtime
+- `client/src/lib.rs`: HTTP client. Its static library, with the runtime, is what programs link
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server

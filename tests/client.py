@@ -1,0 +1,161 @@
+"""Requests from programs to a server, also with TLS and with answers that are
+wrong or cut short."""
+import os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+lume = os.path.abspath("../target/release/lume")
+tmp = tempfile.mkdtemp(prefix="lume-client-")
+os.chdir(tmp)
+def openssl(*args):
+    subprocess.run(["openssl", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open("ca.cnf", "w") as f:
+    f.write("[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=Lume test\n[ca]\nbasicConstraints=critical,CA:TRUE\n"
+            "[leaf]\nbasicConstraints=CA:FALSE\nsubjectAltName=DNS:localhost\n")
+openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-config", "ca.cnf")
+openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-config", "ca.cnf")
+openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "leaf.pem", "-days", "2", "-extfile", "ca.cnf", "-extensions", "leaf")
+PHOTO = bytes(range(256)) * 4000
+ANSWERS = {
+    "/chunked": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n5;x=1\r\n\xc3\xb1def\r\n0\r\n\r\n",
+    "/headers": b"HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 404 Not Found\r\nX-A: 1\r\nx-a: 2\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Length: 0\r\n\r\n",
+    "/moved": b"HTTP/1.1 302 Found\r\nLocation: /echo\r\nContent-Length: 0\r\n\r\n",
+    "/until-close": b"HTTP/1.0 200 OK\r\n\r\nall of it",
+    "/photo": b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(PHOTO) + PHOTO,
+    "/missing-photo": b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nnope",
+    "/cut": b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+    "/cut-chunk": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc",
+    "/nonsense": b"hello\r\n\r\n",
+    "/endless-head": b"HTTP/1.1 200 OK\r\nX: " + b"a" * 100_000,
+    "/head": b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n",
+}
+def answer(s, context):
+    try:
+        if context:
+            s = context.wrap_socket(s, server_side=True)
+        data = b""
+        while b"\r\n\r\n" not in data:
+            part = s.recv(65536)
+            if not part:
+                return
+            data += part
+        head, _, body = data.partition(b"\r\n\r\n")
+        size = next((int(l.split(b":")[1]) for l in head.split(b"\r\n") if l.startswith(b"content-length:")), 0)
+        while len(body) < size:
+            body += s.recv(65536)
+        path = head.split()[1].decode()
+        if path == "/slow":
+            time.sleep(5)
+        s.sendall(ANSWERS.get(path) or b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % (len(head) + 1 + len(body)) + head + b"\n" + body)
+        if context:
+            s.unwrap()
+    except OSError:
+        pass
+    finally:
+        s.close()
+def serve(context=None):
+    listener = socket.create_server(("127.0.0.1", 0), backlog=64)
+    def loop():
+        while True:
+            threading.Thread(target=answer, args=(listener.accept()[0], context), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    return listener.getsockname()[1]
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain("leaf.pem", "leaf.key")
+plain, secure = serve(), serve(context)
+with open("client.lume", "w") as f:
+    f.write('''import http
+plain = "http://127.0.0.1:#{arguments[0]}"
+secure = "https://localhost:#{arguments[1]}"
+def try(what: String, &block: -> http.Response)
+  begin
+    r = yield
+    puts "#{what}: #{r.status} #{r.body}"
+  rescue => e
+    puts "#{what}: error #{e}"
+  end
+end
+puts http.get("#{plain}/a b".replace(" ", "%20") + "?q=ñ#here").body.replace(arguments[0], "PORT")
+puts http.post(secure + "/form", "a=ñ", {"Content-Type" => "x/y", "User-Agent" => "me", "Content-Length" => "9"}).body.replace(arguments[1], "PORT")
+puts [http.put(plain, ""), http.patch(plain, ""), http.delete(plain)].map { |r| r.body.lines[0] }
+r = http.get(plain + "/headers")
+puts "#{r.status} #{r.ok?} #{r.headers} #{r.cookies}"
+puts http.get(plain + "/moved").headers["location"] || "?"
+try("chunked") { http.get(secure + "/chunked") }
+try("until close") { http.get(plain + "/until-close") }
+try("until close with TLS") { http.get(secure + "/until-close") }
+try("HEAD") { http.request("HEAD", plain + "/head") }
+try("cut") { http.get(plain + "/cut") }
+try("cut chunk") { http.get(secure + "/cut-chunk") }
+try("nonsense") { http.get(plain + "/nonsense") }
+try("endless head") { http.get(plain + "/endless-head") }
+try("slow") { http.get(secure + "/slow", timeout: 0.5) }
+try("another name") { http.get(secure.replace("localhost", "127.0.0.1")) }
+try("header") { http.get(plain, {"a" => "b\\r\\nc: d"}) }
+try("verb") { http.request("GET /x", plain) }
+try("address") { http.get("example.com") }
+try("timeout") { http.get(plain, timeout: -1.0) }
+r = http.download(secure + "/photo", "photo.bin")
+puts "#{r.ok?} #{r.body.size} #{r.file || "?"}"
+r = http.download(plain + "/missing-photo", "missing.bin")
+puts "#{r.ok?} #{r.body} #{r.file || "?"} #{File.exists?("missing.bin")}"
+try("cut download") { http.download(plain + "/cut", "cut.bin") }
+puts File.exists?("cut.bin") || File.exists?("cut.bin.part")
+puts (1..200).par_map { |i| http.get("#{if i % 2 == 0 then plain else secure end}/n", {"x-n" => i.to_s}).body.include?("x-n: #{i}\\r\\n") }.select { |ok| ok }.size
+''')
+WANT = '''GET /a%20b?q=%C3%B1 HTTP/1.1
+connection: close
+host: 127.0.0.1:PORT
+accept: */*
+user-agent: lume
+POST /form HTTP/1.1
+connection: close
+content-type: x/y
+user-agent: me
+host: localhost:PORT
+accept: */*
+content-length: 4
+a=ñ
+["PUT / HTTP/1.1", "PATCH / HTTP/1.1", "DELETE / HTTP/1.1"]
+404 false {"x-a" => "1, 2", "content-length" => "0"} ["a=1", "b=2"]
+/echo
+chunked: 200 abcñdef
+until close: 200 all of it
+until close with TLS: 200 all of it
+HEAD: 200 
+cut: error PLAIN: the connection closed before the end of the response
+cut chunk: error SECURE: the connection closed before the end of the response
+nonsense: error PLAIN: the response has a first line that is not valid
+endless head: error PLAIN: the response has a head that is not valid
+slow: error SECURE: it took too long
+another name: error 127.0.0.1:PORT: invalid peer certificate: certificate not valid for name "127.0.0.1"; certificate is only valid for DnsName("localhost")
+header: error the header "a" has characters that are not allowed
+verb: error "GET /x" is not a verb of HTTP
+address: error this URL does not start with http:// or https://
+timeout: error this timeout is not valid
+true 0 photo.bin
+false nope ? false
+cut download: error PLAIN: the connection closed before the end of the response
+false
+200
+'''.replace("PLAIN", "127.0.0.1:PORT").replace("SECURE", "localhost:PORT")
+def expect(what, got, want):
+    if got != want:
+        sys.exit(f"{what}: expected\n{want}\nfound\n{got}")
+def run(command, authority):
+    r = subprocess.run([*command, str(plain), str(secure)], env={**os.environ, "SSL_CERT_FILE": authority}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+    return r.stdout.replace("\n\n", "\n").replace(str(plain), "PORT").replace(str(secure), "PORT")
+subprocess.run([lume, "build", "client.lume", "-o", "client"], check=True)
+for command in [[lume, "run", "client.lume"], ["./client"]]:
+    expect("requests", run(command, "ca.pem"), WANT)
+    with open("photo.bin", "rb") as f:
+        expect("photo", f.read() == PHOTO, True)
+    os.remove("photo.bin")
+with open("one.lume", "w") as f:
+    f.write('import http\nputs http.get("https://localhost:#{arguments[1]}").status\n')
+expect("unknown authority", run([lume, "run", "one.lume"], "leaf.key"), "error: line 2: localhost:PORT: leaf.key has no certificates\n")
+openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "other.key", "-out", "other.pem", "-days", "2", "-config", "ca.cnf")
+expect("another authority", "invalid peer certificate" in run([lume, "run", "one.lume"], "other.pem"), True)
+# TLS must only make larger the programs that use it.
+with open("one.lume", "w") as f:
+    f.write("puts 1\n")
+subprocess.run([lume, "build", "one.lume", "-o", "one"], check=True)
+expect("size without TLS", b"certificate" in open("one", "rb").read(), False)
+shutil.rmtree(tmp)

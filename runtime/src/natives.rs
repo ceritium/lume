@@ -9,7 +9,7 @@ use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
 
 pub type Native = unsafe extern "C" fn(&mut Ctx, *const u64, *mut u64, i64) -> i64;
 
-pub(crate) struct Call<'a> {
+pub struct Call<'a> {
     pub ctx: &'a mut Ctx,
     args: *const u64,
     out: *mut u64,
@@ -20,6 +20,9 @@ impl<'a> Call<'a> {
     pub fn new(ctx: &'a mut Ctx, line: i64) -> Self {
         Call { ctx, args: std::ptr::null(), out: std::ptr::null_mut(), line }
     }
+    pub fn with(ctx: &'a mut Ctx, args: *const u64, out: *mut u64, line: i64) -> Self {
+        Call { ctx, args, out, line }
+    }
     pub unsafe fn int(&self, i: usize) -> i64 {
         *self.args.add(i) as i64
     }
@@ -27,7 +30,7 @@ impl<'a> Call<'a> {
     pub unsafe fn str<'s>(&self, i: usize) -> &'s str {
         str_ref(*self.args.add(i) as *const usize)
     }
-    unsafe fn strs<'s>(&self, i: usize) -> Vec<&'s str> {
+    pub unsafe fn strs<'s>(&self, i: usize) -> Vec<&'s str> {
         let a = &*(*self.args.add(i) as *const crate::Array);
         (0..a.len).map(|i| str_ref(*a.data.add(i) as *const usize)).collect()
     }
@@ -39,7 +42,7 @@ impl<'a> Call<'a> {
         let s = new_str(self.ctx, &[s]);
         self.set(0, s as u64)
     }
-    unsafe fn ret_strs<'s>(&mut self, items: impl Iterator<Item = &'s str>) -> i64 {
+    pub unsafe fn ret_strs<'s>(&mut self, items: impl Iterator<Item = &'s str>) -> i64 {
         let items: Vec<&str> = items.collect();
         let a = rt_array_new(self.ctx, items.len(), 1);
         for (i, s) in items.iter().enumerate() {
@@ -109,15 +112,16 @@ fn within(folder: &str, path: &str) -> Option<String> {
     (file.starts_with(folder) && file.is_file()).then(|| file.to_str().map(String::from))?
 }
 
+#[macro_export]
 macro_rules! natives {
     ($($name:ident($c:ident) $body:block)*) => {
         $(#[no_mangle]
-        pub unsafe extern "C" fn $name(ctx: &mut Ctx, args: *const u64, out: *mut u64, line: i64) -> i64 {
+        pub unsafe extern "C" fn $name(ctx: &mut $crate::Ctx, args: *const u64, out: *mut u64, line: i64) -> i64 {
             #[allow(unused_mut)]
-            let mut $c = Call { ctx, args, out, line };
+            let mut $c = $crate::Call::with(ctx, args, out, line);
             $body
         })*
-        pub const NATIVES: &[(&str, Native)] = &[$((stringify!($name), $name)),*];
+        pub const NATIVES: &[(&str, $crate::Native)] = &[$((stringify!($name), $name)),*];
     };
 }
 
