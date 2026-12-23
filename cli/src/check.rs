@@ -2374,6 +2374,10 @@ impl<'a> Checker<'a> {
                 self.f.scopes.pop();
                 Ok(after(vec![t(Ty::Nil, line, TKind::Let(id, bx(item)))], found?))
             }
+            (Ty::Int, "times") if args.is_empty() => {
+                let range = t(Ty::Range, line, TKind::Range(bx(t(Ty::Int, line, TKind::Int(0))), bx(r), false));
+                if block.is_none() { Ok(range) } else { self.iterate(line, range, "each", args, block) }
+            }
             (Ty::Array(_) | Ty::Hash(..) | Ty::Range, _) => self.iterate(line, r, name, args, block),
             (ty, _) => err(line, format!("{ty} has no method '{name}'")),
         }
