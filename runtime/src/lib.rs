@@ -15,6 +15,7 @@ mod evacuate;
 mod hash;
 mod http;
 mod json;
+mod multipart;
 mod sql;
 mod natives;
 mod shape;

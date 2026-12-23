@@ -46,6 +46,7 @@ pub const NATIVES: &[Native] = &[
     n("File", "read", &["String"], "String", "rt_n_file_read"),
     n("File", "write", &["String", "String"], "Nil", "rt_n_file_write"),
     n("File", "append", &["String", "String"], "Nil", "rt_n_file_append"),
+    n("File", "copy", &["String", "String"], "Nil", "rt_n_file_copy"),
     n("File", "delete", &["String"], "Nil", "rt_n_file_delete"),
     n("File", "exists?", &["String"], "Bool", "rt_n_file_exists"),
     n("File", "within", &["String", "String"], "String?", "rt_n_file_within"),

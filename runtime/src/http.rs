@@ -1,7 +1,8 @@
 //! A small HTTP/1.1 server. Every connection has a thread and every request an
 //! arena, which is freed once the response is sent.
 use crate::natives::{url_decode, Call};
-use crate::{new_str, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx, Hash, INTERRUPTED};
+use crate::multipart::{self, Bad, Form, Upload};
+use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -174,6 +175,18 @@ unsafe fn hash(ctx: &mut Ctx, items: impl Iterator<Item = (String, String)>) -> 
     h as u64
 }
 
+unsafe fn uploads(ctx: &mut Ctx, files: &[Upload]) -> u64 {
+    let list = rt_array_new(ctx, files.len(), 5);
+    for (i, f) in files.iter().enumerate() {
+        let path = f.path.to_string_lossy();
+        let slots = [&f.field, &f.name, &f.kind].map(|s| new_str(ctx, &[s]) as u64);
+        let slots = [slots[0], slots[1], slots[2], f.size as u64, new_str(ctx, &[&path]) as u64];
+        (*list).data.add(i * 5).copy_from(slots.as_ptr(), 5);
+    }
+    (*list).len = files.len();
+    list as u64
+}
+
 fn reason(status: i64) -> &'static str {
     match status {
         200 => "OK",
@@ -236,24 +249,35 @@ fn refuse(stream: &mut TcpStream, status: u16, keep: bool, head_only: bool) -> b
 unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -> bool {
     let (path, query) = r.target.split_once('?').unwrap_or((&r.target, ""));
     let path = url_decode(path, false);
-    let body = String::from_utf8_lossy(&r.body);
-    let is_form = r.header("content-type").is_some_and(|t| t.starts_with("application/x-www-form-urlencoded"));
-    let request = [
-        new_str(ctx, &[&r.verb]) as u64,
-        new_str(ctx, &[&path]) as u64,
-        hash(ctx, pairs(query)),
-        hash(ctx, r.headers.iter().cloned()),
-        new_str(ctx, &[&body]) as u64,
-        hash(ctx, pairs(if is_form { &body } else { "" })),
-    ];
-    // status, headers, body, whether there is a file, file, cookies
-    let mut out = [0u64; 6];
     let head_only = r.verb == "HEAD";
     let failed = |ctx: &mut Ctx, stream: &mut TcpStream, why: String| {
         ctx.buffers.clear();
         eprintln!("error: {} {path:?}: {why}", r.verb);
         refuse(stream, 500, r.keep, head_only) && r.keep
     };
+    let kind = r.header("content-type").unwrap_or("");
+    let parts = multipart::boundary(kind).map(|b| b.and_then(|b| multipart::parse(&r.body, &b)));
+    // Files are not text, so this kind of body is only in `form` and `files`.
+    let body = if parts.is_some() { "".into() } else { String::from_utf8_lossy(&r.body) };
+    // Its files are deleted at the end of this function.
+    let form = match parts {
+        Some(Ok(form)) => form,
+        Some(Err(Bad::Request)) => return refuse(stream, 400, r.keep, head_only) && r.keep,
+        Some(Err(Bad::Disk(why))) => return failed(ctx, stream, why),
+        None if kind.starts_with("application/x-www-form-urlencoded") => Form { fields: pairs(&body).collect(), files: vec![] },
+        None => Form::default(),
+    };
+    let request = [
+        new_str(ctx, &[&r.verb]) as u64,
+        new_str(ctx, &[&path]) as u64,
+        hash(ctx, pairs(query)),
+        hash(ctx, r.headers.iter().cloned()),
+        new_str(ctx, &[&body]) as u64,
+        hash(ctx, form.fields.iter().cloned()),
+        uploads(ctx, &form.files),
+    ];
+    // status, headers, body, whether there is a file, file, cookies
+    let mut out = [0u64; 6];
     if (job.handler)(ctx, job.env, request.as_ptr(), out.as_mut_ptr()) != 0 {
         let why = ctx.error.take().map_or(String::new(), |e| e.to_string());
         return failed(ctx, stream, why);

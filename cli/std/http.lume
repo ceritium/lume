@@ -11,7 +11,13 @@ struct Request
   body: String
   # The fields of a form sent with POST.
   form: {String => String}
+  # The files of a form with enctype="multipart/form-data".
+  files: [Upload]
 
+  # The first file of a field. One that accepts several has them all in `files`.
+  def file(field: String) -> Upload?
+    files.find { |f| f.field == field }
+  end
   def cookie(name: String) -> String?
     text = headers["cookie"] || ""
     text.split(";").each { |pair|
@@ -21,6 +27,20 @@ struct Request
       end
     }
     nil
+  end
+end
+
+struct Upload
+  field: String
+  # What the client says: check them before trusting them.
+  name: String
+  type: String
+  size: Int
+  # A temporary file, which is deleted after the response.
+  path: String
+
+  def save(path: String)
+    File.copy(self.path, path)
   end
 end
 

@@ -27,7 +27,7 @@ def headers(r: http.Response?) -> Int
 end
 puts "#{headers(page)} #{headers(nil)} #{headers(http.static("modules", "/shapes.lume"))} #{headers(http.static("modules", "/../errors.txt"))}"
 form = {"a" => "1"}
-req = http.Request.new("GET", "/", form, {"cookie" => "x=1; name=Jos%C3%A9;y"}, "", form)
+req = http.Request.new("GET", "/", form, {"cookie" => "x=1; name=Jos%C3%A9;y"}, "", form, [])
 puts "#{req.cookie("name")} #{req.cookie("x")} #{req.cookie("y")} #{req.cookie("z")}"
 http = "a variable wins"
 puts http.size

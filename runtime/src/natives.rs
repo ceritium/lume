@@ -254,6 +254,7 @@ natives! {
         let r = file.and_then(|mut f| f.write_all(c.str(1).as_bytes()));
         c.io(path, r).err().unwrap_or(0)
     }
+    rt_n_file_copy(c) { let from = c.str(0); let r = crate::multipart::copy(from, c.str(1)); c.io(from, r).err().unwrap_or(0) }
     rt_n_file_delete(c) { let path = c.str(0); c.io(path, std::fs::remove_file(path)).err().unwrap_or(0) }
     rt_n_file_exists(c) { let v = std::path::Path::new(c.str(0)).exists(); c.set(0, v as u64) }
     rt_n_crypto_hash_password(c) {
