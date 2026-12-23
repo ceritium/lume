@@ -160,6 +160,11 @@ program saves them:
     photo = req.file("photo")
     photo.save("photos/#{user.id}") if photo      # also photo.name, .type and .size
 
+A request can bring 10 MB in memory and 10 MB of files, which go to disk as they
+arrive. A server can change both:
+
+    http.serve(3000, max_body: 100_000, max_upload: 2_000_000_000) { |req| ... }
+
 A capital letter in the parameters is a type that each call decides:
 
     def convert(list: [T], &block: T -> U) -> [U]

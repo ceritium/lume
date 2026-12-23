@@ -381,8 +381,8 @@ pub enum TKind {
     /// Runs every task, then evaluates the result, which reads the tasks'
     /// outputs from the paired variables.
     Parallel(Vec<(Var, Task)>, Box<TExpr>),
-    /// Port, host and what answers each request.
-    Serve(Box<TExpr>, Box<TExpr>, Box<Task>),
+    /// The arguments of http.serve and what answers each request.
+    Serve(Vec<TExpr>, Box<Task>),
     Puts(Box<TExpr>),
     Show(Box<TExpr>),
     Clock,
@@ -2024,13 +2024,18 @@ impl<'a> Checker<'a> {
 
     fn serve(&mut self, line: u32, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
         let mut args = args.to_vec();
-        if args.len() == 1 {
-            // Only this machine can connect, unless the program says otherwise.
-            let host = Expr { line, kind: Kind::Str(vec![StrPart::Lit("127.0.0.1".into())]) };
-            args.push((Some("host".into()), host));
+        // Only this machine can connect, unless the program says otherwise.
+        let host = Kind::Str(vec![StrPart::Lit("127.0.0.1".into())]);
+        let others = [("host", Ty::Str, host), ("max_body", Ty::Int, Kind::Int(10 << 20)), ("max_upload", Ty::Int, Kind::Int(10 << 20))];
+        let mut params = vec![("port".to_string(), Ty::Int)];
+        let unnamed = args.iter().filter(|a| a.0.is_none()).count();
+        for (i, (name, ty, default)) in others.into_iter().enumerate() {
+            if unnamed <= i + 1 && !args.iter().any(|a| a.0.as_deref() == Some(name)) {
+                args.push((Some(name.into()), Expr { line, kind: default }));
+            }
+            params.push((name.into(), ty));
         }
-        let params = [("port".to_string(), Ty::Int), ("host".to_string(), Ty::Str)];
-        let mut args = self.args(line, "http.serve", &params, &args, false, &mut Types::new())?;
+        let args = self.args(line, "http.serve", &params, &args, false, &mut Types::new())?;
         let Some(block) = block.as_ref().filter(|b| b.params.len() == 1) else {
             return err(line, "http.serve needs a block, for example http.serve(3000) { |request| http.text(request.path) }");
         };
@@ -2043,8 +2048,7 @@ impl<'a> Checker<'a> {
             Ok(consume(c.coerce(v, &response)?))
         })?;
         task.param = Some(param);
-        let (host, port) = (args.pop().unwrap(), args.pop().unwrap());
-        Ok(t(Ty::Nil, line, TKind::Serve(bx(port), bx(host), Box::new(task))))
+        Ok(t(Ty::Nil, line, TKind::Serve(args, Box::new(task))))
     }
     fn call_def(&mut self, line: u32, name: String, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
         let (ret, key, args) = self.call_with(line, &name, &name, vec![], None, args, block)?;
@@ -2415,7 +2419,7 @@ pub fn uses(block: &TExpr) -> BTreeMap<Var, bool> {
     scan(&b.body, &mut |x| match &x.kind {
         TKind::Local(v) | TKind::Yield(v, _) => _ = out.entry(*v).or_insert(false),
         TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::CallBang(_, p, _) | TKind::HashSet(p, ..) | TKind::HashDelete(p, _) => _ = out.insert(p.root, true),
-        TKind::ParMap(_, task) | TKind::Serve(_, _, task) => task.captures.iter().for_each(|v| _ = out.entry(*v).or_insert(false)),
+        TKind::ParMap(_, task) | TKind::Serve(_, task) => task.captures.iter().for_each(|v| _ = out.entry(*v).or_insert(false)),
         TKind::Parallel(tasks, _) => tasks.iter().flat_map(|t| &t.1.captures).for_each(|v| _ = out.entry(*v).or_insert(false)),
         _ => {}
     });
@@ -2534,9 +2538,8 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             }
             scan(body, f);
         }
-        TKind::Serve(a, b, task) => {
-            scan(a, f);
-            scan(b, f);
+        TKind::Serve(args, task) => {
+            args.iter().for_each(|e| scan(e, f));
             scan(&task.body, f);
         }
         TKind::ParMap(over, task) => {

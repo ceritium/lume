@@ -1,7 +1,7 @@
 //! A small HTTP/1.1 server. Every connection has a thread and every request an
 //! arena, which is freed once the response is sent.
 use crate::natives::{url_decode, Call};
-use crate::multipart::{self, Bad, Form, Upload};
+use crate::multipart::{self, Form, Upload};
 use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -11,12 +11,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_CONNECTIONS: usize = 1000;
 const MAX_HEAD: usize = 64 * 1024;
-const MAX_BODY: usize = 10 * 1024 * 1024;
-/// How long to wait for the next request, for a whole one, and for a client that
-/// does not read its response.
+/// How long to wait for the next request, for each `PART` of one, and for a client
+/// that does not read its response.
 const IDLE: Duration = Duration::from_secs(10);
 const WHOLE: Duration = Duration::from_secs(30);
 const WRITE: Duration = Duration::from_secs(30);
+const PART: usize = 1024 * 1024;
 /// How often waiting threads look at the clock and at Ctrl+C.
 const TICK: Duration = Duration::from_millis(200);
 
@@ -25,6 +25,14 @@ type Handler = unsafe extern "C" fn(*mut Ctx, *const u64, *const u64, *mut u64) 
 struct Job {
     handler: Handler,
     env: *const u64,
+    limits: Limits,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    /// What stays in memory: a body, or the fields of a form with files.
+    pub body: usize,
+    /// All the files of a request, which go to disk.
+    pub upload: usize,
 }
 /// The variables that the block captures are read-only while the server runs.
 unsafe impl Send for Job {}
@@ -34,6 +42,8 @@ struct Request {
     target: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    /// Its files are deleted with the request.
+    form: Form,
     keep: bool,
 }
 impl Request {
@@ -41,7 +51,8 @@ impl Request {
         self.headers.iter().find(|h| h.0 == name).map(|h| h.1.as_str())
     }
 }
-enum Stop {
+#[derive(Debug)]
+pub(crate) enum Stop {
     /// The client left, or it is better to close without an answer.
     Close,
     Refuse(u16),
@@ -64,7 +75,7 @@ impl Connection {
         let mut part = [0; 16 * 1024];
         loop {
             if stopped() || Instant::now() >= until {
-                return Err(if self.data.is_empty() { Stop::Close } else { Stop::Refuse(408) });
+                return Err(Stop::Refuse(408));
             }
             match self.stream.read(&mut part) {
                 Ok(0) => return Err(Stop::Close),
@@ -77,11 +88,11 @@ impl Connection {
             }
         }
     }
-    fn request(&mut self) -> Result<Request, Stop> {
+    fn request(&mut self, limits: Limits) -> Result<Request, Stop> {
         if self.data.is_empty() {
-            self.fill(Instant::now() + IDLE)?;
+            self.fill(Instant::now() + IDLE).map_err(|_| Stop::Close)?;
         }
-        let until = Instant::now() + WHOLE;
+        let mut until = Instant::now() + WHOLE;
         let mut seen = 0;
         let end = loop {
             if let Some(i) = self.data[seen..].windows(4).position(|w| w == b"\r\n\r\n") {
@@ -104,16 +115,31 @@ impl Connection {
             Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => n.parse().unwrap_or(usize::MAX),
             Some(_) => return Err(Stop::Refuse(400)),
         };
-        if size > MAX_BODY {
+        let boundary = multipart::boundary(request.header("content-type").unwrap_or("")).transpose()?;
+        if size > limits.body.saturating_add(if boundary.is_some() { limits.upload } else { 0 }) {
             return Err(Stop::Refuse(413));
         }
         if size > self.data.len() && request.header("expect").is_some_and(|e| e.eq_ignore_ascii_case("100-continue")) {
             self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(|_| Stop::Close)?;
         }
-        while self.data.len() < size {
-            self.fill(until)?;
+        let (mut left, mut part) = (size, 0);
+        let mut more = |out: &mut Vec<u8>| {
+            if left > 0 && self.data.is_empty() {
+                self.fill(until)?;
+            }
+            let n = left.min(self.data.len());
+            out.extend(self.data.drain(..n));
+            left -= n;
+            part += n;
+            if part >= PART {
+                (until, part) = (Instant::now() + WHOLE, 0);
+            }
+            Ok(n > 0)
+        };
+        match boundary {
+            Some(b) => request.form = multipart::parse(&b, limits, &mut more)?,
+            None => while more(&mut request.body)? {},
         }
-        request.body = self.data.drain(..size).collect();
         Ok(request)
     }
 }
@@ -145,7 +171,7 @@ fn parse_head(head: &str) -> Result<Request, u16> {
             None => headers.push((name, value.into())),
         }
     }
-    let mut request = Request { verb: verb.into(), target: target.into(), headers, body: vec![], keep: modern };
+    let mut request = Request { verb: verb.into(), target: target.into(), headers, body: vec![], form: Form::default(), keep: modern };
     if modern && request.header("host").is_none() {
         return Err(400);
     }
@@ -256,25 +282,19 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         refuse(stream, 500, r.keep, head_only) && r.keep
     };
     let kind = r.header("content-type").unwrap_or("");
-    let parts = multipart::boundary(kind).map(|b| b.and_then(|b| multipart::parse(&r.body, &b)));
-    // Files are not text, so this kind of body is only in `form` and `files`.
-    let body = if parts.is_some() { "".into() } else { String::from_utf8_lossy(&r.body) };
-    // Its files are deleted at the end of this function.
-    let form = match parts {
-        Some(Ok(form)) => form,
-        Some(Err(Bad::Request)) => return refuse(stream, 400, r.keep, head_only) && r.keep,
-        Some(Err(Bad::Disk(why))) => return failed(ctx, stream, why),
-        None if kind.starts_with("application/x-www-form-urlencoded") => Form { fields: pairs(&body).collect(), files: vec![] },
-        None => Form::default(),
-    };
+    let body = String::from_utf8_lossy(&r.body);
+    let mut fields = r.form.fields.clone();
+    if kind.starts_with("application/x-www-form-urlencoded") {
+        fields.extend(pairs(&body));
+    }
     let request = [
         new_str(ctx, &[&r.verb]) as u64,
         new_str(ctx, &[&path]) as u64,
         hash(ctx, pairs(query)),
         hash(ctx, r.headers.iter().cloned()),
         new_str(ctx, &[&body]) as u64,
-        hash(ctx, form.fields.iter().cloned()),
-        uploads(ctx, &form.files),
+        hash(ctx, fields.into_iter()),
+        uploads(ctx, &r.form.files),
     ];
     // status, headers, body, whether there is a file, file, cookies
     let mut out = [0u64; 6];
@@ -327,7 +347,7 @@ fn converse(stream: TcpStream, job: Job) {
     let mut c = Connection { stream, data: vec![] };
     let mut ctx = Ctx::new();
     while ready && !stopped() {
-        match c.request() {
+        match c.request(job.limits) {
             Ok(r) => {
                 let start = ctx.mark();
                 let keep = unsafe { answer(&mut ctx, job, &r, &mut c.stream) };
@@ -352,10 +372,22 @@ fn converse(stream: TcpStream, job: Job) {
 
 /// Only returns after an error or Ctrl+C in the console.
 #[no_mangle]
-pub unsafe extern "C" fn rt_serve(ctx: &mut Ctx, port: i64, host: *const usize, line: i64, handler: Handler, env: *const u64) -> i64 {
+pub unsafe extern "C" fn rt_serve(
+    ctx: &mut Ctx,
+    port: i64,
+    host: *const usize,
+    max_body: i64,
+    max_upload: i64,
+    line: i64,
+    handler: Handler,
+    env: *const u64,
+) -> i64 {
     let host = str_ref(host);
     let fail = |ctx: &mut Ctx, msg: String| Call::new(ctx, line).fail(msg);
     let Ok(number) = u16::try_from(port) else { return fail(ctx, format!("{port} is not a port")) };
+    let (Ok(body), Ok(upload)) = (usize::try_from(max_body), usize::try_from(max_upload)) else {
+        return fail(ctx, "max_body and max_upload cannot be negative".into());
+    };
     let listener = match TcpListener::bind((host, number)).and_then(|l| l.set_nonblocking(true).map(|_| l)) {
         Ok(l) => l,
         Err(e) => return fail(ctx, format!("cannot listen on {host}:{port}: {e}")),
@@ -367,7 +399,7 @@ pub unsafe extern "C" fn rt_serve(ctx: &mut Ctx, port: i64, host: *const usize, 
     println!("Listening on http://{name}:{port}");
     let _ = std::io::stdout().flush();
     let open = AtomicUsize::new(0);
-    let job = Job { handler, env };
+    let job = Job { handler, env, limits: Limits { body, upload } };
     std::thread::scope(|scope| {
         while !stopped() {
             match listener.accept() {
