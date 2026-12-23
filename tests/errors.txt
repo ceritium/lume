@@ -150,7 +150,11 @@ interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\ne
 interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\nend\nstruct A\ndef price(n: Int) -> Float\n1.0\nend\nend\nf(A.new)~A cannot be Priced: price is missing 'n: Int'
 interface Priced\ndef price -> Float\nend\nstruct A\nx: Priced\nend~only the functions that have it in a parameter can use it as a type
 interface Priced\ndef price -> Float\nend\ndef f(x: Priced)\nputs x.cost\nend~line 5: Priced has no method 'cost'
-interface Priced\ndef price -> Float\nend\nstruct Priced\nend~line 4: Priced is already a type or an interface
+interface Priced\ndef price -> Float\nend\nstruct Priced\nend~line 4: 'Priced' is already defined above
+struct A\nx: Int\nend\nstruct A\ny: Int\nend~line 4: 'A' is already defined above
+enum A\nX\nend\nstruct A\ny: Int\nend~line 4: 'A' is already defined above
+interface A\ndef x -> Int\nend\ninterface A\ndef y -> Int\nend~line 4: 'A' is already defined above
+struct A\nx: Int\nx: Int\nend~line 3: duplicate field 'x'
 interface A\nend~interface A needs at least one method
 interface Priced\ndef price -> Float\nend\ninterface B\ndef name -> String\nend\ndef f(x: Priced) -> Float\nx.price\nend\ndef g(x: B) -> Float\nf(x)\nend~line 11: B cannot be Priced
 interface Priced\ndef price -> Float\nend\ndef f(a: Priced, b: Priced)\nend\nstruct A\nprice: Float\nend\nstruct B\nprice: Float\nend\nf(A.new(1.0), B.new(1.0))~expected A, found B

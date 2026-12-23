@@ -57,6 +57,7 @@ impl Loader {
         }
         self.ids.clear();
         prog.added.clear();
+        prog.added_types.clear();
         let file = parse(src, 0, &dir.display().to_string())?;
         self.requires(&file, dir, "", prog)?;
         self.package(CORE, 0, "", prog)?;
@@ -128,8 +129,16 @@ impl Loader {
         self.add(&file, prog)
     }
     fn add(&self, file: &File, prog: &mut Program) -> Res<()> {
-        let old = |line: u32| self.names[file_of(line) as usize].as_str();
+        let again = |key: &str, line: u32, old: u32| {
+            let same = file_of(old) == file_of(line);
+            let place = if same { "above".into() } else { format!("in {}", self.names[file_of(old) as usize]) };
+            err(line, format!("'{key}' is already defined {place}"))
+        };
         for (line, name) in &file.interfaces {
+            if prog.added_types.contains(name) {
+                return again(name, *line, prog.interfaces[name]);
+            }
+            prog.added_types.push(name.clone());
             prog.interfaces.insert(name.clone(), *line);
             // The console can define it again with other methods.
             prog.defs.retain(|key, _| !key.starts_with(&format!("{name}#")));
@@ -139,17 +148,20 @@ impl Loader {
             let variants = s.variants.iter().map(|v| format!("{}.{}", s.name, v.0));
             variants.chain([s.name.clone()])
         }));
-        let again: Vec<String> = keys.map(|k| default_key(&k, "").trim_end_matches(')').into()).collect();
-        prog.defs.retain(|key, _| !again.iter().any(|k| key.starts_with(k.as_str())));
+        let changed: Vec<String> = keys.map(|k| default_key(&k, "").trim_end_matches(')').into()).collect();
+        prog.defs.retain(|key, _| !changed.iter().any(|k| key.starts_with(k.as_str())));
         for s in &file.structs {
+            if prog.added_types.contains(&s.name) {
+                let old = prog.structs.get(&s.name).map(|o| o.line).unwrap_or_else(|| prog.interfaces[&s.name]);
+                return again(&s.name, s.line, old);
+            }
+            prog.added_types.push(s.name.clone());
             prog.structs.insert(s.name.clone(), s.clone());
         }
         for d in &file.defs {
             let key = def_key(d);
             if prog.added.contains(&key) {
-                let line = prog.defs[&key].line;
-                let place = if file_of(line) == file_of(d.line) { "above".into() } else { format!("in {}", old(line)) };
-                return err(d.line, format!("'{key}' is already defined {place}"));
+                return again(&key, d.line, prog.defs[&key].line);
             }
             prog.added.push(key.clone());
             prog.defs.insert(key, d.clone());
