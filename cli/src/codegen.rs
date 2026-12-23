@@ -23,6 +23,8 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_reset", &[PTR, PTR], &[]),
     ("rt_loop", &[PTR, PTR], &[]),
     ("rt_evacuate", &[PTR, PTR, PTR, PTR], &[]),
+    ("rt_copy", &[PTR, PTR, PTR], &[]),
+    ("rt_buf_value", &[PTR, PTR, PTR, I64], &[]),
     ("rt_array_new", &[PTR, I64, I64], &[PTR]),
     ("rt_array_grow", &[PTR, PTR, I64], &[]),
     ("rt_array_copy", &[PTR, PTR, I64], &[PTR]),
@@ -107,53 +109,95 @@ fn types_of(ty: &Ty) -> Vec<Type> {
         Ty::Opt(t) => [vec![I64], types_of(t)].concat(),
         Ty::Enum(_, v) => [vec![I64], payload(v).0.iter().flat_map(types_of).collect()].concat(),
         Ty::Float => vec![F64],
+        Ty::Rec(n) => types_of(n.def()),
         Ty::Range => vec![I64, I64],
         Ty::Block(..) => vec![I64; 3],
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| types_of(&t.1)).collect(),
         _ => vec![I64],
     }
 }
-/// Tells the runtime where the pointers of a value are. See `values` there.
-fn layout(ty: &Ty) -> String {
-    match ty {
-        Ty::Str => "s".into(),
-        Ty::Array(t) => format!("[{}]", layout(t)),
-        Ty::Hash(k, v) => format!("{{{}{}}}", layout(k), layout(v)),
-        Ty::Opt(t) => format!(".{}", layout(t)),
-        Ty::Block(..) => ".&.".into(),
-        Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(layout).collect::<String>()),
-        Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
-        _ => ".".repeat(ty.slots()),
+/// Tells the runtime where the pointers of some values are. See `Layout` there.
+/// Arrays with a type that contains itself are defined in lines of their own.
+fn layout<'a>(types: impl IntoIterator<Item = &'a Ty>) -> String {
+    fn one(ty: &Ty, defs: &mut Vec<(Ty, String)>) -> String {
+        match ty {
+            Ty::Array(_) | Ty::Hash(..) if ty.recursive() => {
+                let known = defs.iter().position(|d| d.0 == *ty);
+                let at = known.unwrap_or_else(|| {
+                    let at = defs.len();
+                    defs.push((ty.clone(), String::new()));
+                    defs[at].1 = list(ty, defs);
+                    at
+                });
+                format!("@{at};")
+            }
+            Ty::Block(..) => ".&.".into(),
+            Ty::Str => "s".into(),
+            Ty::Array(_) | Ty::Hash(..) => list(ty, defs),
+            Ty::Opt(t) => format!(".{}", one(t, defs)),
+            Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(|t| one(t, defs)).collect::<String>()),
+            Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| one(&t.1, defs)).collect(),
+            Ty::Rec(n) => one(n.def(), defs),
+            _ => ".".repeat(ty.slots()),
+        }
     }
+    fn list(ty: &Ty, defs: &mut Vec<(Ty, String)>) -> String {
+        match ty {
+            Ty::Hash(k, v) => format!("{{{}{}}}", one(k, defs), one(v, defs)),
+            _ => format!("[{}]", one(&ty.elem().unwrap(), defs)),
+        }
+    }
+    let mut defs = vec![];
+    let main: String = types.into_iter().map(|t| one(t, &mut defs)).collect();
+    defs.into_iter().fold(main, |all, d| all + "\n" + &d.1)
 }
 
-/// The type for the functions that convert JSON and rows. See `Shape` in the
-/// runtime's json.rs.
+/// The type for the functions that convert JSON and rows or show values. See
+/// `Shape` in the runtime. Types that contain themselves have their own line.
 fn describe(ty: &Ty) -> String {
-    let fields = |f: &[(Option<String>, Ty)]| {
-        let all: String = f.iter().map(|(n, t)| format!("{}:{}", n.as_deref().unwrap_or(""), describe(t))).collect();
-        format!("({all})")
-    };
-    match ty {
-        Ty::Int => "i".into(),
-        Ty::Float => "f".into(),
-        Ty::Bool => "b".into(),
-        Ty::Str => "s".into(),
-        Ty::Opt(t) => format!("?{}", describe(t)),
-        Ty::Array(t) => format!("[{}", describe(t)),
-        Ty::Hash(k, v) => format!("{{{}{}", describe(k), describe(v)),
-        Ty::Tuple(t) if t.iter().any(|t| t.0.is_none()) => format!("<{}>", t.iter().map(|t| describe(&t.1)).collect::<String>()),
-        Ty::Tuple(t) | Ty::Struct(_, t) => fields(t),
-        Ty::Enum(_, variants) => {
-            let places = payload(variants).1;
-            let one = |((name, f), at): (&(String, Vec<(Option<String>, Ty)>), &Vec<usize>)| {
-                let at: Vec<String> = at.iter().map(usize::to_string).collect();
-                format!("{name}@{};{}", at.join(","), fields(f))
-            };
-            format!("|{};{}|", ty.slots(), variants.iter().zip(&places).map(one).collect::<String>())
-        }
-        _ => unreachable!("{ty}"),
+    type Defs = Vec<(String, String)>;
+    fn fields(name: &str, f: &[(Option<String>, Ty)], defs: &mut Defs) -> String {
+        let all: String = f.iter().map(|(n, t)| format!("{}:{}", n.as_deref().unwrap_or(""), one(t, defs))).collect();
+        format!("({};{all})", name.rsplit('.').next().unwrap())
     }
+    fn one(ty: &Ty, defs: &mut Defs) -> String {
+        let Some(name) = ty.name().filter(|_| ty.recursive()) else { return inline(ty, defs) };
+        let known = defs.iter().position(|d| d.0 == name);
+        let at = known.unwrap_or_else(|| {
+            let at = defs.len();
+            defs.push((name.into(), String::new()));
+            defs[at].1 = inline(if let Ty::Rec(n) = ty { n.def() } else { ty }, defs);
+            at
+        });
+        format!("@{at},{};", ty.slots())
+    }
+    fn inline(ty: &Ty, defs: &mut Defs) -> String {
+        match ty {
+            Ty::Int => "i".into(),
+            Ty::Float => "f".into(),
+            Ty::Bool => "b".into(),
+            Ty::Str => "s".into(),
+            Ty::Range => "r".into(),
+            Ty::Opt(t) => format!("?{}", one(t, defs)),
+            Ty::Array(t) => format!("[{}", one(t, defs)),
+            Ty::Hash(k, v) => format!("{{{}{}", one(k, defs), one(v, defs)),
+            Ty::Tuple(t) if t.iter().any(|t| t.0.is_none()) => format!("<{}>", t.iter().map(|t| one(&t.1, defs)).collect::<String>()),
+            Ty::Tuple(t) => fields("", t, defs),
+            Ty::Struct(n, t) => fields(n, t, defs),
+            Ty::Enum(name, variants) => {
+                let mut out = format!("{}{};", if name == "json.Value" { "*" } else { "|" }, ty.slots());
+                for ((name, f), at) in variants.iter().zip(payload(variants).1) {
+                    let at: Vec<String> = at.iter().map(usize::to_string).collect();
+                    out += &format!("{name}@{};{}", at.join(","), fields(name, f, defs));
+                }
+                out + "|"
+            }
+            _ => unreachable!("{ty}"),
+        }
+    }
+    let mut defs = vec![];
+    let main = one(ty, &mut defs);
+    defs.into_iter().fold(main, |all, d| all + "\n" + &d.1)
 }
 
 impl<M: Module> Backend<M> {
@@ -526,7 +570,7 @@ impl<M: Module> Gen<'_, '_, M> {
             self.store_all(&vals, buf, at);
             at += 8 * vals.len() as i32;
         }
-        let layout = self.str_lit(&roots.iter().map(|r| layout(&r.0)).collect::<String>());
+        let layout = self.str_lit(&layout(roots.iter().map(|r| &r.0)));
         self.rt_ctx("rt_evacuate", &[state, buf, layout]);
         let mut at = 0;
         for (ty, loc) in &roots {
@@ -568,7 +612,7 @@ impl<M: Module> Gen<'_, '_, M> {
     fn make_block(&mut self, e: &TExpr) -> Vals {
         let TKind::Block(f) = &e.kind else { unreachable!() };
         let uses = uses(e);
-        let (mut vals, mut text, mut changes, mut before): (Vals, _, _, _) = (vec![], String::new(), vec![], vec![]);
+        let (mut vals, mut types, mut changes, mut before): (Vals, Vec<Ty>, _, _) = (vec![], vec![], vec![], vec![]);
         for (v, changed) in &uses {
             let ty = &self.infos[*v].ty;
             if *changed {
@@ -576,14 +620,14 @@ impl<M: Module> Gen<'_, '_, M> {
             }
             // Nothing else can point to memory from after the call.
             let points = *changed || matches!(ty, Ty::Block(..));
-            text += &if points { layout(ty) } else { ".".repeat(ty.slots()) };
+            types.push(if points { ty.clone() } else { Ty::Tuple(vec![(None, Ty::Int); ty.slots()]) });
             vals.extend(self.get_var(*v));
         }
         for (v, p, off) in self.before.clone() {
             if uses.get(&v) == Some(&true) {
                 let ty = &self.infos[v].ty;
                 before.push((v, 8 * vals.len() as i32));
-                text += &layout(ty);
+                types.push(ty.clone());
                 vals.extend(self.load_all(ty, p, off));
             }
         }
@@ -597,7 +641,7 @@ impl<M: Module> Gen<'_, '_, M> {
         let kind = OutlinedKind::Block(f.clone(), e.ty.clone(), changes, before);
         self.be.pending.push(Outlined { id, vars: self.infos.to_vec(), captures: uses.into_keys().collect(), kind });
         let f = self.be.module.declare_func_in_func(id, self.b.func);
-        vec![self.b.ins().func_addr(PTR, f), env, self.str_lit(&text)]
+        vec![self.b.ins().func_addr(PTR, f), env, self.str_lit(&layout(&types))]
     }
     fn outlined(&mut self, o: &Outlined, params: Vals) {
         let env = params[1];
@@ -803,6 +847,13 @@ impl<M: Module> Gen<'_, '_, M> {
     }
     fn copy(&mut self, ty: &Ty, v: &[Value]) -> Vals {
         match ty {
+            Ty::Array(_) | Ty::Hash(..) if ty.recursive() => {
+                let (p, layout) = (self.slot(8), self.str_lit(&layout([ty])));
+                self.store_all(v, p, 0);
+                self.rt_ctx("rt_copy", &[p, layout]);
+                self.load_all(ty, p, 0)
+            }
+            Ty::Rec(n) => self.copy(n.def(), v),
             Ty::Array(_) | Ty::Hash(..) => {
                 let elem = ty.elem().unwrap();
                 let slots = self.int(elem.slots() as i64);
@@ -912,6 +963,12 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 self.text(close);
             }
+            Ty::Array(_) | Ty::Hash(..) if ty.recursive() => {
+                let (shape, p, limit) = (self.str_lit(&describe(ty)), self.slot(8), self.int(limit.unwrap_or(i64::MAX)));
+                self.store_all(v, p, 0);
+                self.rt_ctx("rt_buf_value", &[shape, p, limit]);
+            }
+            Ty::Rec(n) => self.show(n.def(), v, quoted, limit),
             Ty::Array(_) | Ty::Hash(..) => {
                 let (open, close) = if let Ty::Array(_) = ty { ("[", "]") } else { ("{", "}") };
                 self.text(open);

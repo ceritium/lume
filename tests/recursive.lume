@@ -1,0 +1,134 @@
+import json
+# Types that contain themselves, through an array or a hash.
+enum Tree
+  Leaf(value: Int)
+  Node(name: String, children: [Tree])
+  def total -> Int
+    case self
+    when Leaf(n) then n
+    when Node(_, children) then children.map { |c| c.total }.sum
+    end
+  end
+end
+struct Page
+  title: String
+  links: {String => Page}
+  parents: [Page]
+  cover: Image?
+end
+struct Image
+  url: String
+  pages: [Page]
+end
+# Two types that need each other, and a tuple in between.
+struct Expr
+  op: Op
+end
+enum Op
+  Number(value: Float)
+  Call(name: String, args: [{Expr, Int}])
+end
+tree = Tree.Node("a", [Tree.Leaf(1), Tree.Node("b", [Tree.Leaf(2), Tree.Leaf(3)]), Tree.Node("empty", [])])
+puts tree
+puts tree.total
+puts [tree, Tree.Leaf(9)]
+
+# Values: a copy does not change with the original.
+trees = [tree]
+other = trees
+other.push!(Tree.Leaf(5))
+other[0] = Tree.Node("new", trees)
+puts trees
+puts other
+
+home = Page.new("home", {}, [], nil)
+about = Page.new("about", {"home" => home}, [home], Image.new("a.png", [home]))
+home.links["about"] = about
+home.parents.push!(about)
+home.parents[0].title = "changed"
+puts home
+puts about.links.size + about.parents.size
+
+def eval(e: Expr) -> Float
+  case e.op
+  when Number(x) then x
+  when Call(name, args)
+    values = args.map { |a| eval(a[0]) }
+    case name
+    when "+" then values.sum
+    when "*" then values.reduce(1.0) { |a, b| a * b }
+    else raise "unknown function #{name}"
+    end
+  end
+end
+def num(x: Float) -> Expr
+  Expr.new(Op.Number(x))
+end
+def call(name: String, a: Expr, b: Expr) -> Expr
+  Expr.new(Op.Call(name, [{a, 1}, {b, 2}]))
+end
+e = call("+", num(1.0), call("*", num(2.0), num(3.5)))
+puts eval(e)
+puts e
+puts Expr.from_json(e.to_json).to_json == e.to_json
+puts e.to_json
+
+# Garbage of a loop, with values that grow and stay.
+last = Tree.Leaf(0)
+all: {String => Tree} = {}
+i = 0
+while i < 3000
+  last = Tree.Node("n#{i}", [last, Tree.Leaf(i)])
+  last = Tree.Leaf(i) if i % 50 == 0
+  all["#{i % 7}"] = Tree.Node("k#{i}", [last])
+  i += 1
+end
+puts last.total
+puts all.keys
+puts all.map { |k, v| v.total }
+
+# Deeper than what can be shown.
+deep = Tree.Leaf(1)
+(1..150).each { |i| deep = Tree.Node("", [deep]) }
+puts "#{deep}".include?("...")
+begin
+  deep.to_json
+rescue => e
+  puts e
+end
+begin
+  json.parse("[" * 101 + "]" * 101)
+rescue => e
+  puts e
+end
+# With the stack almost full, the deepest value still fits.
+text = "[" * 100 + "]" * 100
+def fill(n: Int, text: String) -> Int
+  v = json.parse(text)
+  fill(n + 1, text) + v.to_json.size + "#{v}".size
+end
+begin
+  fill(0, text)
+rescue => e
+  puts e
+end
+
+# JSON of unknown shape.
+data = json.parse("{\"a\": [1, 2.5, null, true, \"x\", 1e3, 99999999999999999999], \"b\": {\"c\": {}}, \"type\": \"T\"}")
+puts data
+puts data.to_json
+puts data.get("a").at(0).int
+puts data.get("a").at(-1).float
+puts data.get("a").at(1).int
+puts data.get("a").at(50).get("nothing").text
+puts data.get("a").list.size
+puts data.get("b").get("c").null?
+puts data.get("type").text
+struct Event
+  id: Int
+  data: json.Value
+  more: json.Value?
+end
+puts [Event].from_json("[{\"id\": 1, \"data\": [[1]]}, {\"id\": 2, \"data\": null, \"more\": 3}]")
+puts json.Value.Object({"n" => json.Value.Int(1), "list" => json.Value.List([json.Value.Null])}).to_json
+json.parse("[1, tru]")

@@ -137,6 +137,13 @@ Types convert to JSON and from it, and also from the rows of a query:
     http.json(orders.to_json)
     Order.from_json(req.body)
 
+Types can contain themselves inside of an array or a hash. `json.Value`, for JSON
+of unknown shape, is an enum of the standard library that does it:
+
+    import json
+    data = json.parse(text)
+    data.get("user").get("tags").at(0).text      # a String?
+
 Functions can take a block, which is also how to wrap requests:
 
     def with_user(req: http.Request, db: sql.Db, &block: {String => String} -> http.Response) -> http.Response
@@ -201,7 +208,8 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/lib.rs`: arenas, scheduler, strings
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
-- `runtime/src/json.rs`: JSON and rows of a database
+- `runtime/src/shape.rs`: descriptions of types for the runtime
+- `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
 - `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures

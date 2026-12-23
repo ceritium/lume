@@ -5,8 +5,9 @@ use crate::syntax::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
+use std::sync::{Arc, OnceLock};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Ty {
     Int,
     Float,
@@ -29,6 +30,36 @@ pub enum Ty {
     Block(Vec<Ty>, Box<Ty>),
     /// A type that each call decides, such as T.
     Var(String),
+    /// A struct or enum inside of its own definition.
+    Rec(Named),
+}
+/// The name of a type and its definition, which is known a bit later.
+#[derive(Clone)]
+pub struct Named(Arc<(String, OnceLock<Ty>)>);
+impl Named {
+    pub fn def(&self) -> &Ty {
+        self.0.1.get().expect("a definition")
+    }
+}
+impl fmt::Debug for Named {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.0.0)
+    }
+}
+impl PartialEq for Ty {
+    fn eq(&self, other: &Ty) -> bool {
+        match (self, other) {
+            (Ty::Array(a), Ty::Array(b)) | (Ty::Opt(a), Ty::Opt(b)) => a == b,
+            (Ty::Hash(a, b), Ty::Hash(c, d)) => a == c && b == d,
+            (Ty::Tuple(a), Ty::Tuple(b)) => a == b,
+            (Ty::Block(a, b), Ty::Block(c, d)) => a == c && b == d,
+            (Ty::Var(a), Ty::Var(b)) => a == b,
+            _ => match (self.name(), other.name()) {
+                (None, None) => std::mem::discriminant(self) == std::mem::discriminant(other),
+                (a, b) => a == b,
+            },
+        }
+    }
 }
 /// The types that a call decides.
 pub type Types = BTreeMap<String, Ty>;
@@ -45,6 +76,7 @@ impl fmt::Display for Ty {
                 let takes: String = takes.iter().map(|t| format!("{t}, ")).collect();
                 write!(f, "{}-> {gives}", takes.trim_end_matches(", ").to_string() + if takes.is_empty() { "" } else { " " })
             }
+            Ty::Rec(n) => write!(f, "{n:?}"),
             Ty::Tuple(items) => {
                 write!(f, "{{")?;
                 for (i, (n, t)) in items.iter().enumerate() {
@@ -61,6 +93,26 @@ impl fmt::Display for Ty {
     }
 }
 impl Ty {
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Ty::Struct(n, _) | Ty::Enum(n, _) => Some(n),
+            Ty::Rec(n) => Some(&n.0.0),
+            _ => None,
+        }
+    }
+    /// With the definition of every type whose value is here, and not behind an
+    /// array or a hash.
+    fn open(self) -> Ty {
+        let fields = |f: Vec<(Option<String>, Ty)>| f.into_iter().map(|(n, t)| (n, t.open())).collect();
+        match self {
+            Ty::Rec(n) => n.def().clone().open(),
+            Ty::Opt(t) => Ty::Opt(Box::new(t.open())),
+            Ty::Tuple(t) => Ty::Tuple(fields(t)),
+            Ty::Struct(n, t) => Ty::Struct(n, fields(t)),
+            Ty::Enum(n, v) => Ty::Enum(n, v.into_iter().map(|(n, f)| (n, fields(f))).collect()),
+            other => other,
+        }
+    }
     /// The types that make this one, but not those inside of them.
     fn parts(&self) -> Vec<&Ty> {
         match self {
@@ -95,9 +147,32 @@ impl Ty {
     fn learn(&self, ty: &Ty, types: &mut Types) {
         match (self, ty) {
             (_, Ty::Never) => {}
-            (Ty::Var(n), _) => _ = types.entry(n.clone()).or_insert_with(|| ty.clone()),
+            (Ty::Var(n), _) => _ = types.entry(n.clone()).or_insert_with(|| ty.clone().open()),
             (Ty::Opt(a), b) if !matches!(b, Ty::Opt(_)) => a.learn(b, types),
             _ => self.parts().into_iter().zip(ty.parts()).for_each(|(a, b)| a.learn(b, types)),
+        }
+    }
+    /// Can a value have others of the same type inside?
+    pub fn recursive(&self) -> bool {
+        matches!(self, Ty::Rec(_)) || self.parts().into_iter().any(Ty::recursive)
+    }
+    /// Would its values need infinite memory? `inside` are the types around it.
+    fn endless(&self, inside: &mut Vec<String>) -> bool {
+        match self {
+            Ty::Array(_) | Ty::Hash(..) => false,
+            Ty::Rec(n) => n.def().endless(inside),
+            _ => {
+                let name = self.name().map(str::to_string);
+                if name.as_ref().is_some_and(|n| inside.contains(n)) {
+                    return true;
+                }
+                inside.extend(name.clone());
+                let found = self.parts().into_iter().any(|t| t.endless(inside));
+                if name.is_some() {
+                    inside.pop();
+                }
+                found
+            }
         }
     }
     /// Number of 64-bit slots. Structs and tuples are flattened.
@@ -111,6 +186,7 @@ impl Ty {
             Ty::Enum(_, v) => 1 + payload(v).0.len(),
             Ty::Tuple(t) => t.iter().map(|t| t.1.slots()).sum(),
             Ty::Struct(_, t) => t.iter().map(|t| t.1.slots()).sum(),
+            Ty::Rec(n) => n.def().slots(),
             _ => 1,
         }
     }
@@ -121,6 +197,7 @@ impl Ty {
                 Ty::Struct(_, t) => t.iter().any(|t| t.1.any(f)),
                 Ty::Opt(t) => t.any(f),
                 Ty::Enum(_, v) => v.iter().flat_map(|v| &v.1).any(|t| t.1.any(f)),
+                Ty::Rec(n) => n.def().any(f),
                 _ => false,
             }
     }
@@ -139,9 +216,9 @@ impl Ty {
     /// What a block over this collection receives.
     pub fn elem(&self) -> Option<Ty> {
         match self {
-            Ty::Array(t) => Some((**t).clone()),
+            Ty::Array(t) => Some((**t).clone().open()),
             Ty::Range => Some(Ty::Int),
-            Ty::Hash(k, v) => Some(Ty::Tuple(vec![(None, (**k).clone()), (None, (**v).clone())])),
+            Ty::Hash(k, v) => Some(Ty::Tuple(vec![(None, (**k).clone()), (None, (**v).clone().open())])),
             _ => None,
         }
     }
@@ -159,6 +236,7 @@ pub fn payload(variants: &Variants) -> (Vec<Ty>, Vec<Vec<usize>>) {
             Ty::Enum(_, v) => [vec![Ty::Int], payload(v).0].concat(),
             Ty::Range => vec![Ty::Int, Ty::Int],
             Ty::Bool => vec![Ty::Int],
+            Ty::Rec(n) => flatten(n.def()),
             ty => vec![ty.clone()],
         }
     }
@@ -362,6 +440,8 @@ pub struct Checker<'a> {
     in_progress: HashSet<String>,
     /// Those of the function being checked.
     types: Types,
+    /// Every struct and enum, from when its definition starts.
+    names: HashMap<String, Named>,
     f: Frame,
 }
 #[derive(Default)]
@@ -383,6 +463,7 @@ struct Frame {
     in_block: bool,
 }
 fn t(ty: Ty, line: u32, kind: TKind) -> TExpr {
+    let ty = if ty.any(&|t| matches!(t, Ty::Rec(_))) { ty.open() } else { ty };
     TExpr { ty, line, kind }
 }
 fn bx(e: TExpr) -> Box<TExpr> {
@@ -405,10 +486,16 @@ pub fn check(prog: &Program, main: &Body, globals: &[(String, Ty)], console: boo
 impl<'a> Checker<'a> {
     pub fn new(prog: &'a Program) -> Res<Self> {
         let mut c =
-            Checker { prog, structs: HashMap::new(), funcs: BTreeMap::new(), in_progress: HashSet::new(), types: Types::new(), f: Frame::default() };
+            Checker { prog, structs: HashMap::new(), funcs: BTreeMap::new(), in_progress: HashSet::new(), types: Types::new(), names: HashMap::new(), f: Frame::default() };
         for (name, s) in &prog.structs {
             c.struct_ty(name, s.line)?;
         }
+        for (name, s) in &prog.structs {
+            if c.structs[name].endless(&mut vec![]) {
+                return err(s.line, format!("{name} contains itself, so it would never end: put it inside of an array, such as [{name}], or of a hash"));
+            }
+        }
+        c.structs = c.structs.into_iter().map(|(n, t)| (n, t.open())).collect();
         Ok(c)
     }
 
@@ -457,9 +544,11 @@ impl<'a> Checker<'a> {
             return Ok(ty.clone());
         }
         let Some(s) = self.prog.structs.get(name) else { return err(line, format!("unknown type {name}")) };
-        if !self.in_progress.insert(format!("struct {name}")) {
-            return err(line, format!("{name} contains itself, which is not supported yet"));
+        if let Some(named) = self.names.get(name) {
+            return Ok(Ty::Rec(named.clone()));
         }
+        let named = Named(Arc::new((name.into(), OnceLock::new())));
+        self.names.insert(name.into(), named.clone());
         let mut fields = vec![];
         for (n, ty) in &s.fields {
             fields.push((Some(n.clone()), self.ty(ty, s.line)?));
@@ -473,6 +562,7 @@ impl<'a> Checker<'a> {
             variants.push((v.clone(), fields));
         }
         let ty = if variants.is_empty() { Ty::Struct(name.into(), fields) } else { Ty::Enum(name.into(), variants) };
+        _ = named.0.1.set(ty.clone());
         self.structs.insert(name.into(), ty.clone());
         Ok(ty)
     }
@@ -955,7 +1045,7 @@ impl<'a> Checker<'a> {
                 let Ty::Array(elem) = p.ty.clone() else { return err(e.line, format!("cannot index {}", p.ty)) };
                 let i = self.want(i, &Ty::Int)?;
                 p.steps.push(Step::Index(i, e.line, elem.slots()));
-                p.ty = *elem;
+                p.ty = elem.open();
                 Ok(p)
             }
             _ => err(e.line, "only variables, fields and array elements can be modified"),
@@ -1039,7 +1129,7 @@ impl<'a> Checker<'a> {
             Kind::Const(n) => err(line, format!("{n} is a type; use {n}.new(...) to create a value")),
             Kind::Array(items) => {
                 let mut elem = match expected.map(without_nil) {
-                    Some(Ty::Array(t)) => Some((**t).clone()),
+                    Some(a @ Ty::Array(_)) => a.elem(),
                     _ => None,
                 };
                 let mut out = vec![];
@@ -1069,7 +1159,7 @@ impl<'a> Checker<'a> {
             }
             Kind::Hash(pairs) => {
                 let mut types = match expected.map(without_nil) {
-                    Some(Ty::Hash(k, v)) => Some(((**k).clone(), (**v).clone())),
+                    Some(Ty::Hash(k, v)) => Some(((**k).clone(), (**v).clone().open())),
                     _ => None,
                 };
                 let mut out = vec![];
@@ -1814,7 +1904,7 @@ impl<'a> Checker<'a> {
             }
         }
         if name == "to_json" && args.is_empty() && block.is_none() {
-            if let Some(bad) = no_json(&r.ty) {
+            if let Some(bad) = no_json(&r.ty, &mut vec![]) {
                 return err(line, format!("{bad} cannot be written as JSON"));
             }
             return ok(Ty::Str, TKind::Convert("rt_to_json", bx(r)));
@@ -1920,7 +2010,7 @@ impl<'a> Checker<'a> {
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
     }
     fn convert(&mut self, line: u32, name: &str, ty: Ty, from: &Expr) -> Res<TExpr> {
-        if let Some(bad) = no_json(&ty) {
+        if let Some(bad) = no_json(&ty, &mut vec![]) {
             return err(line, format!("{bad} cannot be read with {name}"));
         }
         let row = Ty::Hash(bx2(Ty::Str), bx2(Ty::Str));
@@ -2116,16 +2206,24 @@ fn type_named(e: &Expr) -> Option<TypeAst> {
         _ => return None,
     })
 }
-/// The part of a type that JSON does not have.
-fn no_json(ty: &Ty) -> Option<&Ty> {
+/// The part of a type that JSON does not have. `seen` are the names already checked.
+fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
+    if let Some(name) = ty.name() {
+        if seen.iter().any(|s| s == name) {
+            return None;
+        }
+        seen.push(name.into());
+    }
     match ty {
         Ty::Int | Ty::Float | Ty::Bool | Ty::Str => None,
-        Ty::Array(t) | Ty::Opt(t) | Ty::Hash(_, t) => no_json(t),
-        Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().find_map(|t| no_json(&t.1)),
+        Ty::Rec(n) => {
+            seen.pop();
+            no_json(n.def(), seen)
+        }
         // The name of the variant takes that place.
-        Ty::Enum(_, v) if v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty),
-        Ty::Enum(_, v) => v.iter().flat_map(|v| &v.1).find_map(|t| no_json(&t.1)),
-        _ => Some(ty),
+        Ty::Enum(n, v) if n != "json.Value" && v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty.clone()),
+        Ty::Array(_) | Ty::Opt(_) | Ty::Hash(..) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..) => ty.parts().into_iter().find_map(|t| no_json(t, seen)),
+        _ => Some(ty.clone()),
     }
 }
 fn has_value(e: TExpr) -> TExpr {

@@ -17,10 +17,12 @@ mod http;
 mod json;
 mod sql;
 mod natives;
+mod shape;
 pub use evacuate::*;
 pub use hash::*;
 pub use http::*;
 pub use json::*;
+pub use shape::*;
 pub use natives::*;
 
 const FIRST_CHUNK: usize = 32 * 1024;

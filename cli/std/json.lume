@@ -1,0 +1,67 @@
+# JSON whose shape is not known. When it is, use a type: Order.from_json(text).
+
+enum Value
+  Null
+  Bool(value: Bool)
+  Int(value: Int)
+  Float(value: Float)
+  Text(value: String)
+  List(items: [Value])
+  Object(fields: {String => Value})
+
+  # The value of a field or a position, or Null if there is none. They can go one
+  # after another: data.get("user").get("tags").at(0).text
+  def get(name: String) -> Value
+    case self
+    when Object(fields) then fields[name] || Value.Null
+    else Value.Null
+    end
+  end
+  def at(index: Int) -> Value
+    case self
+    when List(items) then if index >= -items.size && index < items.size then items[index] else Value.Null end
+    else Value.Null
+    end
+  end
+  def text -> String?
+    case self
+    when Text(s) then s
+    else nil
+    end
+  end
+  def int -> Int?
+    case self
+    when Int(n) then n
+    else nil
+    end
+  end
+  def float -> Float?
+    case self
+    when Float(x) then x
+    when Int(n) then n.to_f
+    else nil
+    end
+  end
+  def bool -> Bool?
+    case self
+    when Bool(b) then b
+    else nil
+    end
+  end
+  def list -> [Value]
+    case self
+    when List(items) then items
+    else []
+    end
+  end
+  def null? -> Bool
+    case self
+    when Null then true
+    else false
+    end
+  end
+end
+
+def parse(text: String) -> Value
+  Value.from_json(text)
+end

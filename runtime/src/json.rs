@@ -1,84 +1,10 @@
-//! Converts values to and from JSON, and rows of a database to values. The
-//! compiler describes each type with a string: see `describe` in its codegen.rs.
+//! Converts values to and from JSON, and rows of a database to values.
 use crate::natives::Call;
+use crate::shape::{variant, Shape, Shapes, DEEPEST};
 use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx};
 use std::fmt::Write;
 
-enum Shape<'a> {
-    Int,
-    Float,
-    Bool,
-    Str,
-    Opt(Box<Shape<'a>>),
-    Array(Box<Shape<'a>>),
-    /// Whether the keys are strings, and the values.
-    Hash(bool, Box<Shape<'a>>),
-    Fields(Vec<(&'a str, Shape<'a>)>),
-    /// Without names: an array in JSON.
-    Tuple(Vec<Shape<'a>>),
-    /// The slots of the whole enum, and for each variant its name, where its
-    /// slots go and its fields.
-    Enum(usize, Vec<(&'a str, Vec<usize>, Shape<'a>)>),
-}
-impl<'a> Shape<'a> {
-    fn read(s: &mut &'a str) -> Shape<'a> {
-        let kind = s.as_bytes()[0];
-        *s = &s[1..];
-        match kind {
-            b'i' => Shape::Int,
-            b'f' => Shape::Float,
-            b'b' => Shape::Bool,
-            b's' => Shape::Str,
-            b'?' => Shape::Opt(Box::new(Shape::read(s))),
-            b'[' => Shape::Array(Box::new(Shape::read(s))),
-            b'{' => {
-                let text = matches!(Shape::read(s), Shape::Str);
-                Shape::Hash(text, Box::new(Shape::read(s)))
-            }
-            b'(' => {
-                let mut fields = vec![];
-                while !skip(s, ")") {
-                    fields.push((until(s, ':'), Shape::read(s)));
-                }
-                Shape::Fields(fields)
-            }
-            b'<' => {
-                let mut items = vec![];
-                while !skip(s, ">") {
-                    items.push(Shape::read(s));
-                }
-                Shape::Tuple(items)
-            }
-            _ => {
-                let slots = until(s, ';').parse().unwrap_or(0);
-                let mut variants = vec![];
-                while !skip(s, "|") {
-                    let name = until(s, '@');
-                    let places = until(s, ';').split(',').filter_map(|n| n.parse().ok()).collect();
-                    variants.push((name, places, Shape::read(s)));
-                }
-                Shape::Enum(slots, variants)
-            }
-        }
-    }
-    fn slots(&self) -> usize {
-        match self {
-            Shape::Opt(t) => 1 + t.slots(),
-            Shape::Fields(f) => f.iter().map(|f| f.1.slots()).sum(),
-            Shape::Tuple(t) => t.iter().map(Shape::slots).sum(),
-            Shape::Enum(n, _) => *n,
-            _ => 1,
-        }
-    }
-}
-fn skip(s: &mut &str, end: &str) -> bool {
-    s.strip_prefix(end).map(|rest| *s = rest).is_some()
-}
-fn until<'a>(s: &mut &'a str, end: char) -> &'a str {
-    let (name, rest) = s.split_once(end).unwrap_or((s, ""));
-    *s = rest;
-    name
-}
+const TOO_DEEP: &str = "there are too many values inside of others";
 
 // ---- writing ----
 
@@ -110,20 +36,24 @@ unsafe fn write_list<T>(ends: [char; 2], items: impl Iterator<Item = T>, out: &m
     Ok(())
 }
 /// The fields of a struct, without the braces.
-unsafe fn write_fields(fields: &[(&str, Shape)], mut v: *const u64, mut first: bool, out: &mut String) -> Result<(), String> {
+unsafe fn write_fields(all: &Shapes, depth: usize, fields: &[(&str, Shape)], mut v: *const u64, mut first: bool, out: &mut String) -> Result<(), String> {
     for (name, shape) in fields {
         if !std::mem::take(&mut first) {
             out.push(',');
         }
         quote(name, out);
         out.push(':');
-        write_value(shape, v, out)?;
+        write_value(all, depth, shape, v, out)?;
         v = v.add(shape.slots());
     }
     Ok(())
 }
-unsafe fn write_value(shape: &Shape, v: *const u64, out: &mut String) -> Result<(), String> {
-    match shape {
+/// `depth` counts the lists around the value.
+unsafe fn write_value(all: &Shapes, depth: usize, shape: &Shape, v: *const u64, out: &mut String) -> Result<(), String> {
+    if depth > DEEPEST {
+        return Err(TOO_DEEP.into());
+    }
+    match all.get(shape) {
         Shape::Int => _ = write!(out, "{}", *v as i64),
         Shape::Float => {
             let x = f64::from_bits(*v);
@@ -135,10 +65,10 @@ unsafe fn write_value(shape: &Shape, v: *const u64, out: &mut String) -> Result<
         Shape::Bool => out.push_str(if *v != 0 { "true" } else { "false" }),
         Shape::Str => quote(str_ref(*v as *const usize), out),
         Shape::Opt(_) if *v == 0 => out.push_str("null"),
-        Shape::Opt(t) => write_value(t, v.add(1), out)?,
+        Shape::Opt(t) => write_value(all, depth, t, v.add(1), out)?,
         Shape::Array(t) => {
             let (a, slots) = (&*(*v as *const Array), t.slots());
-            write_list(['[', ']'], 0..a.len, out, |i, out| write_value(t, a.data.add(i * slots), out))?;
+            write_list(['[', ']'], 0..a.len, out, |i, out| write_value(all, depth + 1, t, a.data.add(i * slots), out))?;
         }
         Shape::Hash(text, t) => {
             let (a, slots) = (&*(*v as *const Array), 1 + t.slots());
@@ -150,12 +80,12 @@ unsafe fn write_value(shape: &Shape, v: *const u64, out: &mut String) -> Result<
                     _ = write!(out, "\"{}\"", *entry as i64);
                 }
                 out.push(':');
-                write_value(t, entry.add(1), out)
+                write_value(all, depth + 1, t, entry.add(1), out)
             })?;
         }
-        Shape::Fields(fields) => {
+        Shape::Fields(_, fields) => {
             out.push('{');
-            write_fields(fields, v, true, out)?;
+            write_fields(all, depth, fields, v, true, out)?;
             out.push('}');
         }
         Shape::Tuple(items) => {
@@ -163,22 +93,24 @@ unsafe fn write_value(shape: &Shape, v: *const u64, out: &mut String) -> Result<
             write_list(['[', ']'], items.iter(), out, |t, out| {
                 let at = v;
                 v = v.add(t.slots());
-                write_value(t, at, out)
+                write_value(all, depth, t, at, out)
             })?;
         }
-        Shape::Enum(_, variants) => {
-            let (name, places, fields) = &variants[*v as usize];
-            let Shape::Fields(fields) = fields else { unreachable!() };
-            if fields.is_empty() {
-                quote(name, out);
-            } else {
-                let values: Vec<u64> = places.iter().map(|i| *v.add(*i)).collect();
-                out.push_str("{\"type\":");
-                quote(name, out);
-                write_fields(fields, values.as_ptr(), false, out)?;
-                out.push('}');
+        Shape::Enum(any, _, variants) => {
+            let (name, fields, values) = variant(variants, v);
+            match fields {
+                [] if *any => out.push_str("null"),
+                [(_, t)] if *any => write_value(all, depth, t, values.as_ptr(), out)?,
+                [] => quote(name, out),
+                _ => {
+                    out.push_str("{\"type\":");
+                    quote(name, out);
+                    write_fields(all, depth, fields, values.as_ptr(), false, out)?;
+                    out.push('}');
+                }
             }
         }
+        Shape::Range | Shape::Rec(..) => unreachable!(),
     }
     Ok(())
 }
@@ -187,13 +119,16 @@ unsafe fn write_value(shape: &Shape, v: *const u64, out: &mut String) -> Result<
 
 struct Reader<'a> {
     ctx: &'a mut Ctx,
+    all: &'a Shapes<'a>,
     text: &'a str,
     at: usize,
+    /// How many lists are around the value.
+    depth: usize,
 }
 type Read<T> = Result<T, String>;
 /// Adds where it happened, from the inside out.
 fn inside<T>(r: Read<T>, place: impl FnOnce() -> String) -> Read<T> {
-    r.map_err(|e| if e.starts_with(['.', '[']) { place() + &e } else { format!("{}: {e}", place()) })
+    r.map_err(|e| if e == TOO_DEEP { e } else if e.starts_with(['.', '[']) { place() + &e } else { format!("{}: {e}", place()) })
 }
 impl<'a> Reader<'a> {
     fn space(&mut self) -> u8 {
@@ -221,8 +156,11 @@ impl<'a> Reader<'a> {
             b'{' => "an object".into(),
             b'[' => "an array".into(),
             b'-' | b'0'..=b'9' => "a number".into(),
-            b't' | b'f' => "true or false".into(),
-            b'n' => "null".into(),
+            b'n' if self.word("null") => "null".into(),
+            c if c.is_ascii_alphabetic() => {
+                let rest = &self.text[self.at..];
+                format!("'{}'", &rest[..rest.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(rest.len()).min(20)])
+            }
             _ => format!("'{}'", self.text[self.at..].chars().next().unwrap_or(' ')),
         };
         Err(format!("expected {wanted}, found {found}"))
@@ -330,8 +268,8 @@ impl<'a> Reader<'a> {
     }
     /// A value that nobody wants.
     fn ignore(&mut self, depth: usize) -> Read<()> {
-        if depth > 200 {
-            return Err("there are too many values inside of others".into());
+        if depth > DEEPEST {
+            return Err(TOO_DEEP.into());
         }
         match self.space() {
             b'"' => self.string().map(|_| ()),
@@ -378,8 +316,35 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+    /// The elements of an array or a hash.
+    fn list(&mut self, ends: [u8; 2], one: impl FnMut(&mut Self, usize) -> Read<()>) -> Read<()> {
+        self.depth += 1;
+        if self.depth > DEEPEST {
+            return Err(TOO_DEEP.into());
+        }
+        self.items(ends, one)?;
+        self.depth -= 1;
+        Ok(())
+    }
+    /// The variant of `json.Value` for what comes next.
+    fn kind(&mut self) -> &'static str {
+        match self.space() {
+            b'"' => "Text",
+            b'{' => "Object",
+            b'[' => "List",
+            b't' | b'f' => "Bool",
+            b'n' if self.word("null") => "Null",
+            _ => {
+                let at = self.at;
+                let whole = self.number().is_ok_and(|n| n.parse::<i64>().is_ok());
+                self.at = at;
+                if whole { "Int" } else { "Float" }
+            }
+        }
+    }
     unsafe fn value(&mut self, shape: &Shape, out: *mut u64) -> Read<()> {
-        match shape {
+        let all = self.all;
+        match all.get(shape) {
             Shape::Int => {
                 let n = self.number()?;
                 *out = n.parse::<i64>().map_err(|_| format!("{n} is not an Int"))? as u64;
@@ -408,7 +373,7 @@ impl<'a> Reader<'a> {
                     return self.wrong("an array");
                 }
                 let (mut data, mut one) = (vec![], vec![0; t.slots()]);
-                self.items([b'[', b']'], |r, i| {
+                self.list([b'[', b']'], |r, i| {
                     inside(r.value(t, one.as_mut_ptr()), || format!("[{i}]"))?;
                     data.extend(&one);
                     Ok(())
@@ -421,7 +386,7 @@ impl<'a> Reader<'a> {
                 }
                 let slots = 1 + t.slots();
                 let hash = rt_hash_new(self.ctx, 0, slots as i64);
-                self.items([b'{', b'}'], |r, _| {
+                self.list([b'{', b'}'], |r, _| {
                     let name = r.string()?;
                     r.need(b':')?;
                     let key = if *text { r.text(&name) } else { name.parse::<i64>().map_err(|_| format!("the key '{name}' is not an Int"))? as u64 };
@@ -433,7 +398,7 @@ impl<'a> Reader<'a> {
                 })?;
                 *out = hash as u64;
             }
-            Shape::Fields(fields) => {
+            Shape::Fields(_, fields) => {
                 if self.space() != b'{' {
                     return self.wrong("an object");
                 }
@@ -451,7 +416,20 @@ impl<'a> Reader<'a> {
                     return Err(format!("expected {} values, found fewer", items.len()));
                 }
             }
-            Shape::Enum(slots, variants) => {
+            Shape::Enum(true, slots, variants) => {
+                std::ptr::write_bytes(out, 0, *slots);
+                let kind = self.kind();
+                let tag = variants.iter().position(|v| v.0 == kind).unwrap();
+                let (_, places, Shape::Fields(_, fields)) = &variants[tag] else { unreachable!() };
+                *out = tag as u64;
+                if let [(_, shape)] = &fields[..] {
+                    let mut values = vec![0; places.len()];
+                    self.value(shape, values.as_mut_ptr())?;
+                    places.iter().zip(values).for_each(|(i, v)| *out.add(*i) = v);
+                }
+            }
+            Shape::Range | Shape::Rec(..) => unreachable!(),
+            Shape::Enum(_, slots, variants) => {
                 std::ptr::write_bytes(out, 0, *slots);
                 let start = self.at;
                 let name = if self.space() == b'{' { self.tag()? } else { self.string()? };
@@ -460,7 +438,7 @@ impl<'a> Reader<'a> {
                     return Err(format!("expected {}, found \"{name}\"", known.join(", ")));
                 };
                 let (_, places, fields) = &variants[tag];
-                let Shape::Fields(fields) = fields else { unreachable!() };
+                let Shape::Fields(_, fields) = fields else { unreachable!() };
                 *out = tag as u64;
                 let mut values = vec![0; places.len()];
                 self.at = start;
@@ -494,8 +472,8 @@ impl<'a> Reader<'a> {
 }
 
 /// A row is a hash of texts, where null columns are missing.
-unsafe fn read_row(ctx: &mut Ctx, shape: &Shape, row: u64, out: *mut u64) -> Read<()> {
-    let Shape::Fields(fields) = shape else { return Err("a row can only become a struct".into()) };
+unsafe fn read_row(ctx: &mut Ctx, all: &Shapes, shape: &Shape, row: u64, out: *mut u64) -> Read<()> {
+    let Shape::Fields(_, fields) = all.get(shape) else { return Err("a row can only become a struct".into()) };
     let row = &*(row as *const Array);
     let mut at = out;
     for (name, shape) in fields {
@@ -515,7 +493,7 @@ unsafe fn read_row(ctx: &mut Ctx, shape: &Shape, row: u64, out: *mut u64) -> Rea
                     Shape::Bool => ["0", "1", "f", "t"].iter().position(|x| *x == s).map(|i| (i % 2) as u64),
                     // Columns with JSON.
                     _ => {
-                        let mut r = Reader { ctx, text: s, at: 0 };
+                        let mut r = Reader { ctx, all, text: s, at: 0, depth: 0 };
                         inside(r.value(kind, to), || format!(".{name}"))?;
                         Some(*to)
                     }
@@ -531,13 +509,11 @@ unsafe fn read_row(ctx: &mut Ctx, shape: &Shape, row: u64, out: *mut u64) -> Rea
     Ok(())
 }
 
-unsafe fn shape_of<'a>(s: *const usize) -> Shape<'a> {
-    Shape::read(&mut str_ref(s))
-}
 #[no_mangle]
 pub unsafe extern "C" fn rt_to_json(ctx: &mut Ctx, shape: *const usize, value: *const u64, line: i64, out: *mut u64) -> i64 {
     let mut text = String::new();
-    match write_value(&shape_of(shape), value, &mut text) {
+    let all = Shapes::new(shape);
+    match write_value(&all, 0, &all.main, value, &mut text) {
         Ok(()) => {
             *out = new_str(ctx, &[&text]) as u64;
             0
@@ -547,8 +523,9 @@ pub unsafe extern "C" fn rt_to_json(ctx: &mut Ctx, shape: *const usize, value: *
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_from_json(ctx: &mut Ctx, shape: *const usize, text: *const usize, line: i64, out: *mut u64) -> i64 {
-    let mut r = Reader { ctx, text: str_ref(text), at: 0 };
-    let done = r.value(&shape_of(shape), out).and_then(|_| {
+    let all = Shapes::new(shape);
+    let mut r = Reader { ctx, all: &all, text: str_ref(text), at: 0, depth: 0 };
+    let done = r.value(&all.main, out).and_then(|_| {
         r.space();
         if r.at == r.text.len() { Ok(()) } else { r.wrong("the end") }
     });
@@ -560,15 +537,15 @@ pub unsafe extern "C" fn rt_from_json(ctx: &mut Ctx, shape: *const usize, text: 
 /// `rows` is an array of rows if the type is an array, and one row otherwise.
 #[no_mangle]
 pub unsafe extern "C" fn rt_from_rows(ctx: &mut Ctx, shape: *const usize, rows: u64, line: i64, out: *mut u64) -> i64 {
-    let shape = shape_of(shape);
-    let done = if let Shape::Array(t) = &shape {
+    let all = Shapes::new(shape);
+    let done = if let Shape::Array(t) = &all.main {
         let rows = &*(rows as *const Array);
         let a = rt_array_new(ctx, rows.len, t.slots());
         *out = a as u64;
         (*a).len = rows.len;
-        (0..rows.len).try_for_each(|i| read_row(ctx, t, *rows.data.add(i), (*a).data.add(i * t.slots())))
+        (0..rows.len).try_for_each(|i| read_row(ctx, &all, t, *rows.data.add(i), (*a).data.add(i * t.slots())))
     } else {
-        read_row(ctx, &shape, rows, out)
+        read_row(ctx, &all, &all.main, rows, out)
     };
     match done {
         Ok(()) => 0,
