@@ -73,7 +73,8 @@ const INTERRUPT: i64 = 6;
 
 #[derive(Clone, Copy)]
 pub enum Callee {
-    Direct(FuncId),
+    /// It has nothing until the first call.
+    Direct(Option<FuncId>),
     /// Address of a cell that holds the current version of the function.
     Cell(usize),
 }
@@ -102,6 +103,8 @@ pub struct Backend<M: Module> {
     runtime: HashMap<&'static str, FuncId>,
     literals: HashMap<String, DataId>,
     pending: Vec<Outlined>,
+    /// Functions with calls that are not compiled yet.
+    pub called: Vec<(String, FuncId)>,
     counter: usize,
     fctx: FunctionBuilderContext,
 }
@@ -212,6 +215,7 @@ impl<M: Module> Backend<M> {
             runtime: HashMap::new(),
             literals: HashMap::new(),
             pending: vec![],
+            called: vec![],
             counter: 0,
             fctx: FunctionBuilderContext::new(),
         }
@@ -1199,6 +1203,12 @@ impl<M: Module> Gen<'_, '_, M> {
         all.extend(out);
         let call = match callee {
             Callee::Direct(id) => {
+                let id = id.unwrap_or_else(|| {
+                    let id = self.be.declare(name, &sig);
+                    self.be.funcs.insert(name.into(), (Callee::Direct(Some(id)), sig.clone()));
+                    self.be.called.push((name.into(), id));
+                    id
+                });
                 let f = self.be.module.declare_func_in_func(id, self.b.func);
                 self.b.ins().call(f, &all)
             }

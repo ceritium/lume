@@ -154,8 +154,10 @@ expect("unknown authority", run([lume, "run", "one.lume"], "leaf.key"), "error: 
 openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "other.key", "-out", "other.pem", "-days", "2", "-config", "ca.cnf")
 expect("another authority", "invalid peer certificate" in run([lume, "run", "one.lume"], "other.pem"), True)
 # TLS must only make larger the programs that use it.
-with open("one.lume", "w") as f:
-    f.write("puts 1\n")
-subprocess.run([lume, "build", "one.lume", "-o", "one"], check=True)
-expect("size without TLS", b"certificate" in open("one", "rb").read(), False)
+for source, uses in {"puts 1": False, "import http\nhttp.serve(0) { |r| http.text(r.path) }": False, 'import http\nputs http.get("x").body': True}.items():
+    with open("one.lume", "w") as f:
+        f.write(source + "\n")
+    subprocess.run([lume, "build", "one.lume", "-o", "one"], check=True)
+    with open("one", "rb") as f:
+        expect("TLS in " + source, b"certificate" in f.read(), uses)
 shutil.rmtree(tmp)

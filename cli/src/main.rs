@@ -39,22 +39,20 @@ fn jit() -> Backend<JITModule> {
     Backend::new(JITModule::new(b))
 }
 
-/// Checks and compiles a whole file with direct calls. Returns its main function.
+/// Checks a whole file and compiles what it uses, with direct calls. Returns its
+/// main function.
 fn compile_file<M: Module>(be: &mut Backend<M>, path: &Path, src: &str, files: &mut Loader) -> syntax::Res<cranelift_module::FuncId> {
     let mut prog = Program::default();
     let body = files.main(src, path.parent().unwrap_or(Path::new("")), &mut prog)?;
     let (funcs, main) = check::check(&prog, &body, &[], false)?;
-    let mut ids = vec![];
     for (name, f) in funcs.iter().filter(|f| !f.1.sig.open()) {
-        let id = be.declare(name, &f.sig);
-        be.funcs.insert(name.clone(), (Callee::Direct(id), f.sig.clone()));
-        ids.push((id, f));
-    }
-    for (id, f) in ids {
-        be.define(id, f, &[]);
+        be.funcs.insert(name.clone(), (Callee::Direct(None), f.sig.clone()));
     }
     let id = be.declare("main", &main.sig);
     be.define(id, &main, &[]);
+    while let Some((name, id)) = be.called.pop() {
+        be.define(id, &funcs[&name], &[]);
+    }
     Ok(id)
 }
 
