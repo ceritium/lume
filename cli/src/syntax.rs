@@ -371,6 +371,8 @@ pub struct Scope {
     /// The package that the file belongs to, or nothing for the program itself.
     pub package: String,
     pub imports: std::collections::HashMap<String, String>,
+    /// Its folder, where the paths of http.embed start from.
+    pub dir: String,
 }
 
 pub const KEYWORDS: &[&str] = &[
@@ -444,6 +446,20 @@ pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
     }
 }
 
+/// A path that starts from the folder `dir`, without the parts that go back.
+pub fn join(dir: &str, path: &str) -> String {
+    let mut parts: Vec<&str> = vec![];
+    for p in dir.split('/').chain(path.split('/')).enumerate().filter(|(i, p)| *p != "." && (!p.is_empty() || *i == 0)).map(|p| p.1) {
+        if p == ".." && parts.last().is_some_and(|l| *l != ".." && !l.is_empty()) {
+            parts.pop();
+        } else {
+            parts.push(p);
+        }
+    }
+    let first = parts.first().is_some_and(|p| p.is_empty()) && !dir.starts_with('/');
+    parts[usize::from(first)..].join("/")
+}
+
 /// The function of a template, from its parameters with their parentheses and its
 /// statements.
 pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token>, yields: bool, dir: &str) -> Res<File> {
@@ -482,16 +498,7 @@ impl Parser {
             _ => return err(line, "render needs the name of a template, for example render(\"show\", title: \"Hello\")"),
         };
         args.remove(0);
-        let mut parts: Vec<&str> = vec![];
-        for p in self.dir.split('/').chain(path.split('/')).enumerate().filter(|(i, p)| *p != "." && (!p.is_empty() || *i == 0)).map(|p| p.1) {
-            if p == ".." && parts.last().is_some_and(|l| *l != ".." && !l.is_empty()) {
-                parts.pop();
-            } else {
-                parts.push(p);
-            }
-        }
-        let first = parts.first().is_some_and(|p| p.is_empty()) && !self.dir.starts_with('/');
-        let file = parts[usize::from(first)..].join("/") + ".html";
+        let file = join(&self.dir, &path) + ".html";
         self.templates.push((line, file.clone()));
         Ok(format!("{RENDER}{file}"))
     }

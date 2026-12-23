@@ -333,6 +333,10 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         return send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut body) }) && r.keep;
     }
     let name = str_ref(out[4] as *const usize);
+    if let Some(mut data) = crate::embed::contents(name) {
+        let size = data.len() as u64;
+        return send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut data) }) && r.keep;
+    }
     match std::fs::File::open(name).and_then(|f| Ok((f.metadata()?.len(), f))) {
         Ok((size, mut f)) => send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut f) }) && r.keep,
         Err(e) => failed(ctx, stream, format!("{name}: {e}")),

@@ -105,6 +105,8 @@ pub struct Backend<M: Module> {
     pending: Vec<Outlined>,
     /// Functions with calls that are not compiled yet.
     pub called: Vec<(String, FuncId)>,
+    /// Those that go inside of a binary, or nothing for a program in memory.
+    pub folders: Option<Vec<String>>,
     counter: usize,
     fctx: FunctionBuilderContext,
 }
@@ -214,6 +216,7 @@ impl<M: Module> Backend<M> {
             interrupt: None,
             runtime: HashMap::new(),
             literals: HashMap::new(),
+            folders: None,
             pending: vec![],
             called: vec![],
             counter: 0,
@@ -277,15 +280,26 @@ impl<M: Module> Backend<M> {
         if let Some(id) = self.literals.get(s) {
             return *id;
         }
-        let id = self.module.declare_anonymous_data(false, false).unwrap();
-        let mut d = DataDescription::new();
-        let mut bytes = (s.len() as u64).to_le_bytes().to_vec();
-        bytes.extend(s.as_bytes());
-        d.define(bytes.into_boxed_slice());
-        d.set_align(8);
-        self.module.define_data(id, &d).unwrap();
+        let id = self.bytes(s.as_bytes());
         self.literals.insert(s.into(), id);
         id
+    }
+    pub fn bytes(&mut self, s: &[u8]) -> DataId {
+        let id = self.module.declare_anonymous_data(false, false).unwrap();
+        let mut d = DataDescription::new();
+        d.define([&(s.len() as u64).to_le_bytes(), s].concat().into_boxed_slice());
+        d.set_align(8);
+        self.module.define_data(id, &d).unwrap();
+        id
+    }
+    /// What the program calls a folder: its path, or another name when it is inside.
+    fn folder(&mut self, path: &str) -> String {
+        let Some(folders) = &mut self.folders else { return path.into() };
+        let i = folders.iter().position(|f| f == path).unwrap_or_else(|| {
+            folders.push(path.into());
+            folders.len() - 1
+        });
+        format!("{}{i}", lume_runtime::embed::NAME)
     }
 
     /// `cells` pairs console variables with the memory that holds them.
@@ -1287,6 +1301,10 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.rt_ctx("rt_buf_start", &[]);
                 self.str_parts(parts);
                 vec![self.rt_ctx("rt_buf_finish", &[]).unwrap()]
+            }
+            TKind::Folder(path) => {
+                let name = self.be.folder(path);
+                vec![self.str_lit(&name)]
             }
             TKind::Local(v) => self.get_var(*v),
             TKind::Seq(items) => {

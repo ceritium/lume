@@ -1,6 +1,6 @@
 """Talks to an HTTP server, in memory and as a binary, also with requests that
 are wrong or cut short."""
-import os, re, signal, socket, subprocess, sys, tempfile, threading, time
+import hashlib, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 LUME = "../target/release/lume"
 tmp = tempfile.mkdtemp(prefix="lume-http-")
 SOURCE = os.path.join(tmp, "server.lume")
@@ -174,6 +174,52 @@ try:
     expect("temporary files after a refusal", os.listdir(uploads), [])
 finally:
     server.kill()
+# A folder inside of a binary, which works without it.
+os.makedirs(os.path.join(tmp, "app/src"))
+os.makedirs(os.path.join(tmp, "app/other/css"))
+os.rename(os.path.join(tmp, "public"), os.path.join(tmp, "app/public"))
+os.symlink("..", os.path.join(tmp, "app/other/css/back"))
+for name, data in {"public/a ñ.css": b"", "public/docs/index.html": b"<p>docs", "other/css/x.css": b"other", "secret.txt": b"x"}.items():
+    path = os.path.join(tmp, "app", name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+SOURCE = os.path.join(tmp, "app/src/main.lume")
+with open(SOURCE, "w") as f:
+    f.write("""import http as web
+site = web.embed("../public")
+other = web.embed("../other")
+web.serve(0) { |req|
+  next web.text(site.digest(req.query["of"] || "") || "none") if req.path == "/digest"
+  site.file(req.path) || other.file(req.path) || web.not_found
+}
+""")
+subprocess.run([lume, "build", SOURCE, "-o", binary], check=True)
+with open(binary, "rb") as f:
+    expect("folders of this machine in the binary", os.path.join(tmp, "app").encode() in f.read(), False)
+for command in [[lume, "run", SOURCE], [binary]]:
+    if command == [binary]:
+        shutil.rmtree(os.path.join(tmp, "app"))
+    server = subprocess.Popen(command, cwd="/", stdout=subprocess.PIPE, text=True)
+    try:
+        port = int(server.stdout.readline().rsplit(":", 1)[1])
+        photo = bytes(range(256)) * 4096
+        expect("embedded", get(port, "/big.bin")[2], photo)
+        expect("type", "content-type: text/css; charset=utf-8" in get(port, "/css/x.css")[1], True)
+        expect("empty file", get(port, "/a%20%C3%B1.css")[::2], (200, b""))
+        expect("embedded folders", [get(port, p)[2] for p in ("/", "/docs", "/docs/")], [b"<p>home", b"<p>docs", b"<p>docs"])
+        for path in ["/../secret.txt", "/%2e%2e/secret.txt", "/.hidden", "/link.txt", "/nope", "/css", "/embedded%200/big.bin"]:
+            expect(path, get(port, path)[0], 404)
+        status, head, body = get(port, "/big.bin", verb="HEAD")
+        expect("embedded HEAD", (status, "content-length: 1048576" in head, body), (200, True, b""))
+        expect("digest", get(port, "/digest?of=big.bin")[2].decode(), hashlib.sha256(photo).hexdigest())
+        expect("no digest", get(port, "/digest?of=nope")[2], b"none")
+        if command != [binary]:
+            with open(os.path.join(tmp, "app/other/css/x.css"), "w") as f:
+                f.write("changed")
+            expect("a change without starting again", get(port, "/css/x.css")[2], b"changed")
+    finally:
+        server.kill()
 # The examples still work.
 form = "Content-Type: application/x-www-form-urlencoded\r\n"
 for name in "web", "notes":

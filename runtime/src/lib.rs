@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 mod crypto;
+pub mod embed;
 mod evacuate;
 mod hash;
 mod http;

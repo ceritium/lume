@@ -25,20 +25,21 @@ def missing_page -> http.Response
   page
 end
 
-def handle(req: http.Request, db: sql.Db) -> http.Response
+def handle(req: http.Request, db: sql.Db, assets: http.Assets) -> http.Response
   case "#{req.verb} #{req.path}"
   when "GET /", "HEAD /" then http.html(render("views/list", messages: load_messages(db)))
   when "GET /sign" then http.html(render("views/form", name: req.cookie("name") || ""))
   when "POST /sign" then sign(req, db)
   else
-    file = if req.verb == "GET" then http.static("public", req.path) else nil end
+    file = if req.verb == "GET" then assets.file(req.path) else nil end
     file || missing_page
   end
 end
 
 db = sql.open(env("DATABASE_URL") || "sqlite:guestbook.db")
 db.migrate(migrations)
+assets = http.embed("public")
 port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
 http.serve(port, host: env("HOST") || "127.0.0.1") do |req|
-  http.logged(req) { handle(req, db) }
+  http.logged(req) { handle(req, db, assets) }
 end

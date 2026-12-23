@@ -388,6 +388,8 @@ pub enum TKind {
     /// Picks slots of a flattened value.
     Slots(Box<TExpr>, Vec<usize>),
     Str(Vec<TStr>),
+    /// The name of a folder that goes inside of a binary.
+    Folder(String),
     Local(Var),
     Seq(Vec<TExpr>),
     Array(Vec<TExpr>),
@@ -504,6 +506,8 @@ pub struct Program {
 pub fn def_key(d: &Def) -> String {
     method_key(d.owner.as_deref(), d.on_type, &d.name)
 }
+
+const PLAIN_FOLDER: &str = "the folder of http.embed has to be plain text, because it goes inside of the program";
 
 pub struct Checker<'a> {
     prog: &'a Program,
@@ -2206,6 +2210,9 @@ impl<'a> Checker<'a> {
                 if full == "http.serve" {
                     return self.serve(line, args, block);
                 }
+                if full == "http.embed" {
+                    return self.embed(line, args, block);
+                }
                 if !self.prog.defs.contains_key(&full) {
                     return err(line, format!("the package {alias} has no function '{name}'"));
                 }
@@ -2392,6 +2399,21 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn embed(&mut self, line: u32, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
+        let mut call = self.call_def(line, "http.embed".into(), &Ty::Nil, args, block, None)?;
+        let TKind::Call(_, args) = &mut call.kind else { unreachable!() };
+        let TKind::Str(parts) = &args[0].kind else { return err(line, PLAIN_FOLDER) };
+        let [TStr::Lit(path)] = parts.as_slice() else { return err(line, PLAIN_FOLDER) };
+        let folder = match crate::syntax::join(&self.prog.files[&file_of(line)].dir, path) {
+            f if f.is_empty() => ".".into(),
+            f => f,
+        };
+        if !std::path::Path::new(&folder).is_dir() {
+            return err(line, format!("there is no folder {folder}"));
+        }
+        args[0].kind = TKind::Folder(folder);
+        Ok(call)
+    }
     fn serve(&mut self, line: u32, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
         let params = self.params(&self.prog.defs["http.serve"])?;
         let args = self.args(line, "http.serve", "http.serve", &params, args, false, &mut Types::new())?;
@@ -2955,7 +2977,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
         TKind::Field(a, _) | TKind::Slots(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
         TKind::Raise(a) | TKind::Convert(_, a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Turn(a) | TKind::Next(a) | TKind::Size(a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
-        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock | TKind::Break => {}
+        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Folder(_) | TKind::Local(_) | TKind::Clock | TKind::Break => {}
     }
 }
 /// Only variables declared directly at the top level survive a console line.
