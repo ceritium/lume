@@ -1,0 +1,35 @@
+def layout(body: String) -> String
+  <<~HTML
+    <!doctype html>
+    <html lang="en">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>Notes</title>
+    <style>
+      body { max-width: 32rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+      input, button { font: inherit; padding: .4rem .6rem; margin: .2rem 0; }
+      .problem { color: #c0392b; }
+    </style>
+    #{body}
+    </html>
+  HTML
+end
+def notes_page(name: String, items: String) -> String
+  layout(<<~HTML)
+    <h1>Notes of #{name.escape_html}</h1>
+    <ul>#{items}</ul>
+    <form method="post" action="/notes"><input name="text" aria-label="New note" autofocus> <button>Add</button></form>
+    <form method="post" action="/logout"><button>Log out</button></form>
+  HTML
+end
+def login_page(problem: String) -> String
+  layout(<<~HTML)
+    <h1>Notes</h1>
+    <p class="problem">#{problem.escape_html}</p>
+    <form method="post" action="/login">
+      <p><label>Name <input name="name"></label></p>
+      <p><label>Password <input name="password" type="password"></label></p>
+      <button>Log in</button> <button formaction="/signup">Create an account</button>
+    </form>
+  HTML
+end

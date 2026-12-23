@@ -157,7 +157,8 @@ A capital letter in the parameters is a type that each call decides:
     convert(["a", "bcd"], &.size)      # => [1, 3]
 
 Every request has its own arena. `examples/web` is a guestbook with a form that
-uses a database. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. There is no TLS:
+uses a database, and `examples/notes` has accounts with passwords (`import
+crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. There is no TLS:
 to be on the internet it needs a proxy in front.
 
 ## Projects
@@ -203,4 +204,5 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/json.rs`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
+- `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

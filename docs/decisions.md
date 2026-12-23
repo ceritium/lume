@@ -179,3 +179,17 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - `<` is written as `\u003c`, so JSON can go inside of a page.
 - JSON of unknown shape needs types that contain themselves, which Lume does not
   have yet.
+
+## Accounts and cookies
+
+- `import crypto` has what a site with accounts needs: password hashes, random
+  tokens, signatures and a comparison that takes the same time for any mistake.
+- Passwords use PBKDF2 with SHA-256 and 600,000 rounds, as OWASP recommends.
+  Argon2 resists better, but it is much more code to write without dependencies.
+  Stored hashes say how they were made, so this can change later.
+- SHA-256 is written by hand and tested with published examples. Nothing is
+  encrypted: that needs a reviewed library.
+- `sign` and `verify` protect a text that the browser keeps. The examples prefer a
+  session in the database, because it can be closed.
+- A response can set several cookies. They are `HttpOnly` and `SameSite=Lax`, so
+  forms of other sites do not carry them.

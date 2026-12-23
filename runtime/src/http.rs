@@ -246,8 +246,8 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         new_str(ctx, &[&body]) as u64,
         hash(ctx, pairs(if is_form { &body } else { "" })),
     ];
-    // status, headers, body, whether there is a file, file
-    let mut out = [0u64; 5];
+    // status, headers, body, whether there is a file, file, cookies
+    let mut out = [0u64; 6];
     let head_only = r.verb == "HEAD";
     let failed = |ctx: &mut Ctx, stream: &mut TcpStream, why: String| {
         ctx.buffers.clear();
@@ -273,6 +273,14 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         if !["content-length", "connection", "transfer-encoding", "date"].contains(&name.to_ascii_lowercase().as_str()) {
             headers += &format!("{name}: {value}\r\n");
         }
+    }
+    let cookies = &*(out[5] as *const Array);
+    for i in 0..cookies.len {
+        let cookie = str_ref(*cookies.data.add(i) as *const usize);
+        if cookie.contains(['\r', '\n', '\0']) {
+            return failed(ctx, stream, "a cookie has characters that are not allowed".into());
+        }
+        headers += &format!("set-cookie: {cookie}\r\n");
     }
     let no_body = head_only || status == 204 || status == 304;
     if out[3] == 0 {
