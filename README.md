@@ -18,6 +18,10 @@ memory arena per task and parallelism without data races.
     cd bench && python3 run.py                       # benchmarks (needs go and ruby)
     python3 bench/leaks.py                           # memory limits of long loops
 
+The console colors the code and its results, and Tab completes names: those of the
+methods that a value has, also inside of a block or a function that is not finished.
+`NO_COLOR=1` turns the colors off, and there are none outside of a terminal.
+
 `LUME_THREADS=n` limits the number of cores. `LUME_ARENA_DEBUG=1` overwrites
 freed memory and makes loops free theirs on every turn, to expose bugs.
 
@@ -374,6 +378,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/check.rs`: types, value semantics, race checks, regions
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries
 - `cli/src/main.rs`: console, `run`, `build`
+- `cli/src/editor.rs`: colors and completion of the console
 - `runtime/src/lib.rs`: arenas, scheduler, strings
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes

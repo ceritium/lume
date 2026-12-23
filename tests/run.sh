@@ -42,7 +42,7 @@ while IFS='~' read -r code want; do
   if grep -qF -- "t.html.elume: line $want" "$tmp/got"; then echo "ok    $want"; else echo "FAIL  $code"; echo "  want: $want"; cat "$tmp/got"; bad=1; fi
 done < templates.txt
 $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
-for t in fmt interrupt shutdown png web client packages databases; do
+for t in fmt editor interrupt shutdown png web client packages databases; do
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done
 for pid in $groups; do wait "$pid" || bad=1; done

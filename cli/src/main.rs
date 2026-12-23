@@ -1,5 +1,6 @@
 mod check;
 mod codegen;
+mod editor;
 mod fmt;
 mod html;
 mod load;
@@ -35,7 +36,7 @@ fn jit() -> Backend<JITModule> {
     export!(rt_mark rt_reset rt_loop rt_evacuate rt_harvest rt_copy rt_buf_value rt_array_new rt_array_grow rt_array_copy rt_hash_new rt_hash_find rt_hash_entry
         rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_cmp rt_str_size
         rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
-        rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_equal rt_clock
+        rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_buf_show rt_equal rt_clock
         rt_error rt_raise rt_blame rt_error_line rt_buf_depth rt_rescue rt_to_json rt_from_json rt_from_rows rt_serve rt_parallel);
     rt::NATIVES.iter().chain(lume_client::NATIVES).for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
@@ -213,14 +214,14 @@ impl Console {
             // Of a function with many versions, the one for any type.
             let mine = || all.values().filter(|f| f.def == *name);
             if let Some(f) = mine().find(|f| f.sig.open()).or(mine().next()) {
-                println!("=> {}", describe(name, &f.sig));
+                say(format!("=> {}", describe(name, &f.sig)));
             }
         }
         let entry: Entry = unsafe { std::mem::transmute(self.be.module.get_finalized_function(entry)) };
         rt::INTERRUPTED.store(false, std::sync::atomic::Ordering::Relaxed);
         if unsafe { entry(&mut self.ctx) } != 0 {
             self.ctx.clear_buffers();
-            println!("error: {}", self.ctx.error.take().map_or(String::new(), |e| e.to_string()));
+            say(format!("error: {}", self.ctx.error.take().map_or(String::new(), |e| e.to_string())));
         } else {
             self.globals.extend(created);
         }
@@ -244,51 +245,70 @@ impl Console {
             ":quit" | ":q" => return false,
             ":mem" => println!("=> {} KB in the console arena", self.ctx.arena_bytes() / 1024),
             ":type" => match self.type_of(arg) {
-                Ok(t) => println!("=> {t}"),
-                Err(e) => println!("error: {}", e.show(&self.files.names)),
+                Ok(t) => say(format!("=> {t}")),
+                Err(e) => say(format!("error: {}", e.show(&self.files.names))),
             },
             ":load" => match std::fs::read_to_string(arg.trim()) {
                 Ok(src) => {
                     let dir = Path::new(arg.trim()).parent().unwrap_or(Path::new("")).to_path_buf();
-                    self.eval(&src, &dir).unwrap_or_else(|e| println!("error: {}", e.show(&self.files.names)))
+                    self.eval(&src, &dir).unwrap_or_else(|e| say(format!("error: {}", e.show(&self.files.names))))
                 }
-                Err(e) => println!("error: {e}"),
+                Err(e) => say(format!("error: {e}")),
             },
             _ => println!(":type EXPR   show a type without running it\n:load FILE   run a file here\n:mem         memory held by the console\n:quit        leave"),
         }
         true
     }
-    fn run(&mut self) {
-        let mut rl = rustyline::DefaultEditor::new().unwrap();
-        let mut pending = String::new();
+    /// What follows the cursor in code that ends there.
+    fn cursor(&mut self, src: &str) -> Option<Cursor> {
+        let mut prog = self.prog.clone();
+        let body = self.files.main(src, Path::new(""), &mut prog).ok()?;
+        let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
+        check::cursor(&prog, &body, &globals)
+    }
+    fn run(self) {
+        let color = editor::has_color();
+        if color {
+            let _ = rt::PAINT.set(editor::paint);
+        }
+        let config = rustyline::Config::builder().completion_type(rustyline::CompletionType::List).build();
+        let mut rl = rustyline::Editor::with_config(config).unwrap();
+        rl.set_helper(Some(editor::Helper { console: self.into(), pending: String::new(), color }));
         loop {
-            let prompt = if pending.is_empty() { "lume> " } else { "  ... " };
-            let line = match rl.readline(prompt) {
+            let first = rl.helper().unwrap().pending.is_empty();
+            let line = rl.readline(if first { "lume> " } else { "  ... " });
+            let helper = rl.helper_mut().unwrap();
+            let console = helper.console.get_mut();
+            let line = match line {
                 Ok(l) => l,
                 Err(rustyline::error::ReadlineError::Interrupted) => {
-                    pending.clear();
+                    helper.pending.clear();
                     continue;
                 }
                 Err(_) => return,
             };
-            if pending.is_empty() && line.trim_start().starts_with(':') {
+            if first && line.trim_start().starts_with(':') {
+                let go_on = console.command(line.trim());
                 let _ = rl.add_history_entry(&line);
-                if !self.command(line.trim()) {
+                if !go_on {
                     return;
                 }
                 continue;
             }
-            pending.push_str(&line);
-            pending.push('\n');
-            match self.eval(&pending, Path::new("")) {
+            helper.pending.push_str(&line);
+            helper.pending.push('\n');
+            match console.eval(&helper.pending, Path::new("")) {
                 Err(e) if e.incomplete => continue,
-                Err(e) => println!("error: {}", e.show(&self.files.names)),
+                Err(e) => say(format!("error: {}", e.show(&console.files.names))),
                 Ok(()) => {}
             }
-            let _ = rl.add_history_entry(pending.trim_end());
-            pending.clear();
+            let entry = std::mem::take(&mut helper.pending);
+            let _ = rl.add_history_entry(entry.trim_end());
         }
     }
+}
+fn say(text: String) {
+    println!("{}", if rt::PAINT.get().is_some() { editor::paint_message(&text) } else { text });
 }
 fn describe(name: &str, sig: &Sig) -> String {
     let skip = usize::from(name.contains('#'));

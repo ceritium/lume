@@ -3,7 +3,7 @@
 use crate::check::{def_key, Program};
 use crate::package::Packages;
 use crate::syntax::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Packages that come with the compiler.
@@ -50,6 +50,11 @@ pub struct Loader {
 impl Loader {
     pub fn new(packages: Packages) -> Self {
         Loader { packages, ..Default::default() }
+    }
+    /// What the main file can import.
+    pub fn importable(&self) -> BTreeSet<String> {
+        let own = self.packages.get("").into_iter().flat_map(|p| p.dependencies.keys().map(String::as_str));
+        STANDARD.iter().map(|p| p.0).filter(|n| *n != CORE).chain(own).map(String::from).collect()
     }
     /// Adds a source file and everything it needs to `prog`. Returns its loose
     /// statements. `dir` is where its `require`s start from.

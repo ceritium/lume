@@ -50,6 +50,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_buf_str", &[PTR, PTR, I64], &[]),
     ("rt_buf_finish", &[PTR], &[PTR]),
     ("rt_buf_print", &[PTR], &[]),
+    ("rt_buf_show", &[PTR], &[]),
     ("rt_clock", &[], &[F64]),
     ("rt_error", &[PTR, I64, I64, I64, I64], &[]),
     ("rt_raise", &[PTR, I64, PTR], &[]),
@@ -1753,7 +1754,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.rt_ctx("rt_buf_start", &[]);
                 self.text("=> ");
                 self.show(&a.ty, &v, true, Some(20));
-                self.rt_ctx("rt_buf_print", &[]);
+                self.rt_ctx("rt_buf_show", &[]);
                 vec![]
             }
             TKind::Clock => vec![self.rt("rt_clock", &[]).unwrap()],
