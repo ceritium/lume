@@ -96,7 +96,9 @@ fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), S
     std::fs::write(&obj, be.module.finish().emit().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let lib = std::env::var("LUME_RUNTIME").map(Into::into).unwrap_or_else(|_| {
         // Through links, such as one in a folder of the PATH.
-        std::env::current_exe().and_then(|lume| lume.canonicalize()).unwrap().with_file_name("liblume_client.a")
+        let near = std::env::current_exe().and_then(|lume| lume.canonicalize()).unwrap().with_file_name("liblume_client.a");
+        // Installed, it is in lib, next to the folder bin.
+        if near.exists() { near } else { near.parent().unwrap().with_file_name("lib").join("liblume_client.a") }
     });
     let flags: &[&str] = if cfg!(target_os = "macos") {
         &["-Wl,-dead_strip", "-lpthread", "-lm"]
@@ -112,6 +114,8 @@ fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), S
     let _ = std::fs::remove_file(&obj);
     if status.success() { Ok(()) } else { Err("linking failed".into()) }
 }
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // ---- console ----
 
@@ -307,6 +311,7 @@ fn describe(name: &str, sig: &Sig) -> String {
 }
 
 const USAGE: &str = "usage: lume                       open the console
+       lume --version             say which one this is
        lume console FILE          open it after running a file, with its variables and functions
        lume run FILE [ARGS...]    compile in memory and run
        lume build FILE [-o OUT]   create a standalone binary
@@ -384,7 +389,7 @@ fn main() {
             let file = args.get(1).copied().or(own.as_ref().and_then(|f| f.to_str()));
             let files = Loader::new(packages(&file.map_or(Path::new("").into(), folder)));
             rt::with_big_stack(|| {
-                println!("Lume 0.1 console. Type :help for commands, :quit to leave.");
+                println!("Lume {VERSION} console. Type :help for commands, :quit to leave.");
                 Console::new(files).run(file)
             });
         }
@@ -410,6 +415,7 @@ fn main() {
             }
             run(&file.display().to_string(), rest, false)
         }
+        ["--version"] => println!("lume {VERSION}"),
         ["build"] => {
             let (m, file) = project();
             if !file.ends_with("src/main.lume") {

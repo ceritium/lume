@@ -48,6 +48,14 @@ Time and peak memory on an Apple M1, best of three runs, one for Ruby. In `reque
 and Go use every core and Ruby one. They are small programs written for this comparison, in
 `bench`. The documentation is in [`site/docs`](site/docs/start.md).
 
+## Install
+
+    curl -fsSL https://ceritium.github.io/lume/install.sh | sh   # in ~/.local
+    nix run github:ceritium/lume                                 # or with nix
+
+There are packages for Linux (x86-64 and ARM) and for Macs with Apple silicon. `lume build`
+also needs a C compiler.
+
 ## Build and use
 
     cargo build --release

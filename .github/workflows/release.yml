@@ -1,0 +1,61 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/release.yml, site/public/install.sh]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # The oldest one, because programs need a glibc at least as new as that of the machine that built them.
+          - { os: ubuntu-22.04, name: linux-x86_64 }
+          - { os: ubuntu-22.04-arm, name: linux-aarch64 }
+          - { os: macos-latest, name: macos-aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" cli/Cargo.toml
+      - run: cargo build --release --locked
+      - name: Package
+        run: |
+          mkdir -p out/bin out/lib
+          cp target/release/lume out/bin
+          cp target/release/liblume_client.a out/lib
+          strip -S out/lib/liblume_client.a
+          cp LICENSE out/LICENSE
+          tar -czf lume-${{ matrix.name }}.tar.gz -C out bin lib LICENSE
+      - name: Install it and use it
+        run: |
+          LUME_FROM="$PWD" LUME_PREFIX="$RUNNER_TEMP/lume" sh site/public/install.sh
+          cd "$RUNNER_TEMP"
+          printf 'import http\nputs http.get("https://github.com").status\n' > try.lume
+          test "$(lume/bin/lume run try.lume)" = 200
+          lume/bin/lume build try.lume -o try
+          test "$(./try)" = 200
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lume-${{ matrix.name }}
+          path: lume-*.tar.gz
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: sha256sum lume-*.tar.gz > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag lume-*.tar.gz SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
