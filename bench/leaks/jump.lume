@@ -1,0 +1,17 @@
+# Turns that end early leave garbage too.
+i = 0
+last = ""
+while true
+  i += 1
+  words = ["job #{i}", "x"]
+  next if i % 3 == 0
+  last = words[0]
+  (1..9).each do |n|
+    text = "#{last} #{n}"
+    next if n % 2 == 0
+    break if text.size > n + 9
+    last = text
+  end
+  break if i > 300_000
+end
+puts last

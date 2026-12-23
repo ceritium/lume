@@ -355,6 +355,10 @@ pub enum TKind {
     /// Condition, body and what the loop has to keep when it frees its garbage.
     While(Box<TExpr>, Box<TExpr>, Option<Vec<Var>>),
     Return(Box<TExpr>),
+    /// The body of a loop or a block where `Next` jumps to the end with a value.
+    Turn(Box<TExpr>),
+    Next(Box<TExpr>),
+    Break,
     Raise(Box<TExpr>),
     /// The line and the message of an error that was rescued.
     Reraise(Box<TExpr>, Box<TExpr>),
@@ -461,6 +465,16 @@ struct Frame {
     /// The parameter with the block of the function.
     block: Option<Var>,
     in_block: bool,
+    /// The loops and blocks around this code, from the outside.
+    turns: Vec<Turn>,
+}
+struct Turn {
+    /// The type of its value, once something decides it.
+    want: Option<Ty>,
+    /// Is there a `next`?
+    used: bool,
+    /// Can `break` leave it?
+    exit: bool,
 }
 fn t(ty: Ty, line: u32, kind: TKind) -> TExpr {
     let ty = if ty.any(&|t| matches!(t, Ty::Rec(_))) { ty.open() } else { ty };
@@ -787,7 +801,7 @@ impl<'a> Checker<'a> {
         self.f.scopes.push(HashMap::new());
         let params = b.params.iter().zip(&takes).map(|(n, ty)| self.new_var(n, ty.clone(), VarKind::Param)).collect();
         let want = Some(gives.with(types)).filter(|_| gives.unknown(types).is_none());
-        let body = self.statements(&b.body, want.as_ref());
+        let body = self.turn(want.clone(), false, |c| c.statements(&b.body, want.as_ref()));
         self.f.scopes.pop();
         self.f.in_block = in_block;
         self.f.spawns = spawns;
@@ -1280,7 +1294,7 @@ impl<'a> Checker<'a> {
                 let test = c;
                 let c = self.cond(test)?;
                 self.learn(test, true);
-                let body = discard(self.body(body, None)?);
+                let body = discard(self.turn(Some(Ty::Nil), true, |c| c.body(body, None))?);
                 self.f.known = known;
                 let keep = survivors(&[&c, &body], base);
                 ok(Ty::Nil, TKind::While(bx(region(c, base)), bx(region(body, base)), keep))
@@ -1323,7 +1337,7 @@ impl<'a> Checker<'a> {
             }
             Kind::Return(v) => {
                 if self.f.in_block {
-                    return err(line, "a block cannot return from the function it is in: its value is that of its last expression");
+                    return err(line, "a block cannot return from the function it is in: use next to end the block with a value");
                 }
                 if self.f.task_base.is_some() {
                     return err(line, "a task cannot return from the function that started it");
@@ -1340,6 +1354,25 @@ impl<'a> Checker<'a> {
                 }
                 ok(Ty::Never, TKind::Return(bx(v)))
             }
+            Kind::Next(v) => {
+                let Some(turn) = self.f.turns.last() else {
+                    return err(line, "next only works inside a loop or a block");
+                };
+                let v = match (v, turn.want.clone()) {
+                    (None, _) => t(Ty::Nil, line, TKind::Nil),
+                    (Some(v), Some(Ty::Nil)) => discard(self.expr(v, None)?),
+                    (Some(v), want) => self.owned(v, want.as_ref())?,
+                };
+                let ty = v.ty.clone();
+                let turn = self.f.turns.last_mut().unwrap();
+                turn.used = true;
+                let want = turn.want.get_or_insert(ty).clone();
+                ok(Ty::Never, TKind::Next(bx(self.coerce(v, &want)?)))
+            }
+            Kind::Break => match self.f.turns.last() {
+                Some(Turn { exit: true, .. }) => ok(Ty::Never, TKind::Break),
+                _ => err(line, "break only works inside of while and each"),
+            },
             Kind::Spawn(body) => {
                 if self.f.spawns.is_none() {
                     return err(line, "spawn only works directly inside a parallel block");
@@ -1598,16 +1631,29 @@ impl<'a> Checker<'a> {
         Ok(t(result.ty.clone(), line, TKind::Parallel(tasks, bx(result))))
     }
 
+    /// Checks the body of a loop or a block, which `next` can end.
+    fn turn(&mut self, want: Option<Ty>, exit: bool, f: impl FnOnce(&mut Self) -> Res<TExpr>) -> Res<TExpr> {
+        self.f.turns.push(Turn { want, used: false, exit });
+        let body = f(self);
+        let turn = self.f.turns.pop().unwrap();
+        let body = body?;
+        let Some(want) = turn.want.filter(|_| turn.used) else { return Ok(body) };
+        let line = body.line;
+        let body = if want == Ty::Nil { discard(body) } else { consume(self.coerce(body, &want)?) };
+        Ok(t(want, line, TKind::Turn(bx(body))))
+    }
     /// Checks code that will run on another core.
     fn task(&mut self, f: impl FnOnce(&mut Self) -> Res<TExpr>) -> Res<Task> {
         let base = self.f.vars.len();
         let saved = (self.f.task_base.replace(base), std::mem::take(&mut self.f.captures), self.f.spawns.take());
+        let turns = std::mem::take(&mut self.f.turns);
         self.f.scopes.push(HashMap::new());
         let body = f(self);
         self.f.scopes.pop();
         let captures = std::mem::replace(&mut self.f.captures, saved.1);
         self.f.task_base = saved.0;
         self.f.spawns = saved.2;
+        self.f.turns = turns;
         for v in &captures {
             // An enclosing task has to capture the variable too.
             if self.f.task_base.is_some_and(|b| *v < b) && !self.f.captures.contains(v) {
@@ -1993,7 +2039,7 @@ impl<'a> Checker<'a> {
         let mut param = 0;
         let mut task = self.task(|c| {
             param = c.new_var(&block.params[0], request, VarKind::Param);
-            let v = c.statements(&block.body, Some(&response))?;
+            let v = c.turn(Some(response.clone()), false, |c| c.statements(&block.body, Some(&response)))?;
             Ok(consume(c.coerce(v, &response)?))
         })?;
         task.param = Some(param);
@@ -2086,7 +2132,7 @@ impl<'a> Checker<'a> {
                 let name = block.params.first().filter(|_| parts.is_empty()).map_or("_", |s| s);
                 param = c.new_var(name, elem, VarKind::Param);
                 let lets = c.take_apart(param, &parts, &block.params, line);
-                let v = after(lets, c.statements(&block.body, None)?);
+                let v = after(lets, c.turn(None, false, |c| c.statements(&block.body, None))?);
                 if v.ty.no_value() {
                     return err(line, "the par_map block has to return a value");
                 }
@@ -2110,7 +2156,14 @@ impl<'a> Checker<'a> {
         }
         let lets = self.take_apart(params[0], &parts, &block.params, line);
         let known = self.f.known.clone();
-        let body = self.statements(&block.body, init.as_ref().map(|i| &i.ty));
+        let want = match op {
+            IterOp::Each => Some(Ty::Nil),
+            IterOp::Map | IterOp::Sum => None,
+            IterOp::Reduce => init.as_ref().map(|i| i.ty.clone()),
+            IterOp::Select | IterOp::Any | IterOp::All | IterOp::Find => Some(Ty::Bool),
+        };
+        let expected = init.as_ref().map(|i| &i.ty);
+        let body = self.turn(want, op == IterOp::Each, |c| c.statements(&block.body, expected));
         self.f.known = known;
         self.f.spawns = spawns;
         self.f.scopes.pop();
@@ -2495,9 +2548,9 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(r, f);
         }
         TKind::Field(a, _) | TKind::Slots(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
-        TKind::Raise(a) | TKind::Convert(_, a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
+        TKind::Raise(a) | TKind::Convert(_, a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Turn(a) | TKind::Next(a) | TKind::Size(a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
-        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock => {}
+        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock | TKind::Break => {}
     }
 }
 /// Only variables declared directly at the top level survive a console line.

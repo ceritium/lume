@@ -152,6 +152,10 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   `par_map` and `http.serve` are still part of the compiler for that reason.
 - `return` inside of a block is an error for now. It would skip the end of the
   function around it, such as the commit of a transaction.
+- `next` ends any block, or a turn of a loop, with a value. The first `next` of a
+  block whose type nothing decides, such as that of `map`, sets it.
+- `break` only leaves `while` and `each`, which have no value. From another block
+  it would have the same problem as `return`.
 - The block of a method that ends in `!` cannot use the variable that the method
   is changing, because it would see it half done.
 - They are the middleware of a web server. There is no list of layers as in Rack:
