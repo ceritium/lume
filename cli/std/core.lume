@@ -55,17 +55,17 @@ def array_uniq(list: [Key]) -> [Key]
 end
 def array_uniq_by(list: [T], &block: T -> Key) -> [T]
   seen: {Key => Bool} = {}
-  list.select { |x|
+  list.select do |x|
     key = yield x
     fresh = !seen.key?(key)
     seen[key] = true
     fresh
-  }
+  end
 end
 def array_group_by(list: [T], &block: T -> Key) -> {Key => [T]}
   at: {Key => Int} = {}
   groups: [[T]] = []
-  list.each { |x|
+  list.each do |x|
     key = yield x
     i = at[key]
     if i
@@ -74,7 +74,7 @@ def array_group_by(list: [T], &block: T -> Key) -> {Key => [T]}
       at[key] = groups.size
       groups.push!([x])
     end
-  }
+  end
   out: {Key => [T]} = {}
   at.each { |key, i| out[key] = groups[i] }
   out

@@ -51,6 +51,6 @@ end
 db = sql.open(env("DATABASE_URL") || "sqlite:notes.db")
 db.migrate(accounts_tables + ["create table notes (id integer primary key, user_id integer not null, text text not null)"])
 port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
-http.serve(port) { |req|
+http.serve(port) do |req|
   http.logged(req) { handle(req, db) }
-}
+end

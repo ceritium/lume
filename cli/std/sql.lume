@@ -87,7 +87,7 @@ struct Db
 end
 
 def encode(values: [Value]) -> [String]
-  values.map { |v|
+  values.map do |v|
     case v
     when Null then "n"
     when Integer(n) then "i#{n}"
@@ -95,7 +95,7 @@ def encode(values: [Value]) -> [String]
     when Truth(b) then if b then "b1" else "b0" end
     when Text(s) then "s#{s}"
     end
-  }
+  end
 end
 
 # The address is sqlite:path, sqlite::memory: or postgres://user@host/name.

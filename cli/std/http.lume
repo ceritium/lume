@@ -20,12 +20,12 @@ struct Request
   end
   def cookie(name: String) -> String?
     text = headers["cookie"] || ""
-    text.split(";").each { |pair|
+    text.split(";").each do |pair|
       at = pair.index("=")
       if at
         return pair[at + 1..-1].strip.url_decode if pair[0...at].strip == name
       end
-    }
+    end
     nil
   end
 end
@@ -161,10 +161,10 @@ end
 
 def pairs(headers: {String => String}) -> [String]
   list: [String] = []
-  headers.each { |name, value|
+  headers.each do |name, value|
     list.push!(name)
     list.push!(value)
-  }
+  end
   list
 end
 # Its status, body and file, and then the names and values of its headers.

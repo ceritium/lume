@@ -1,0 +1,112 @@
+# Everything here is written in ways that lume fmt changes.
+import json
+struct Point
+  x: Int
+  y: Int = 0 # the second
+
+  def sum -> Int
+    x + y
+  end
+  def self.origin -> Point
+    Point.new(0, 0)
+  end
+end
+enum Shape
+  Circle(r: Int)
+  Square(side: Int)
+  Nothing
+end
+interface Named
+  def name -> String
+end
+struct Dog
+  def name -> String
+    "dog"
+  end
+end
+
+def twice(&block: Int -> Int) -> Int
+  yield(1) + yield(2)
+end
+def add(a: Int, b: Int = 2, *rest: Int) -> Int
+  a + b +
+    rest.sum
+end
+def area(s: Shape) -> Int
+  case s
+  # the round one
+  when Circle(r)
+    r * r * 3
+
+  when Square(side) then side * side
+  else 0
+  end
+end
+def label(n: Named) -> String
+  "<#{n.name + "!"}>"
+end
+def maybe(n: Int) -> String?
+  return nil if n < 0
+  if n == 0
+    return "zero"
+  elsif !(n > 5) && n != 3
+    x = n
+    return "small #{x}"
+  else
+    return "big"
+  end
+end
+
+puts twice { |x| x * 10 }
+puts twice { |x|
+  y = x + 1
+  y * 2
+}
+r = [1, 2, 3].map do |x|
+  x * -1
+end
+puts r
+puts -r[0] + 1 if r.size > 2
+puts add(1)
+puts [3, 1, 2].sort
+  .map { |x| x + 1 }
+  .select do |x|
+    x > 2
+  end
+h = {"a" => 1, "b" => 2}
+t = {a: 1, b: "two"}
+puts "#{t.a} #{t.b} #{h}"
+total = 0
+(1..4).each { |i| next if i == 2; total += i }
+puts total
+puts area(Shape.Circle(2)) + area(Shape.Nothing)
+puts area(Shape.Square(4))
+puts label(Dog.new)
+[-1, 0, 3, 4, 9].each { |n| puts maybe(n) || "none" }
+long = add(
+  1,
+  2,
+  [3, 4].sum,
+)
+puts long
+text = <<~TEXT
+  first #{long}
+    second
+
+  third
+TEXT
+puts text
+v = begin
+  raise("bad")
+rescue => e
+  "rescued #{e}"
+end
+puts v
+a = 1   # one
+bcd = 2 # two
+ok = a < bcd || a == 3
+puts ok
+puts !ok
+puts Point.origin
+puts Point.new(1).sum
+puts json.parse("[1, 2]")

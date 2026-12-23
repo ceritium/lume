@@ -1,0 +1,28 @@
+30
+10
+[-1, -2, -3]
+2
+3
+[3, 4]
+1 two {"a" => 1, "b" => 2}
+8
+12
+16
+<dog!>
+none
+zero
+big
+small 4
+big
+10
+first 10
+  second
+
+third
+
+rescued bad
+true
+false
+Point(x: 0, y: 0)
+1
+List(items: [Int(value: 1), Int(value: 2)])

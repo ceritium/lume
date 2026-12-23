@@ -18,6 +18,7 @@ source map.
 ## Commands
 
     cargo build --release
+    target/release/lume fmt            # the only style for Lume code
     tests/run.sh                       # must end without any FAIL line
     python3 tests/fuzz.py 30           # random programs against the debug mode
     cd bench && python3 run.py         # needs go and ruby

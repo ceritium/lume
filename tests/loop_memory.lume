@@ -85,7 +85,7 @@ while i < 2000
   i += 1
 end
 puts "#{grown.size} #{grown.sum(&.size)} #{grown[0]} #{grown[1]}"
-puts grown[1001] == "999 #{pad}" and grown[-1] == "1999 #{pad}"
+puts grown[1001] == "999 #{pad}" && grown[-1] == "1999 #{pad}"
 
 # nested values, with memory from before, during and after moves
 nested = [{id: 1, tags: ["old"]}, {id: 2, tags: ["old too"]}]
@@ -101,7 +101,7 @@ puts nested
 # the array being iterated is modified and replaced
 xs = (1..50).map { |k| "x#{k}" }
 seen = ""
-xs.each { |x|
+xs.each do |x|
   k = 0
   while k < 2000
     xs[k % xs.size] = "changed #{k}"
@@ -109,38 +109,38 @@ xs.each { |x|
     k += 1
   end
   seen = seen + x + " "
-}
+end
 puts seen
 puts xs
 
 # parameters of enclosing blocks stay valid
 groups = [["a#{1}", "b#{1}"], ["a#{2}", "b#{2}"]]
-groups.each { |g|
-  (1..n).each { |k|
+groups.each do |g|
+  (1..n).each do |k|
     groups[0] = ["group #{k}"]
     groups[1][0] = "changed #{k}"
-  }
+  end
   puts g
-}
+end
 puts groups
 
 # so do arguments that wait for the next one
 words = ["w#{1}", "w#{2}"]
-puts join(words, (1..n).reduce("") { |acc, k|
+puts join(words, (1..n).reduce("") do |acc, k|
   words[0] = "word #{k}"
   words = ["other #{k}", acc]
   "arg #{k}"
-})
+end)
 puts words
-puts words[(1..n).sum { |k|
+puts words[(1..n).sum do |k|
   words = ["index #{k}"]
   0
-}]
+end]
 table = [["t#{0}"], ["t#{1}"]]
-table[(1..n).sum { |k|
+table[(1..n).sum do |k|
   table = [["row #{k}"], ["other row #{k}"]]
   0
-}][0] = "written"
+end][0] = "written"
 puts table
 
 # an inner loop keeps what the outer one still needs
@@ -194,38 +194,38 @@ end
 puts "#{results} #{total}"
 
 # loops inside tasks
-puts (1..4).par_map { |t|
+puts (1..4).par_map do |t|
   s = "task #{t}"
   own = [s]
   (1..n).each { |k| own = [s, "turn #{k}"] }
   own
-}
+end
 
 # leaving early
 puts find(n)
 last = ""
-puts (1..n).any? { |k|
+puts (1..n).any? do |k|
   last = "any #{k}"
   k == 50_000
-}
+end
 puts last
 
 # the value that a loop builds
 acc = (1..n).reduce({"", [0]}) { |acc, k| {"turn #{k}", [k, acc[1][0]]} }
 puts acc
 before = ""
-mapped = (1..2000).map { |k|
+mapped = (1..2000).map do |k|
   old = before
   before = "#{k} #{pad}"
   old
-}
+end
 puts "#{mapped.size} #{mapped.sum(&.size)} #{mapped[0].size}"
-puts mapped[1000] == "1000 #{pad}" and mapped[-1] == "1999 #{pad}" and before == "2000 #{pad}"
-odd = ["o#{1}", "o#{2}", "o#{3}"].select { |o|
+puts mapped[1000] == "1000 #{pad}" && mapped[-1] == "1999 #{pad}" && before == "2000 #{pad}"
+odd = ["o#{1}", "o#{2}", "o#{3}"].select do |o|
   (1..n).each { |k| before = "s#{k}" }
   before = before + o
   o != "o2"
-}
+end
 puts "#{odd} #{before}"
 
 # a string shared by many elements is moved once
@@ -285,13 +285,13 @@ def map_words(i: Int) -> [String]
   "the job #{i} is one of many jobs".split(" ")
 end
 map_shared = map_words(0)
-map_mapped = (1..8_000).map { |i|
+map_mapped = (1..8_000).map do |i|
   parts = map_words(i)
   next [map_shared, [parts[2]]] if i % 3 == 0
   next [parts, parts] if i % 5 == 0
   parts[0] = parts[2] + "!"
   [parts, [parts[0], parts.join("-")]]
-}
+end
 puts map_mapped[2]
 puts map_mapped[4]
 puts map_mapped[-1]
@@ -300,18 +300,18 @@ puts (1..8_000).map { |i| {map_words(i)[2] => map_words(i)} }[7_998]
 map_nested = (1..60).map { |i| (1..200).map { |j| map_words(i * j).reverse } }
 puts map_nested[59][199]
 map_grown = ""
-map_counts = (1..8_000).map { |i|
+map_counts = (1..8_000).map do |i|
   map_grown = "last #{map_words(i)[2]}"
   map_words(i)[2]
-}
+end
 puts "#{map_grown} #{map_counts[0]} #{map_counts[-1]}"
-puts (1..3).map { |i|
+puts (1..3).map do |i|
   begin
-    (1..8_000).map { |j|
+    (1..8_000).map do |j|
       raise "stop #{map_words(j)[2]}" if j == 7_000 && i == 2
       map_words(j)[2]
-    }[-1]
+    end[-1]
   rescue => e
     e
   end
-}
+end

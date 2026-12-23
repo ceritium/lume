@@ -316,3 +316,17 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - There is no type for bytes. Functions that need them take and give hexadecimal, and
   `base64` converts it. Files that are not text are copied, downloaded or hashed by path.
 - MD5 is only there because other formats ask for it.
+
+## One style
+
+- `lume fmt` has no options, so there is nothing to discuss. It works on words and
+  not on the syntax tree, which has no comments and forgets how things were written.
+- The parsed program has to be the same before and after, without its line numbers.
+  So a mistake in the formatter is an error and never a changed program.
+- The author decides where lines end. There is no maximum width, as in gofmt.
+- `foo do ... end` is a block for `foo`, so that both ways to write a block mean the
+  same. In `test name do`, it is for `test`. When changing the braces would give the
+  block to another call, as in `puts twice { ... }`, they stay.
+- `;` is only for several statements in a block of one line.
+- The programs in `tests/` have the style too. `tests/untidy.txt` keeps the rest of the
+  ways to write things.

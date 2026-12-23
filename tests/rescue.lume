@@ -36,13 +36,13 @@ def risky(n: Int) -> Int
   raise "three" if n == 3
   10 / (n - 1)
 end
-puts (0..4).map { |n|
+puts (0..4).map do |n|
   begin
     risky(n).to_s
   rescue => e
     "failed: #{e}"
   end
-}
+end
 begin
   puts "text #{risky(3)} is dropped"
 rescue => e
@@ -94,13 +94,13 @@ def port(s: String?) -> Int
   text = s || raise("no port")
   text.to_i || raise("bad port #{text}")
 end
-["80", "x"].each { |s|
+["80", "x"].each do |s|
   begin
     puts port(s)
   rescue => e
     puts e
   end
-}
+end
 def forever(n: Int) -> Int
   forever(n + 1) + 1
 end
@@ -142,14 +142,14 @@ while i < 60_000
   i += 1
 end
 puts "#{kept} #{total}"
-puts (1..60_000).reduce("") { |acc, k|
+puts (1..60_000).reduce("") do |acc, k|
   begin
     raise "#{acc.size} #{k}" if k % 2 == 0
     acc + "x"
   rescue => e
     e
   end
-}
+end
 
 # files
 dir = env("TMPDIR") || "/tmp"

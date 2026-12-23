@@ -1,5 +1,6 @@
 mod check;
 mod codegen;
+mod fmt;
 mod load;
 mod natives;
 mod package;
@@ -287,6 +288,8 @@ fn describe(name: &str, sig: &Sig) -> String {
 const USAGE: &str = "usage: lume                       open the console
        lume run FILE [ARGS...]    compile in memory and run
        lume build FILE [-o OUT]   create a standalone binary
+       lume fmt [FILES...]        write them in the only style, or all those in this folder:
+                                  [--check] only lists them, - goes from the input to the output
 
 in a project, which has a lume.toml:
        lume new NAME [--lib]      create one, for a program or a library
@@ -388,6 +391,43 @@ fn main() {
         }
         ["build", file] => compile(file, &Path::new(file).with_extension("")),
         ["build", file, "-o", out] => compile(file, Path::new(out)),
+        ["fmt", "-"] => {
+            let src = std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| fail(format!("error: {e}")));
+            print!("{}", fmt::format(&src).unwrap_or_else(|e| fail(e.show(&[]))));
+        }
+        ["fmt", ref paths @ ..] => {
+            let check = paths.contains(&"--check");
+            let paths: Vec<&str> = paths.iter().copied().filter(|p| *p != "--check").collect();
+            if let Some(p) = paths.iter().find(|p| p.starts_with('-')) {
+                fail(format!("error: lume fmt has no option {p}"));
+            }
+            let mut files = vec![];
+            for p in if paths.is_empty() { vec!["."] } else { paths } {
+                fmt::find(Path::new(p), &mut files).unwrap_or_else(|e| fail(format!("error: {p}: {e}")));
+            }
+            let mut bad = false;
+            for file in files {
+                let name = file.strip_prefix(".").unwrap_or(&file).display().to_string();
+                let src = read(&name);
+                match fmt::format(&src) {
+                    Ok(out) if out == src => {}
+                    Ok(out) => {
+                        println!("{name}");
+                        bad |= check;
+                        if !check {
+                            std::fs::write(&file, out).unwrap_or_else(|e| fail(format!("error: {name}: {e}")));
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("{name}: {}", e.show(&[]));
+                        bad = true;
+                    }
+                }
+            }
+            if bad {
+                std::process::exit(1);
+            }
+        }
         ["check"] => {
             let (m, file) = project();
             check(&m, &file);

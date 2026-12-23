@@ -137,12 +137,12 @@ def convert(list: [T], &block: T -> U) -> [U]
 end
 def group(list: [T], &block: T -> String) -> {String => [T]}
   out: {String => [T]} = {}
-  list.each { |x|
+  list.each do |x|
     k = yield x
     same: [T] = out[k] || []
     same.push!(x)
     out[k] = same
-  }
+  end
   out
 end
 def all(first: T, *rest: T) -> [T]
@@ -194,26 +194,26 @@ def repeat(n: Int, &block: Int -> Nil)
 end
 last = "none"
 lists: {String => [String]} = {}
-repeat(30_000) { |i|
+repeat(30_000) do |i|
   last = "turn #{i}"
   lists["#{i % 3}"] = ["#{i}", last]
   repeat(2) { |j| last += "#{j}" }
-}
+end
 puts "#{last} #{lists}"
 
 db = sql.open("sqlite::memory:")
 db.script("create table t (n integer unique)")
 puts db.transaction { |c| c.exec("insert into t values (1), (2)") }
 begin
-  db.transaction { |c|
+  db.transaction do |c|
     c.exec("insert into t values (3)")
     c.exec("insert into t values (1)")
-  }
+  end
 rescue => e
   puts e
 end
 db.transaction { |c| puts c.query("select n from t") }
-db.transaction { |c|
+db.transaction do |c|
   c.exec("insert into t values (9)")
   puts 1 / (count - count)
-}
+end

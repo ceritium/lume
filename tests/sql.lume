@@ -8,13 +8,13 @@ enum Item
   Word(text: String)
 end
 def count(*items: Item) -> Int
-  items.sum { |i|
+  items.sum do |i|
     case i
     when Nothing then 100
     when Number(n) then n
     when Word(text) then text.size
     end
-  }
+  end
 end
 def spread(first: Int, *rest: Int) -> String
   "#{first} #{rest}"

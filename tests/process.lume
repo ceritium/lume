@@ -27,11 +27,11 @@ start = clock
 fails { process.run(["sleep", "20"], timeout: 0.2) }
 puts clock - start < 5.0
 
-["", "f", "fo", "foo", "foob", "ñ?>~~~"].each { |s|
+["", "f", "fo", "foo", "foob", "ñ?>~~~"].each do |s|
   a = base64.encode(s)
   b = base64.encode_url(s)
   puts "#{a} #{b} #{base64.decode(a) == s} #{base64.decode(b) == s}"
-}
+end
 puts "#{base64.decode("a")} #{base64.decode("Zg=")} #{base64.decode("Z*==")} #{base64.decode("/w==")} #{base64.decode("====")}"
 puts "#{base64.from_hex("ff00fe")} #{base64.url_from_hex("fbff")}"
 puts "#{crypto.md5("")} #{crypto.md5("abc")} #{crypto.md5("a" * 200)}"

@@ -92,10 +92,10 @@ puts total(order) + total(nil)
 # the subject is read once, and patterns run only when needed
 n = 1
 case n
-when (1..3).sum { |k|
+when (1..3).sum do |k|
   n = 6
   k
-} then puts "changed"
+end then puts "changed"
 when 1 then puts "still 1, now #{n}"
 end
 case 3
