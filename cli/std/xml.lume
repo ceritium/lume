@@ -13,6 +13,7 @@ struct Node
   def child(name: String) -> Node?
     children.find { |c| c.name == name }
   end
+
   # Every element with a name inside of this one, at any depth.
   def all(name: String) -> [Node]
     found: [Node] = []
@@ -25,6 +26,7 @@ struct Node
     end
     found
   end
+
   # The text of a child without the spaces around it, or nil if there is none.
   def value(name: String) -> String?
     node = child(name)
@@ -104,6 +106,7 @@ struct Reader
     end
     raise "xml: something has no #{mark} at its end"
   end
+
   # What it declares inside of [ ] is ignored.
   def doctype!
     return if !self.until!(">").include?("[")
@@ -158,6 +161,7 @@ struct Reader
     node
   end
 end
+
 def ends_name?(c: String) -> Bool
   c == ">" || c == "/" || c == "=" || c.strip.empty?
 end

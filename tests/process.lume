@@ -13,6 +13,7 @@ big = "0123456789" * 200_000
 puts process.run(["cat"], input: big).output == big
 puts process.run(["true"], input: big).status
 puts (1..20).par_map { |i| process.run(["echo", i.to_s]).output.strip.to_i || 0 }.sum
+
 def fails(&block: -> process.Result)
   begin
     puts yield.status
@@ -20,6 +21,7 @@ def fails(&block: -> process.Result)
     puts e
   end
 end
+
 fails { process.run(["no-such-program"]) }
 fails { process.run([]) }
 fails { process.run(["true"], folder: "/no/such") }

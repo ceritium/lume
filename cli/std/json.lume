@@ -17,24 +17,28 @@ enum Value
     else Value.Null
     end
   end
+
   def at(index: Int) -> Value
     case self
     when List(items) then if index >= -items.size && index < items.size then items[index] else Value.Null end
     else Value.Null
     end
   end
+
   def text -> String?
     case self
     when Text(s) then s
     else nil
     end
   end
+
   def int -> Int?
     case self
     when Int(n) then n
     else nil
     end
   end
+
   def float -> Float?
     case self
     when Float(x) then x
@@ -42,18 +46,21 @@ enum Value
     else nil
     end
   end
+
   def bool -> Bool?
     case self
     when Bool(b) then b
     else nil
     end
   end
+
   def list -> [Value]
     case self
     when List(items) then items
     else []
     end
   end
+
   def null? -> Bool
     case self
     when Null then true

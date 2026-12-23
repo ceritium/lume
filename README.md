@@ -353,9 +353,9 @@ Versions that are not compatible can live in the same program: `lume add words
     lume fmt - < a.lume   # for editors
 
 There are no options. As in gofmt, you decide where lines end, and the rest is
-decided: indentation, spaces, blank lines, comments side by side, `&&` instead of
-`and`, and blocks with braces in one line and `do ... end` in several. It compares
-the program before and after, and never writes a file that would do something else.
+decided: indentation, spaces, a blank line around each definition, comments side by
+side, `&&` instead of `and`, and blocks with braces in one line and `do ... end` in
+several. It compares the program before and after, and never writes a file that would do something else.
 
 ## Not there yet
 

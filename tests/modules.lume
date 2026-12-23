@@ -7,6 +7,7 @@ import http as web
 struct Response
   note: String
 end
+
 def html(x: Int) -> Int
   x + 1
 end
@@ -18,6 +19,7 @@ when Cross then 0
 end
 page = web.html("<p>")
 puts "#{page.status} #{page} #{Response.new("mine")} #{html(1)}"
+
 def headers(r: http.Response?) -> Int
   if r
     r.headers.size
@@ -25,6 +27,7 @@ def headers(r: http.Response?) -> Int
     0
   end
 end
+
 puts "#{headers(page)} #{headers(nil)} #{headers(http.static("modules", "/shapes.lume"))} #{headers(http.static("modules", "/../errors.txt"))}"
 form = {"a" => "1"}
 req = http.Request.new("GET", "/", form, {"cookie" => "x=1; name=Jos%C3%A9;y"}, "", form, [])

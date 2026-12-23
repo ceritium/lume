@@ -1,7 +1,9 @@
 require "../shapes"
+
 def square(x: Float) -> Float
   x * x
 end
+
 def unit -> Box
   Box.new(1.0)
 end

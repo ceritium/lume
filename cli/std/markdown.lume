@@ -28,12 +28,14 @@ struct Marker
   width: Int
   text: String
 end
+
 struct Fence
   mark: String
   size: Int
   indent: Int
   info: String
 end
+
 struct Target
   address: String
   title: String
@@ -237,6 +239,7 @@ struct Document
       "<table>\n<thead>\n#{self.row(head, sides, "th")}</thead>\n#{body}</table>\n"
     end
   end
+
   def item(blocks: [Block], tight: Bool) -> String
     out = ""
     blocks.each_with_index do |b, i|
@@ -255,6 +258,7 @@ struct Document
     end
     "<li>#{out}</li>\n"
   end
+
   def row(cells: [String], sides: [String], name: String) -> String
     all = cells.map_with_index do |text, i|
       side = if sides[i].empty? then "" else " style=\"text-align:#{sides[i]}\"" end
@@ -262,6 +266,7 @@ struct Document
     end
     "<tr>\n#{all.join("")}</tr>\n"
   end
+
   def inline(text: String) -> String
     line = Inline.new(text.chars, self.targets)
     line.read!
@@ -274,6 +279,7 @@ end
 def blank?(line: String) -> Bool
   line.strip.empty?
 end
+
 # How many columns of space it starts with. A tab goes up to the next multiple of 4
 # in the whole line, which had `column` columns before.
 def indent(line: String, column: Int = 0) -> Int
@@ -287,6 +293,7 @@ def indent(line: String, column: Int = 0) -> Int
   end
   at - column
 end
+
 # Without up to n columns of space at the start.
 def dedent(line: String, n: Int, column: Int = 0) -> String
   space = indent(line, column)
@@ -295,6 +302,7 @@ def dedent(line: String, n: Int, column: Int = 0) -> String
   return line[n..-1] if line.starts_with?(" " * space)
   " " * (space - n) + strip_left(line)
 end
+
 def strip_left(text: String) -> String
   size = text.strip.size
   return "" if size == 0
@@ -305,6 +313,7 @@ def strip_left(text: String) -> String
   end
   text[i..-1]
 end
+
 # How many times a line starts with the same character.
 def run(cs: [String], from: Int) -> Int
   i = from
@@ -321,6 +330,7 @@ def heading(line: String) -> Int
   n = run(cs, 0)
   if n < 7 && (n == cs.size || blank?(cs[n])) then n else 0 end
 end
+
 def heading_text(line: String) -> String
   text = line.strip
   cs = text.chars
@@ -330,23 +340,28 @@ def heading_text(line: String) -> String
   end
   if n == 0 || blank?(cs[n - 1]) then text[0...n].strip else text end
 end
+
 def underline(line: String) -> Int
   return 0 if indent(line) >= 4
   text = line.strip
   return 1 if text == "=" * text.size
   if text == "-" * text.size then 2 else 0 end
 end
+
 def rule?(line: String) -> Bool
   text = line.replace(" ", "").replace("\t", "")
   return false if text.size < 3 || indent(line) >= 4
   text == "-" * text.size || text == "*" * text.size || text == "_" * text.size
 end
+
 def quote?(line: String) -> Bool
   line.strip.starts_with?(">") && indent(line) < 4
 end
+
 def unquote(line: String) -> String
   dedent(strip_left(line)[1..-1], 1, indent(line) + 1)
 end
+
 def fence(line: String) -> Fence?
   text = line.strip
   return nil if !text.starts_with?("```") && !text.starts_with?("~~~")
@@ -356,10 +371,12 @@ def fence(line: String) -> Fence?
   return nil if space >= 4 || text.starts_with?("`") && info.include?("`")
   Fence.new(text[0], size, space, info)
 end
+
 def closes?(line: String, open: Fence) -> Bool
   text = line.strip
   text.size >= open.size && text == open.mark * text.size && indent(line) < 4
 end
+
 def marker(line: String) -> Marker?
   space = indent(line)
   return nil if space >= 4
@@ -381,6 +398,7 @@ def marker(line: String) -> Marker?
   gap = 1 if gap > 4 || blank?(rest)
   Marker.new(cs[n], number, before + gap, if blank?(rest) then "" else dedent(rest, gap, before) end)
 end
+
 # Whether a line ends the paragraph before it.
 def interrupts?(line: String) -> Bool
   return false if indent(line) >= 4
@@ -389,15 +407,18 @@ def interrupts?(line: String) -> Bool
   return false if !m
   !m.text.empty? && (m.number || 1) == 1
 end
+
 # A line that goes on, which cannot be the line under a title.
 def plain(line: String) -> String
   if underline(line) > 0 then "\\#{line.strip}" else line end
 end
+
 # The code that is open after a line, if it was `open` before.
 def fence_after(open: Fence?, line: String) -> Fence?
   return fence(line) if !open
   if closes?(line, open) then nil else open end
 end
+
 # Whether a line without the mark of a quote or a list still is in its paragraph.
 def goes_on?(lines: [String], open: Fence?, line: String) -> Bool
   return false if open != nil || lines.empty? || blank?(line) || blank?(lines[-1]) || interrupts?(line)
@@ -437,6 +458,7 @@ def table_at(lines: [String], at: Int) -> [String]?
   end
   sides
 end
+
 def split_row(line: String) -> [String]
   cs = line.strip.chars
   out: [String] = []
@@ -454,6 +476,7 @@ def split_row(line: String) -> [String]
   out.push!(cs[from..-1].join("").strip) if from < cs.size
   out.map { |c| c.replace("\\|", "|") }
 end
+
 def cells(line: String, size: Int) -> [String]
   all = split_row(line)
   while all.size < size
@@ -461,6 +484,7 @@ def cells(line: String, size: Int) -> [String]
   end
   all[0...size]
 end
+
 def checkbox(text: String) -> String
   return "<input disabled=\"\" type=\"checkbox\"> " if text.starts_with?("[ ] ")
   if text.starts_with?("[x] ") || text.starts_with?("[X] ") then "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " else "" end
@@ -483,6 +507,7 @@ struct Piece
   before: String = ""
   after: String = ""
 end
+
 # A [ or ![ that may start a link.
 struct Bracket
   piece: Int
@@ -508,11 +533,13 @@ struct Inline
     end
     self.done = at
   end
+
   def add!(from: Int, to: Int, html: String, plain: String)
     self.flush!(from)
     self.pieces.push!(Piece.new(html, plain))
     self.done = to
   end
+
   def read!
     size = self.cs.size
     i = 0
@@ -588,6 +615,7 @@ struct Inline
     end
     at + n
   end
+
   def marks!(at: Int) -> Int
     c = self.cs[at]
     n = run(self.cs, at)
@@ -603,6 +631,7 @@ struct Inline
     self.done = at + n
     at + n
   end
+
   # A ] ends a link if there is a [ and an address for it.
   def close!(at: Int) -> Int
     return at + 1 if self.brackets.empty?
@@ -641,6 +670,7 @@ struct Inline
     self.done = found[1]
     found[1]
   end
+
   # <https://example.com>, <ana@example.com> or a tag
   def angle!(at: Int) -> Int
     to = tag_end(self.cs, at)
@@ -665,6 +695,7 @@ struct Inline
     end
     at + 1
   end
+
   # An address without marks around it.
   def address!(at: Int) -> Int
     return at + 1 if at > 0 && !blank?(self.cs[at - 1]) && !"*_~(".include?(self.cs[at - 1])
@@ -695,6 +726,7 @@ struct Inline
     self.add!(at, i, "<a href=\"#{if www then "http://" else "" end}#{address(text)}\">#{text_html(text)}</a>", text)
     i
   end
+
   def email!(at: Int) -> Int
     from = at
     while from > self.done && (letter?(self.cs[from - 1]) || digit?(self.cs[from - 1]) || ".-_+".include?(self.cs[from - 1]))
@@ -751,6 +783,7 @@ def joined(all: [Piece], from: Int) -> Piece
   html = pieces.map { |p| "#{p.before}#{p.html}#{p.mark * p.left}#{p.after}" }.join("")
   Piece.new(html, pieces.map { |p| p.plain + p.mark * p.left }.join(""))
 end
+
 def pairs?(open: Piece, close: Piece) -> Bool
   return false if !open.opens || open.left == 0 || open.mark != close.mark
   return open.left == close.left if open.mark == "~"
@@ -766,6 +799,7 @@ def skip(cs: [String], from: Int) -> Int
   end
   i
 end
+
 # The ] of a name that starts with [, or 0.
 def label_end(cs: [String], from: Int) -> Int
   i = from + 1
@@ -776,9 +810,11 @@ def label_end(cs: [String], from: Int) -> Int
   end
   0
 end
+
 def label(name: String) -> String
   name.words.join(" ").downcase
 end
+
 def destination(cs: [String], from: Int) -> {String, Int}?
   i = from
   if i < cs.size && cs[i] == "<"
@@ -805,6 +841,7 @@ def destination(cs: [String], from: Int) -> {String, Int}?
   end
   if depth > 0 then nil else {unescape(cs[from...i].join("")), i} end
 end
+
 def title(cs: [String], from: Int) -> {String, Int}?
   return nil if from >= cs.size || !"\"'(".include?(cs[from])
   last = if cs[from] == "(" then ")" else cs[from] end
@@ -817,6 +854,7 @@ def title(cs: [String], from: Int) -> {String, Int}?
   text = cs[from + 1...i].join("")
   if text.include?("\n\n") then nil else {unescape(text), i + 1} end
 end
+
 # (address "title") after a link, and where it ends.
 def inline_target(cs: [String], from: Int) -> {Target, Int}?
   return nil if from >= cs.size || cs[from] != "("
@@ -833,6 +871,7 @@ def inline_target(cs: [String], from: Int) -> {Target, Int}?
   end
   if i < cs.size && cs[i] == ")" then {Target.new(place[0], name), i + 1} else nil end
 end
+
 # [name]: address "title", and where it ends.
 def definition(cs: [String], at: Int) -> {String, Target, Int}?
   last = label_end(cs, at)
@@ -855,6 +894,7 @@ def definition(cs: [String], at: Int) -> {String, Target, Int}?
   end
   if to < 0 then nil else {name, Target.new(place[0], text), to} end
 end
+
 # Where the next line starts, or -1 if there is something left in this one.
 def line_end(cs: [String], from: Int) -> Int
   i = from
@@ -870,23 +910,29 @@ end
 def letter?(c: String) -> Bool
   c >= "a" && c <= "z" || c >= "A" && c <= "Z"
 end
+
 def digit?(c: String) -> Bool
   c >= "0" && c <= "9"
 end
+
 def host?(c: String) -> Bool
   letter?(c) || digit?(c) || c == "." || c == "-" || c == "_"
 end
+
 def symbol?(c: String) -> Bool
   "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".include?(c)
 end
+
 def mark?(c: String) -> Bool
   symbol?(c) || "¡¿«»“”‘’–—…·€£".include?(c)
 end
+
 def email?(text: String) -> Bool
   parts = text.split("@")
   return false if parts.size != 2 || parts[0].empty? || parts[1].empty? || !host?(parts[1][-1]) || !host?(parts[1][0])
   parts[0].chars.all? { |c| host?(c) || "!#$%&'*+/=?^`{|}~".include?(c) } && parts[1].chars.all? { |c| host?(c) }
 end
+
 # An address does not end with a full stop, or with a ) that opened before it.
 def without_end(cs: [String], from: Int, to: Int) -> Int
   i = to
@@ -910,6 +956,7 @@ def without_end(cs: [String], from: Int, to: Int) -> Int
   end
   i
 end
+
 # The end of an &entity;, or `from` if it is not one.
 def entity(cs: [String], from: Int) -> Int
   i = from + 1
@@ -920,6 +967,7 @@ def entity(cs: [String], from: Int) -> Int
   end
   if i > start && i < cs.size && cs[i] == ";" then i + 1 else from end
 end
+
 # The end of a tag or a comment of HTML, or `from` if it is not one.
 def tag_end(cs: [String], from: Int) -> Int
   last = if from + 1000 < cs.size then from + 1000 else cs.size end
@@ -954,6 +1002,7 @@ def tag_end(cs: [String], from: Int) -> Int
   end
   from
 end
+
 def unescape(text: String) -> String
   return text if !text.include?("\\")
   cs = text.chars
@@ -966,9 +1015,11 @@ def unescape(text: String) -> String
   end
   out.join("")
 end
+
 def escape(text: String) -> String
   text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 end
+
 # Text that can have entities.
 def text_html(text: String) -> String
   line = Inline.new(text.chars, {})
@@ -984,6 +1035,7 @@ def text_html(text: String) -> String
   line.flush!(i)
   line.pieces.map(&.html).join("")
 end
+
 # For an attribute. Addresses that would run something are left out.
 def address(text: String) -> String
   safe = text.replace("&amp;", "&").chars.map do |c|

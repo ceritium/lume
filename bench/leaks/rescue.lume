@@ -4,6 +4,7 @@ def half(n: Int) -> Int
   raise "odd #{n}" if n % 2 == 1
   parts[0].size
 end
+
 last = ""
 total = 0
 i = 0

@@ -1,5 +1,6 @@
 # Everything here is written in ways that lume fmt changes.
 import json
+
 struct Point
   x: Int
   y: Int = 0 # the second
@@ -7,18 +8,22 @@ struct Point
   def sum -> Int
     x + y
   end
+
   def self.origin -> Point
     Point.new(0, 0)
   end
 end
+
 enum Shape
   Circle(r: Int)
   Square(side: Int)
   Nothing
 end
+
 interface Named
   def name -> String
 end
+
 struct Dog
   def name -> String
     "dog"
@@ -28,10 +33,12 @@ end
 def twice(&block: Int -> Int) -> Int
   yield(1) + yield(2)
 end
+
 def add(a: Int, b: Int = 2, *rest: Int) -> Int
   a + b +
     rest.sum
 end
+
 def area(s: Shape) -> Int
   case s
   # the round one
@@ -42,9 +49,11 @@ def area(s: Shape) -> Int
   else 0
   end
 end
+
 def label(n: Named) -> String
   "<#{n.name + "!"}>"
 end
+
 def maybe(n: Int) -> String?
   return nil if n < 0
   if n == 0

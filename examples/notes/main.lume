@@ -12,6 +12,7 @@ end
 def notes_of(db: sql.Db, user: User) -> [Note]
   [Note].from_rows(db.query("select id, text from notes where user_id = $1 order by id", user.id))
 end
+
 def add_note(db: sql.Db, user: User, text: String)
   db.exec("insert into notes (id, user_id, text) select coalesce(max(id), 0) + 1, $1, $2 from notes", user.id, text)
 end

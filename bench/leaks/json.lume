@@ -3,6 +3,7 @@ struct Job
   id: Int
   tags: [String]
 end
+
 last = Job.new(0, ["none"])
 i = 0
 while i < 200_000

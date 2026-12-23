@@ -19,14 +19,17 @@ struct Db
   def query(text: String, *values: Value) -> [{String => String}]
     Runtime.sql_query(id, text, encode(values))
   end
+
   def first(text: String, *values: Value) -> {String => String}?
     rows = Runtime.sql_query(id, text, encode(values))
     if rows.empty? then nil else rows[0] end
   end
+
   # Returns how many rows changed.
   def exec(text: String, *values: Value) -> Int
     Runtime.sql_exec(id, text, encode(values))
   end
+
   # Several statements separated by semicolons.
   def script(text: String)
     Runtime.sql_script(id, text)
@@ -37,6 +40,7 @@ struct Db
   def connection -> Db
     Db.new(Runtime.sql_pin(id), postgres)
   end
+
   # Runs a block with a connection of its own. An error undoes its changes.
   def transaction(&block: Db -> T) -> T
     c = connection
@@ -51,9 +55,11 @@ struct Db
       raise
     end
   end
+
   def release
     Runtime.sql_close(id)
   end
+
   def close
     Runtime.sql_close(id)
   end

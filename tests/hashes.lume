@@ -2,12 +2,15 @@ struct Order
   id: Int
   tags: [String]
 end
+
 struct Shop
   name: String
   stock: {String => Int}
+
   def sell!(item: String, n: Int)
     self.stock[item] = (stock[item] || 0) - n
   end
+
   def total
     stock.values.sum
   end
@@ -71,11 +74,13 @@ if maybe
   maybe["r"] = 2
 end
 puts maybe
+
 def count(words: [String]) -> {String => Int}
   out: {String => Int} = {}
   words.each { |w| out[w] = (out[w] || 0) + 1 }
   out
 end
+
 puts count(["a", "b", "a", "c", "a"])
 
 # with an index, and through deletes

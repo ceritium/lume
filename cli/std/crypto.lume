@@ -5,6 +5,7 @@
 def hash_password(password: String) -> String
   Runtime.crypto_hash_password(password)
 end
+
 def password?(password: String, stored: String) -> Bool
   Runtime.crypto_check_password(password, stored)
 end
@@ -17,27 +18,34 @@ end
 def sha256(text: String) -> String
   Runtime.crypto_sha256(text)
 end
+
 # Only to check that a file is whole, or for formats that need it: it is easy to
 # make two texts with the same one.
 def md5(text: String) -> String
   Runtime.crypto_md5(text)
 end
+
 def sha256_file(path: String) -> String
   Runtime.crypto_file(path, true)
 end
+
 def md5_file(path: String) -> String
   Runtime.crypto_file(path, false)
 end
+
 # Of bytes that are not text. Both are in hexadecimal, as what `to_hex` gives.
 def hmac_hex(data: String, key: String) -> String
   Runtime.crypto_hmac_hex(data, key)
 end
+
 def to_hex(text: String) -> String
   Runtime.crypto_to_hex(text)
 end
+
 def hmac(text: String, secret: String) -> String
   Runtime.crypto_hmac(text, secret)
 end
+
 # Compares without telling, by the time it takes, how much was right.
 def same?(a: String, b: String) -> Bool
   Runtime.crypto_same(a, b)
@@ -48,6 +56,7 @@ end
 def sign(text: String, secret: String) -> String
   "#{hmac(text, secret)}.#{text}"
 end
+
 # The text, if the signature is right.
 def verify(signed: String, secret: String) -> String?
   return nil if signed.size < 65

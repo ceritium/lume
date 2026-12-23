@@ -13,15 +13,18 @@ def find_order(orders: [Order], id: Int) -> Order?
   orders.each { |o| return o if o.id == id }
   nil
 end
+
 def total(o: Order?) -> Float
   return 0.0 if !o
   o.total
 end
+
 def half(n: Int) -> Int?
   if n % 2 == 0
     n / 2
   end
 end
+
 def size(a: [Int]?, b: Int) -> Int
   (a || []).size + b
 end

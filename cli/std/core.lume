@@ -4,13 +4,16 @@
 def array_take(list: [T], n: Int) -> [T]
   list[0...at_least_0(n)]
 end
+
 def array_drop(list: [T], n: Int) -> [T]
   list[at_least_0(n)..-1]
 end
+
 def at_least_0(n: Int) -> Int
   raise "cannot use a negative number of elements: #{n}" if n < 0
   n
 end
+
 # Lists with n elements each. The last one can have fewer.
 def array_each_slice(list: [T], n: Int) -> [[T]]
   raise "each_slice needs a positive number, not #{n}" if n < 1
@@ -27,10 +30,12 @@ def array_max(list: [Comparable]) -> Comparable?
   return nil if list.empty?
   list.reduce(list[0]) { |best, x| if x > best then x else best end }
 end
+
 def array_min(list: [Comparable]) -> Comparable?
   return nil if list.empty?
   list.reduce(list[0]) { |best, x| if x < best then x else best end }
 end
+
 # The first one, if many have the same.
 def array_max_by(list: [T], &block: T -> Comparable) -> T?
   return nil if list.empty?
@@ -39,6 +44,7 @@ def array_max_by(list: [T], &block: T -> Comparable) -> T?
   (1...keys.size).each { |i| best = i if keys[i] > keys[best] }
   list[best]
 end
+
 def array_min_by(list: [T], &block: T -> Comparable) -> T?
   return nil if list.empty?
   keys = list.map { |x| yield x }
@@ -53,6 +59,7 @@ def array_uniq(list: [Key]) -> [Key]
   list.each { |x| seen[x] = true }
   seen.keys
 end
+
 def array_uniq_by(list: [T], &block: T -> Key) -> [T]
   seen: {Key => Bool} = {}
   list.select do |x|
@@ -62,6 +69,7 @@ def array_uniq_by(list: [T], &block: T -> Key) -> [T]
     fresh
   end
 end
+
 def array_group_by(list: [T], &block: T -> Key) -> {Key => [T]}
   at: {Key => Int} = {}
   groups: [[T]] = []
@@ -79,6 +87,7 @@ def array_group_by(list: [T], &block: T -> Key) -> {Key => [T]}
   at.each { |key, i| out[key] = groups[i] }
   out
 end
+
 # How many times each one is there.
 def array_tally(list: [Key]) -> {Key => Int}
   times: {Key => Int} = {}
@@ -91,9 +100,11 @@ def array_count(list: [T], &block: T -> Bool) -> Int
   list.each { |x| n += 1 if yield x }
   n
 end
+
 def array_reject(list: [T], &block: T -> Bool) -> [T]
   list.select { |x| !(yield x) }
 end
+
 def array_index(list: [T], item: T) -> Int?
   i = 0
   while i < list.size
@@ -102,6 +113,7 @@ def array_index(list: [T], item: T) -> Int?
   end
   nil
 end
+
 def array_find_index(list: [T], &block: T -> Bool) -> Int?
   i = 0
   while i < list.size
@@ -110,6 +122,7 @@ def array_find_index(list: [T], &block: T -> Bool) -> Int?
   end
   nil
 end
+
 def array_each_with_index(list: [T], &block: T, Int -> Nil)
   i = 0
   while i < list.size
@@ -117,19 +130,23 @@ def array_each_with_index(list: [T], &block: T, Int -> Nil)
     i += 1
   end
 end
+
 def array_map_with_index(list: [T], &block: T, Int -> U) -> [U]
   (0...list.size).map { |i| yield list[i], i }
 end
+
 def array_flatten(list: [[T]]) -> [T]
   out: [T] = []
   list.each { |part| part.each { |x| out.push!(x) } }
   out
 end
+
 def array_flat_map(list: [T], &block: T -> [U]) -> [U]
   out: [U] = []
   list.each { |x| (yield x).each { |y| out.push!(y) } }
   out
 end
+
 # As many pairs as the shorter one has.
 def array_zip(list: [T], other: [U]) -> [{T, U}]
   size = if list.size < other.size then list.size else other.size end
@@ -141,11 +158,13 @@ def hash_select(hash: {Key => T}, &block: Key, T -> Bool) -> {Key => T}
   hash.each { |k, v| out[k] = v if yield k, v }
   out
 end
+
 def hash_map_values(hash: {Key => T}, &block: T -> U) -> {Key => U}
   out: {Key => U} = {}
   hash.each { |k, v| out[k] = yield v }
   out
 end
+
 # The values of the other one win.
 def hash_merge(hash: {Key => T}, other: {Key => T}) -> {Key => T}
   out = hash
@@ -157,9 +176,11 @@ end
 def string_rjust(text: String, size: Int, with: String = " ") -> String
   with * missing(text, size) + text
 end
+
 def string_ljust(text: String, size: Int, with: String = " ") -> String
   text + with * missing(text, size)
 end
+
 def missing(text: String, size: Int) -> Int
   if size > text.size then size - text.size else 0 end
 end

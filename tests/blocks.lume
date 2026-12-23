@@ -1,16 +1,20 @@
 import sql
+
 def twice(&block: -> Nil)
   yield
   yield
 end
+
 def around(name: String, &block: String -> String) -> String
   out = yield name.upcase
   "<#{out}>"
 end
+
 def find(list: [T], wanted: T, &block: T, T -> Bool) -> T?
   list.each { |x| return x if yield(x, wanted) }
   nil
 end
+
 # Its names do not mix with those of the block.
 def hygiene(x: Int, &block: Int -> Int) -> Int
   total = x
@@ -21,23 +25,29 @@ def hygiene(x: Int, &block: Int -> Int) -> Int
   end
   total
 end
+
 def nested(n: Int, &block: Int -> Int) -> Int
   hygiene(n) { |a| yield(a) + 1 }
 end
+
 def kept(list: [Int], &block: -> Nil) -> [Int]
   yield
   list
 end
+
 def early(n: Int, &block: -> Nil) -> String
   return "early" if n > 1
   yield
   "late"
 end
+
 struct Stack
   items: [Int]
+
   def with_top(add: Int, &block: Int -> Int) -> Int
     yield items[-1] + add
   end
+
   def with_self(&block: Stack -> T) -> T
     yield self
   end
@@ -72,6 +82,7 @@ begin
 rescue => e
   puts e
 end
+
 def again(&block: -> Nil)
   begin
     yield
@@ -80,11 +91,13 @@ def again(&block: -> Nil)
     raise
   end
 end
+
 begin
   again { [1][3] }
 rescue => e
   puts e
 end
+
 # Garbage of each turn, with a value that leaves the loop.
 def longest(n: Int, &block: Int -> String) -> String
   best = ""
@@ -97,6 +110,7 @@ def longest(n: Int, &block: Int -> String) -> String
   end
   best
 end
+
 puts longest(1000) { |i| "#{i}-#{i * i}" }
 
 # Functions with a block can call themselves.
@@ -104,6 +118,7 @@ def walk(n: Int, &block: Int -> Nil) -> Nil
   yield n
   walk(n / 2) { |x| yield x * 10 } if n > 1
 end
+
 seen: [Int] = []
 walk(9) { |x| seen.push!(x) }
 puts seen
@@ -111,6 +126,7 @@ puts seen
 # Methods that modify self too.
 struct Queue
   items: [String]
+
   def drain!(&block: String -> Bool)
     while !items.empty?
       x = self.items.pop!
@@ -118,6 +134,7 @@ struct Queue
     end
   end
 end
+
 q = Queue.new(["a", "b", "c", "d"])
 out = ""
 q.drain! { |x| out += x; x != "c" }
@@ -127,14 +144,17 @@ puts "#{out} #{q}"
 def pick(list: [T], i: Int) -> T
   list[i % list.size]
 end
+
 def swap(pair: {A, B}) -> {B, A}
   {pair[1], pair[0]}
 end
+
 def convert(list: [T], &block: T -> U) -> [U]
   out: [U] = []
   list.each { |x| out.push!(yield x) }
   out
 end
+
 def group(list: [T], &block: T -> String) -> {String => [T]}
   out: {String => [T]} = {}
   list.each do |x|
@@ -145,17 +165,21 @@ def group(list: [T], &block: T -> String) -> {String => [T]}
   end
   out
 end
+
 def all(first: T, *rest: T) -> [T]
   [first] + rest
 end
+
 def depth(x: T, n: Int) -> String
   if n == 0 then "#{x}" else depth(x, n - 1) end
 end
+
 def nothing(&block: -> T) -> T
   before = clock
   result = yield
   result
 end
+
 puts pick([1, 2, 3], 4) + pick(["ab"], 0).size
 puts swap(swap({1, "x"}))
 puts convert([1, 2, 3]) { |x| [x.to_s, "n"] }
@@ -183,6 +207,7 @@ begin
 rescue => e
   puts "#{e} #{mine}"
 end
+
 # A loop that frees memory while a block keeps some of it.
 def repeat(n: Int, &block: Int -> Nil)
   i = 0
@@ -192,6 +217,7 @@ def repeat(n: Int, &block: Int -> Nil)
     i += 1
   end
 end
+
 last = "none"
 lists: {String => [String]} = {}
 repeat(30_000) do |i|

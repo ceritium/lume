@@ -264,6 +264,7 @@ enum Job
   Named(name: String)
   Batch(names: [String], first: String?)
 end
+
 job = Job.Idle
 batch: [String]? = nil
 i = 0
@@ -284,6 +285,7 @@ puts "#{job} #{batch}"
 def map_words(i: Int) -> [String]
   "the job #{i} is one of many jobs".split(" ")
 end
+
 map_shared = map_words(0)
 map_mapped = (1..8_000).map do |i|
   parts = map_words(i)

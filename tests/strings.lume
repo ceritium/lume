@@ -33,11 +33,13 @@ puts (<<~A + "after").lines.size
   two
 A
 puts "line numbers still work"
+
 def words(text: String) -> {String => Int}
   out: {String => Int} = {}
   text.downcase.split(" ").each { |w| out[w] = (out[w] || 0) + 1 }
   out
 end
+
 puts words("El perro y el gato y el pez")
 
 # a loop that builds strings with them

@@ -2,6 +2,7 @@ enum Payment
   Cash
   Card(last4: String)
 end
+
 struct Order
   id: Int
   total: Float
@@ -17,6 +18,7 @@ def status(code: Int) -> String
   else "other"
   end
 end
+
 puts [200, 201, 399, 400, 499, 500, 599, 600, -1].map { |c| status(c) }
 
 def grade(x: Float) -> String
@@ -27,6 +29,7 @@ def grade(x: Float) -> String
   else "out"
   end
 end
+
 puts [0.0, 0.25, 0.5, 0.75, 1.0].map { |x| grade(x) }
 
 name = "an" + "a"
@@ -51,6 +54,7 @@ def show(n: Int?) -> String
   else "big #{n * 2}"
   end
 end
+
 puts [show(nil), show(0), show(7), show(50)]
 
 def pay(p: Payment?) -> String
@@ -60,6 +64,7 @@ def pay(p: Payment?) -> String
   when Card(n) then "card #{n}"
   end
 end
+
 puts [pay(nil), pay(Payment.Cash), pay(Payment.Card("42"))]
 
 def flag(b: Bool?) -> Int
@@ -69,6 +74,7 @@ def flag(b: Bool?) -> Int
   when false then 2
   end
 end
+
 puts [flag(nil), flag(true), flag(false)]
 
 orders = [Order.new(1, 5.0, ["a"]), Order.new(2, 7.5, [])]
@@ -80,6 +86,7 @@ else
   puts order
 end
 puts orders
+
 def total(o: Order?) -> Float
   case o
   when nil then return 0.0
@@ -87,6 +94,7 @@ def total(o: Order?) -> Float
   end
   o.total
 end
+
 puts total(order) + total(nil)
 
 # the subject is read once, and patterns run only when needed
@@ -126,6 +134,7 @@ def find(orders: [Order], id: Int) -> Order?
   orders.each { |o| return o if o.id == id }
   nil
 end
+
 order = find(orders, 2)
 if order
   puts order.total

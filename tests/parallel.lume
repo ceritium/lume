@@ -6,9 +6,11 @@ end
 def load_user(id: Int) -> User
   User.new("user #{id}", (1..id).to_a)
 end
+
 def squares(n: Int) -> [Int]
   (1..n).map { |x| x * x }
 end
+
 def slow_sum(n: Int) -> Int
   (1..n).sum { |x| x % 7 }
 end

@@ -1,8 +1,10 @@
 import json
+
 # Types that contain themselves, through an array or a hash.
 enum Tree
   Leaf(value: Int)
   Node(name: String, children: [Tree])
+
   def total -> Int
     case self
     when Leaf(n) then n
@@ -10,24 +12,29 @@ enum Tree
     end
   end
 end
+
 struct Page
   title: String
   links: {String => Page}
   parents: [Page]
   cover: Image?
 end
+
 struct Image
   url: String
   pages: [Page]
 end
+
 # Two types that need each other, and a tuple in between.
 struct Expr
   op: Op
 end
+
 enum Op
   Number(value: Float)
   Call(name: String, args: [{Expr, Int}])
 end
+
 tree = Tree.Node("a", [Tree.Leaf(1), Tree.Node("b", [Tree.Leaf(2), Tree.Leaf(3)]), Tree.Node("empty", [])])
 puts tree
 puts tree.total
@@ -61,12 +68,15 @@ def eval(e: Expr) -> Float
     end
   end
 end
+
 def num(x: Float) -> Expr
   Expr.new(Op.Number(x))
 end
+
 def call(name: String, a: Expr, b: Expr) -> Expr
   Expr.new(Op.Call(name, [{a, 1}, {b, 2}]))
 end
+
 e = call("+", num(1.0), call("*", num(2.0), num(3.5)))
 puts eval(e)
 puts e
@@ -103,10 +113,12 @@ rescue => e
 end
 # With the stack almost full, the deepest value still fits.
 text = "[" * 100 + "]" * 100
+
 def fill(n: Int, text: String) -> Int
   v = json.parse(text)
   fill(n + 1, text) + v.to_json.size + "#{v}".size
 end
+
 begin
   fill(0, text)
 rescue => e
@@ -124,11 +136,13 @@ puts data.get("a").at(50).get("nothing").text
 puts data.get("a").list.size
 puts data.get("b").get("c").null?
 puts data.get("type").text
+
 struct Event
   id: Int
   data: json.Value
   more: json.Value?
 end
+
 puts [Event].from_json("[{\"id\": 1, \"data\": [[1]]}, {\"id\": 2, \"data\": null, \"more\": 3}]")
 puts json.Value.Object({"n" => json.Value.Int(1), "list" => json.Value.List([json.Value.Null])}).to_json
 json.parse("[1, tru]")

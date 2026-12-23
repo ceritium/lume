@@ -6,31 +6,39 @@ struct Page[T]
   def first -> T?
     items.first
   end
+
   def convert(&block: T -> U) -> Page[U]
     Page.new(items.map { |x| yield x }, number)
   end
+
   def add!(item: T)
     items.push!(item)
   end
+
   def with(other: T) -> Page[T]
     copy = self
     copy.add!(other)
     copy
   end
+
   def self.empty -> Page[T]
     Page[T].new([])
   end
+
   def self.of(item: T) -> Page[T]
     Page.new([item])
   end
 end
+
 struct Order
   id: Int
   name: String
 end
+
 def show(page: Page[Order]) -> String
   page.items.map { |o| o.name }.join(", ")
 end
+
 def size(page: Page[T]) -> Int
   page.items.size
 end
@@ -54,9 +62,11 @@ puts Page.new([1]) == Page.of(1)
 def none -> Page[Order]
   Page.empty
 end
+
 def nothing(yes: Bool) -> Page[Float]?
   if yes then Page.new([]) else nil end
 end
+
 puts none
 puts nothing(true)
 puts nothing(false)
@@ -64,10 +74,12 @@ puts nothing(false)
 struct Pair[A, B]
   a: A
   b: B
+
   def swap -> Pair[B, A]
     Pair.new(b, a)
   end
 end
+
 puts Pair.new(1, "x").swap
 puts Pair[Int, {String => [Int]}].new(1, {"a" => [1]}).swap
 puts Pair.new(Pair.new(1, 2), "z")
@@ -75,6 +87,7 @@ puts Pair.new(Pair.new(1, 2), "z")
 enum Result[T]
   Ok(value: T)
   Failed(message: String)
+
   def value_or(other: T) -> T
     case self
     when Ok(value) then value
@@ -82,9 +95,11 @@ enum Result[T]
     end
   end
 end
+
 def half(n: Int) -> Result[Int]
   if n % 2 == 0 then Result.Ok(n / 2) else Result.Failed("#{n} is odd") end
 end
+
 puts half(4)
 puts half(3)
 puts half(4).value_or(0) + half(3).value_or(100)
@@ -98,13 +113,16 @@ end
 struct Tree[T]
   value: T
   children: [Tree[T]] = []
+
   def count -> Int
     1 + children.map { |c| c.count }.sum
   end
+
   def convert(&block: T -> U) -> Tree[U]
     Tree.new(yield(value), children.map { |c| c.convert { |v| yield v } })
   end
 end
+
 tree = Tree.new(1, [Tree.new(2), Tree.new(3, [Tree.new(4)])])
 puts tree.count
 puts tree.convert { |n| "n#{n}" }
@@ -114,20 +132,25 @@ puts tree.convert { |n| n * 2.0 }.children[1].children[0].value
 interface Ordered
   def before?(other: Ordered) -> Bool
 end
+
 struct Age
   years: Int
+
   def before?(other: Age) -> Bool
     years < other.years
   end
 end
+
 struct Sorted[Ordered]
   items: [Ordered] = []
+
   def add!(item: Ordered)
     before = items.select { |x| x.before?(item) }
     after = items.select { |x| !x.before?(item) }
     self.items = before + [item] + after
   end
 end
+
 sorted = Sorted[Age].new
 [5, 2, 9, 4].each { |n| sorted.add!(Age.new(n)) }
 puts sorted.items.map { |a| a.years }

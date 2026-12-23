@@ -4,6 +4,7 @@ enum Job
   Named(name: String)
   Batch(names: [String], sizes: [Int])
 end
+
 job = Job.Idle
 i = 0
 while i < 1_000_000
