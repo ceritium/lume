@@ -2,6 +2,7 @@
 #   RUNNER=./run.sh lume run
 # RUNNER is the program that runs the code of visitors, which comes in its input. Without
 # it nobody can run anything. run.sh does not isolate that code: it is only for your machine.
+import cache
 import http
 import json
 import markdown
@@ -69,6 +70,9 @@ struct Site
     return http.respond(403, "text/plain", "") if req.headers["x-lume"] != "1"
     return http.json(Ran.new("The playground is not available now.").to_json) if runner.empty?
     return http.json(Ran.new("This program is too long.").to_json) if req.body.size > 20_000
+    if cache.increment("run #{req.remote_ip}", 60.0) > 20
+      return http.json(Ran.new("These are many programs for a minute. Try again later.").to_json)
+    end
     done = process.run([runner, mode], input: req.body, timeout: 15.0)
     return http.json(Ran.new("", done.output).to_json) if mode == "fmt" && done.ok?
     http.json(Ran.new(done.output).to_json)

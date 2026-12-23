@@ -29,6 +29,7 @@ def handle(req: http.Request, greeting: String) -> http.Response
   when "/status" then http.respond(1, "text/plain", "")
   when "/work" then http.text("#{(1..20_000).map { |i| "n#{i}" }.par_map(&.size).sum}")
   when "/deep" then http.text(deep(1).to_s)
+  when "/ip" then http.text(req.remote_ip)
   when "/cookie"
     r = http.text("ok")
     r.set_cookie!("name", "a b;c")
@@ -102,6 +103,7 @@ def check(port):
     expect("parallel work", get(port, "/work")[2], b"108894")
     expect("stack overflow", get(port, "/deep")[0], 500)
     expect("cookie", "set-cookie: name=a%20b%3bc; path=/; httponly; samesite=lax\r\nset-cookie: old=;" in get(port, "/cookie")[1], True)
+    expect("address", (get(port, "/ip")[2], get(port, "/ip", "X-Forwarded-For: 6.6.6.6, 1.2.3.4\r\n")[2]), (b"127.0.0.1", b"1.2.3.4"))
     expect("static file", get(port, "/big.bin")[2], bytes(range(256)) * 4096)
     expect("folder", get(port, "/")[2], b"<p>home")
     for path in ["/../secret.txt", "/%2e%2e/secret.txt", "/.hidden", "/link.txt", "/nope", "/%00", "/..%2fsecret.txt", "//etc/passwd"]:
@@ -151,7 +153,7 @@ for command in [[lume, "run", SOURCE], [binary]]:
     log = server.stderr.read()
     expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 5)
     expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
-    expect("line inside of a middleware", 'error: GET "/broken": line 40: index 3' in log, True)
+    expect("line inside of a middleware", 'error: GET "/broken": line 41: index 3' in log, True)
     expect("line of the error", 'error: GET "/fail": line 15: index 5 out of bounds for array of size 1' in log, True)
 # The limits of each program: what is in memory and what goes to files.
 with open(SOURCE, "w") as f:

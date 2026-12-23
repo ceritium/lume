@@ -354,6 +354,9 @@ write each value: `<%= %>` is escaped as text, as an attribute, as part of an ad
 (`javascript:` goes nowhere), as JSON in a `<script>` or as a colour or size in a
 `<style>`. `<%== %>` is for what already is HTML. `lume fmt` does not change templates.
 
+`import cache` has counts that all the requests share: `cache.increment(req.remote_ip, 60.0) > 100`
+is whether an address made more than 100 in a minute.
+
 `import markdown` turns Markdown into HTML that is safe for text from anybody, with the
 tables, task lists and links of GitHub: `<%== markdown.html(comment.body) %>`.
 

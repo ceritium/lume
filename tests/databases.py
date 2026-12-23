@@ -125,7 +125,7 @@ try:
             with open(f"{tmp}/site/{name}", "w") as f:
                 f.write(text)
         site = subprocess.run([LUME, "test"], cwd=f"{tmp}/site", capture_output=True, text=True)
-        if site.returncode or "3 passed" not in site.stdout:
+        if site.returncode or "4 passed" not in site.stdout:
             sys.exit(f"a new site with PostgreSQL: {site.stdout}{site.stderr}")
         wrong = subprocess.run([binary, f"postgres://lume@/nope?host={tmp}"], capture_output=True, text=True)
         if 'line 5: sql: ' not in wrong.stderr or 'database "nope" does not exist' not in wrong.stderr:

@@ -40,3 +40,13 @@ test "the rest is only for those who logged in" do
   assert send(app, "/nothing", {}).status == 303
   assert ask(app, "GET", "/nothing").status == 404
 end
+
+test "too many attempts" do
+  wrong = {"email" => "eva@example.com", "password" => "87654321"}
+  answers = (1..11).map do |i|
+    app.handle(app.request("POST", "/account/login", form: wrong, remote_ip: "9.9.9.9")) { |c| routes(c) }.status
+  end
+  assert answers.take(10).all? { |status| status == 422 }
+  assert answers[10] == 303
+  assert send(app, "/account/login", wrong).status == 422
+end

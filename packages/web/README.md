@@ -76,8 +76,10 @@ The comments of a note are in `/notes/3/comments`, and only who can see the note
 them, because its routes are the ones that give way to those of the comments. They can go
 on: `reply text:Text comment:Comment`. Deleting a note deletes what belongs to it.
 
+Each address can try to log in 10 times every 3 minutes, and the same to create accounts.
+
 Sessions are rows of a table, so logging out ends them also for who copied the cookie. Not
-there yet: a page for a forgotten password and a limit of attempts to log in. Anybody can
+there yet: a page for a forgotten password. Anybody can
 create an account: without the two routes of `/account/new`, nobody can.
 
 ## The context
@@ -91,6 +93,7 @@ create an account: without the two routes of `/account/new`, nobody can.
 | `c.session["user"]` | What the session has, or nil |
 | `c.under?("/notes")` | Whether the path is that one or is inside of it |
 | `c.parent("/notes", "comments")` | The 3 of `/notes/3/comments`, or 0 |
+| `c.limited?(to: 10, within: 60)` | Whether there are too many requests in those seconds |
 | `c.asset("site.css")` | The address of a file, which browsers keep until it changes |
 | `c.form` | The form, to check it |
 
@@ -132,6 +135,21 @@ or a struct inside of another is a column of text with JSON.
 
 `web.id(db)` is the type of the column `id` in a migration, which is not the same in SQLite
 and in PostgreSQL.
+
+## Limits
+
+`c.limited?` is the `rate_limit` of Rails: whether an address asked for a path more times
+than those allowed, in a time that starts with the first one.
+
+```ruby
+return c.too_many_requests if c.limited?(to: 10, within: 60)
+return c.too_many_requests if c.limited?(to: 1000, within: 3600, by: user.id.to_s, scope: "api")
+```
+
+The count is in the memory of the program, so each copy of it has its own, and starting it
+again forgets them. The address is `c.req.remote_ip`. Behind a proxy it is the one in
+`X-Forwarded-For`, but only if the proxy connects from a private network: from anywhere else
+that header is a lie that anybody can tell.
 
 ## Tests
 

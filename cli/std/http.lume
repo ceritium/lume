@@ -13,6 +13,9 @@ struct Request
   form: {String => String}
   # The files of a form with enctype="multipart/form-data".
   files: [Upload]
+  # Who asks. Behind a proxy of a private network it is who the proxy says, in
+  # X-Forwarded-For, which nobody else can use to look like another.
+  remote_ip: String = ""
 
   # The first file of a field. One that accepts several has them all in `files`.
   def file(field: String) -> Upload?

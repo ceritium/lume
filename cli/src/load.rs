@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 /// Packages that come with the compiler.
 const STANDARD: &[(&str, &str)] = &[
     ("base64", include_str!("../std/base64.lume")),
+    ("cache", include_str!("../std/cache.lume")),
     (CORE, include_str!("../std/core.lume")),
     ("crypto", include_str!("../std/crypto.lume")),
     ("http", include_str!("../std/http.lume")),

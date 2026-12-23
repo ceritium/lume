@@ -5,10 +5,17 @@ site = sys.argv[1]
 bad = 0
 
 
-def ask(code, path="/run"):
+def ask_once(code, path="/run"):
     req = urllib.request.Request(site + path, code.encode(), {"x-lume": "1"})
     with urllib.request.urlopen(req, timeout=30) as res:
         return json.load(res)
+
+
+def ask(code, path="/run"):
+    """Waits when these are too many for a minute."""
+    while "many programs for a minute" in (got := ask_once(code, path))["output"]:
+        time.sleep(5)
+    return got
 
 
 def expect(name, got, good):
@@ -64,4 +71,6 @@ expect("alive after a fork bomb", got, got == "1\n")
 with concurrent.futures.ThreadPoolExecutor(12) as pool:
     got = [r["output"] for r in pool.map(ask, ["puts 1"] * 12)]
 expect("many at once", got, set(got) <= {"1\n", "There are many people here now. Try again in a moment.\n"} and got.count("1\n") >= 4)
+got = [ask_once("puts 1", "/format")["output"] for _ in range(21)]
+expect("a limit for each visitor", got, "many programs for a minute" in got[-1])
 sys.exit(bool(bad))

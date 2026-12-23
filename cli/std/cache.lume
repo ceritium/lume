@@ -1,0 +1,8 @@
+# What all the requests share, in the memory of the program: it is gone when it ends, and
+# another copy of the program has its own.
+
+# Adds to a number and gives the result. It starts from 0, and again `expires_in` seconds
+# after the first time.
+def increment(key: String, expires_in: Float, by: Int = 1) -> Int
+  Runtime.cache_increment(key, by, expires_in)
+end
