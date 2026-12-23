@@ -419,8 +419,8 @@ several. It compares the program before and after, and never writes a file that 
 ## Website
 
 `site/` has the documentation and a playground, and is a Lume program: `cd site && lume run`
-serves it on port 3000. `site/pages.py` saves it as files, and a workflow publishes them in
-GitHub Pages.
+serves it on port 3000. `lume run export FOLDER` saves it as files, and a workflow publishes
+them in GitHub Pages.
 
 The playground has no server. `browser/` is the same compiler in WebAssembly, which generates
 the bytecode of [Pulley](https://docs.rs/pulley-interpreter), from Cranelift, and interprets it
