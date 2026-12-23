@@ -56,6 +56,8 @@ puts found.sum
 17984
 ```
 
+A task that waits for the network, a database, another program or `sleep` leaves its core to others. So `urls.par_map { |url| http.get(url).status }` has up to 8 requests at the same time for each core, not one.
+
 ## No data races
 
 A task cannot modify a variable from outside. It is an error when compiling, not a surprise in production:

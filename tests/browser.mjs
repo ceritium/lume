@@ -15,8 +15,8 @@ if (!isMainThread) {
   vm.runInThisContext(text("site/public/lume-worker.js"));
   parentPort.on("message", (data) => globalThis.onmessage({ data }));
 } else {
-  // They use what a page does not have: files, databases, other programs or time zones.
-  const absent = ["blocks", "json", "modules", "process", "rescue", "sniff", "sql", "templates", "time"];
+  // They use what a page does not have: files, databases, other programs, time zones or threads.
+  const absent = ["blocks", "json", "modules", "process", "rescue", "sniff", "sql", "templates", "time", "waiting"];
   const cases = [
     ["run", "puts 1 / 0\n", "error: line 1: division by zero\n"],
     ["run", "def f(n: Int) -> Int\n  f(n + 1) + 1\nend\nputs f(1)\n", "error: line 2: stack overflow\n"],

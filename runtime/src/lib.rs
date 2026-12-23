@@ -1,13 +1,14 @@
-//! Runtime for Lume programs: per-task arenas, a work-stealing scheduler
-//! and the few helpers that generated code calls into.
+//! Runtime for Lume programs: per-task arenas, a scheduler and
+//! the few helpers that generated code calls into.
 #![allow(clippy::missing_safety_doc)]
-use rayon::prelude::*;
 use std::alloc::{alloc, dealloc, Layout};
 use std::cell::Cell;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(not(target_family = "wasm"))]
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 
 #[cfg(target_family = "wasm")]
@@ -23,6 +24,7 @@ mod json;
 #[cfg(not(target_family = "wasm"))]
 mod multipart;
 mod sql;
+pub mod tasks;
 pub mod natives;
 mod png;
 #[cfg(not(target_family = "wasm"))]
@@ -538,62 +540,10 @@ pub fn stopping() -> bool {
 
 // ---- parallelism ----
 
-type Task = unsafe extern "C" fn(*mut Ctx, *const u64, i64, i64) -> i64;
-#[derive(Clone, Copy)]
-struct Env(*const u64);
-unsafe impl Send for Env {}
-unsafe impl Sync for Env {}
-impl Env {
-    fn get(self) -> *const u64 {
-        self.0
-    }
-}
-
-pub fn init_threads() {
-    let mut pool = rayon::ThreadPoolBuilder::new().stack_size(64 * 1024 * 1024);
-    if let Some(n) = std::env::var("LUME_THREADS").ok().and_then(|v| v.parse().ok()) {
-        pool = pool.num_threads(n);
-    }
-    let _ = pool.build_global();
-}
-
-/// Runs `task` over `0..n` on every core and waits for all of it. Each piece
-/// gets its own arena. With `keep` those arenas move to the caller, because
-/// the results point into them; otherwise they are freed right away.
+/// See `tasks`.
 #[no_mangle]
-pub extern "C" fn rt_parallel(ctx: &mut Ctx, n: i64, task: Task, env: *const u64, single: i64, keep: i64) -> i64 {
-    if n <= 0 {
-        return 0;
-    }
-    let pieces = if single != 0 { n } else { n.min(rayon::current_num_threads() as i64 * 8) };
-    let env = Env(env);
-    let failed = AtomicBool::new(false);
-    let error = Mutex::new(None);
-    let kept = Mutex::new(Vec::new());
-    (0..pieces as usize).into_par_iter().with_max_len(1).for_each(|i| {
-        let i = i as i64;
-        if failed.load(Ordering::Relaxed) {
-            return;
-        }
-        let bound = |i: i64| (i as i128 * n as i128 / pieces as i128) as i64;
-        let mut child = Ctx::new();
-        let status = unsafe { task(&mut child, env.get(), bound(i), bound(i + 1)) };
-        if status != 0 {
-            failed.store(true, Ordering::Relaxed);
-            error.lock().unwrap().get_or_insert(child.error.take());
-        } else if keep != 0 {
-            let chunks = std::mem::take(&mut child.chunks);
-            kept.lock().unwrap().push((chunks, child.ptr));
-        }
-    });
-    if failed.into_inner() {
-        ctx.error = error.into_inner().unwrap().flatten();
-        return 1;
-    }
-    for (chunks, ptr) in kept.into_inner().unwrap() {
-        ctx.adopt(chunks, ptr);
-    }
-    0
+pub extern "C" fn rt_parallel(ctx: &mut Ctx, n: i64, task: tasks::Task, env: *const u64, single: i64, keep: i64) -> i64 {
+    tasks::parallel(ctx, n, task, env, single != 0, keep != 0)
 }
 
 /// `rt_parallel` for a single thread: one task after another.
@@ -622,7 +572,6 @@ pub fn with_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
 }
 
 pub fn run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
-    init_threads();
     with_big_stack(move || {
         let mut ctx = Ctx::new();
         if unsafe { entry(&mut ctx) } != 0 {
