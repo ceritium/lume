@@ -59,6 +59,8 @@ assets = http.embed("../public")
 assets.file(req.path) || http.not_found
 ```
 
+The path of a request cannot leave that folder. Everything in it is public, except for the files that start with a dot, so do not keep secrets there.
+
 ## JSON
 
 Types convert to JSON and from it.
