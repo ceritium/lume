@@ -1,10 +1,11 @@
-<%# locals: (c: web.Context, ROWS: [TYPE]) %>
+<%# locals: (c: web.ContextLOCALS, ROWS: [TYPE]) %>
 <%= render "../layout", c: c, title: "TITLES" do %>
 <h1>TITLES</h1>
 <ul>
   <% ROWS.each do |ROW| %>
-    <li><a href="/ROWS/<%= ROW.id %>"><%= ROW.FIRST %></a></li>
+    <li><a href="PATH/<%= ROW.id %>"><%= ROW.FIRST %></a></li>
   <% end %>
 </ul>
-<p><a href="/ROWS/new">New</a></p>
+<p><a href="PATH/new">New</a></p>
+BACK
 <% end %>

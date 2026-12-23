@@ -2,39 +2,42 @@ require "../models/ROW"
 import http
 import web
 
-def ROW_routes(c: web.Context) -> http.Response
+def ROW_routes(c: web.ContextPARAMS) -> http.Response
   r = c.router
-  return c.html(render("../views/ROWS/index", c: c, ROWS: ROWS(c.db).where("1 = 1 order by id desc"))) if r.match!("GET /ROWS")
-  return c.html(render("../views/ROWS/form", c: c, id: 0, form: c.form)) if r.match!("GET /ROWS/new")
-  return save_ROW(c, 0) if r.match!("POST /ROWS")
-  return show_ROW(c, r.param("id"), false) if r.match!("GET /ROWS/:id")
-  return show_ROW(c, r.param("id"), true) if r.match!("GET /ROWS/:id/edit")
-  return save_ROW(c, r.param("id").to_i || 0) if r.match!("POST /ROWS/:id")
-  return delete_ROW(c, r.param("id").to_i || 0) if r.match!("POST /ROWS/:id/delete")
+  return c.html(render("../views/ROWS/index", c: cVIEW, ROWS: LIST)) if r.match!("GET PATH")
+  return c.html(render("../views/ROWS/form", c: cVIEW, id: 0, form: c.form)) if r.match!("GET PATH/new")
+  return save_ROW(cARGS, nil) if r.match!("POST PATH")
+  return show_ROW(cARGS, r.param("id").to_i || 0, false) if r.match!("GET PATH/:id")
+  return show_ROW(cARGS, r.param("id").to_i || 0, true) if r.match!("GET PATH/:id/edit")
+  return save_ROW(cARGS, r.param("id").to_i || 0) if r.match!("POST PATH/:id")
+  return delete_ROW(cARGS, r.param("id").to_i || 0) if r.match!("POST PATH/:id/delete")
   c.not_found
 end
 
-def show_ROW(c: web.Context, id: String, edit: Bool) -> http.Response
-  ROW = ROWS(c.db).find(id.to_i || 0)
+def show_ROW(c: web.ContextPARAMS, id: Int, edit: Bool) -> http.Response
+  ROW = FIND
   return c.not_found if ROW == nil
-  return c.html(render("../views/ROWS/form", c: c, id: ROW.id, form: ROW_form(ROW))) if edit
-  c.html(render("../views/ROWS/show", c: c, ROW: ROW))
+  return c.html(render("../views/ROWS/form", c: cVIEW, id: id, form: ROW_form(ROW))) if edit
+  c.html(render("../views/ROWS/show", c: cVIEW, ROW: ROW))
 end
 
-# Creates one, with 0, or changes the one with that id.
-def save_ROW(c: web.Context, id: Int) -> http.Response
-  return c.not_found if id == 0 && !c.req.path.ends_with?("/ROWS")
-  ROW, form = read_ROW(c.form, id)
-  return c.html(render("../views/ROWS/form", c: c, id: id, form: form), 422) if !form.ok?
-  if id == 0
-    ROW = ROWS(c.db).insert(ROW)
-  elsif !ROWS(c.db).update(ROW)
-    return c.not_found
+# Without an id it is a new one.
+def save_ROW(c: web.ContextPARAMS, id: Int?) -> http.Response
+  if id
+    return c.not_found if FIND == nil
   end
-  c.redirect("/ROWS/#{ROW.id}", notice: "Saved")
+  ROW, form = read_ROW(c.form, id || 0GIVEN)
+  return c.html(render("../views/ROWS/form", c: cVIEW, id: id || 0, form: form), 422) if !form.ok?
+  if id
+    ROWS(c.db).update(ROW)
+  else
+    ROW = ROWS(c.db).insert(ROW)
+  end
+  c.redirect("PATH/#{ROW.id}", notice: "Saved")
 end
 
-def delete_ROW(c: web.Context, id: Int) -> http.Response
-  return c.not_found if !ROWS(c.db).delete(id)
-  c.redirect("/ROWS", notice: "Deleted")
+def delete_ROW(c: web.ContextPARAMS, id: Int) -> http.Response
+  return c.not_found if FIND == nil
+  ROWS(c.db).delete(id)
+  c.redirect("PATH", notice: "Deleted")
 end

@@ -100,6 +100,13 @@ struct Context
     req.path == path || req.path.starts_with?("#{path}/")
   end
 
+  # The 3 of /notes/3/comments with parent("/notes", "comments"), and 0 in other paths.
+  def parent(rows: String, children: String) -> Int
+    return 0 if !req.path.starts_with?("#{rows}/")
+    parts = req.path[rows.size + 1..-1].split("/")
+    if parts.size > 1 && parts[1] == children then parts[0].to_i || 0 else 0 end
+  end
+
   def form -> Form
     Form.new(req.form)
   end

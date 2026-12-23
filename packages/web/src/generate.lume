@@ -1,3 +1,4 @@
+require "./relations"
 import http
 
 struct Field
@@ -12,6 +13,9 @@ struct Resource
   rows: String
   type: String
   fields: [Field]
+  # Whether each user only sees their own.
+  owned: Bool
+  parent: Parent?
 end
 
 def templates -> http.Assets
@@ -39,7 +43,7 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.3\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.4\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [
@@ -63,17 +67,31 @@ end
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
   # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "form", "good", "id", "r", "route", "session", "web", "http", "sql"].include?(name)
-  found = fields.map do |field|
+  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "form", "good", "id", "path", "r", "route", "session", "web", "http", "sql"].include?(name)
+  owned = false
+  parent: Parent? = nil
+  found: [Field] = []
+  fields.each do |field|
     parts = field.split(":")
     raise "'#{field}' has to be a name and a type, such as title:String" if parts.size != 2
     check_word(parts[0])
     raise "a table already has an id" if parts[0] == "id"
-    raise "#{parts[1]} is not String, Text, Int, Float or Bool" if !["String", "Text", "Int", "Float", "Bool"].include?(parts[1])
-    Field.new(parts[0], parts[1])
+    if ["String", "Text", "Int", "Float", "Bool"].include?(parts[1])
+      found.push!(Field.new(parts[0], parts[1]))
+    elsif parts[1] != camel(parts[0])
+      raise "#{parts[1]} is not String, Text, Int, Float or Bool, nor another resource, such as note:Note"
+    elsif parts[1] == "User"
+      raise "there are no users yet: lume exec web generate accounts" if !File.exists?("src/models/user.lume")
+      owned = true
+    else
+      raise "a resource can belong to one other, not to several" if parent != nil
+      raise "#{name} cannot belong to itself" if parts[0] == name
+      parent = read_parent(parts[0], parts[1])
+    end
   end
   raise "a field is repeated" if found.map(&.name).uniq.size != found.size
-  Resource.new(name, plural(name), name.split("_").map { |w| capital(w) }.join(""), found)
+  raise "it needs a field of its own, such as title:String" if found.empty?
+  Resource.new(name, plural(name), camel(name), found, owned, parent)
 end
 
 def check_word(name: String)
@@ -83,6 +101,7 @@ def check_word(name: String)
 end
 
 def plural(name: String) -> String
+  return "#{name[0...-1]}ies" if name.ends_with?("y") && !["ay", "ey", "oy", "uy"].any? { |end_| name.ends_with?(end_) }
   if ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } then "#{name}es" else "#{name}s" end
 end
 
@@ -106,21 +125,51 @@ def new_resource(r: Resource) -> {String => String}
   }
 end
 
-def filled(path: String, r: Resource) -> String
-  text = template("resource/#{path}.txt")
-  wrong = "  assert ask(app, \"POST\", \"/#{r.rows}\").status == 422\n"
-  text = text.replace("WRONG\n", if r.fields.all? { |f| f.type == "Bool" } then "" else wrong end)
-  boxes = r.fields.any? { |f| f.type == "Bool" }
-  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, \"GET\", \"/#{r.rows}/new\").body.include?(\" checked\")\n" else "" end)
-  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, \"GET\", \"/#{r.rows}/1/edit\").body.include?(\" checked\")\n" else "" end)
-  text = text.replace("FIELDS", r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }.join("\n"))
-  text = text.replace("READ", r.fields.map { |f| read(f) }.join(", "))
+def filled(name: String, r: Resource) -> String
+  above = above(r)
+  owners = owners(r)
+  text = template("resource/#{name}.txt")
+  if name == "test.lume"
+    text = test_lines(text, r).replace("PATH", test_path(r.rows, above))
+  end
+  if name.ends_with?(".elume")
+    text = text.replace("BACK\n", if above then "<p><a href=\"<%= path %>\">#{title(above)}</a></p>\n" else "" end)
+    text = text.replace("PATH", if above then "<%= path %>/ROWS" else "/ROWS" end)
+  end
+  text = text.replace("REQUIRES", owners.map { |o| "require \"./#{o}\"\n" }.join(""))
+  text = text.replace("PARAMS", "#{owners.map { |o| ", #{o}: #{camel(o)}" }.join("")}#{if above then ", path: String" else "" end}")
+  text = text.replace("ARGS", "#{owners.map { |o| ", #{o}" }.join("")}#{if above then ", path" else "" end}")
+  text = text.replace("OWNERS", owners.map { |o| ", #{o}_id: Int" }.join("")).replace("GIVEN", owners.map { |o| ", #{o}.id" }.join(""))
+  text = text.replace("VIEW", if above then ", path: path" else "" end).replace("LOCALS", if above then ", path: String" else "" end)
+  text = text.replace("PATH", path_of(r.rows, above)).replace("FIND", find(r.rows, r.owned, above, "id")).replace("LIST", list(r))
+  text = text.replace("FIELDS", (owners.map { |o| "  #{o}_id: Int" } + r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }).join("\n"))
+  text = text.replace("READ", (owners.map { |o| "#{o}_id" } + r.fields.map { |f| read(f) }).join(", "))
   text = text.replace("VALUES", r.fields.map { |f| "\"#{f.name}\" => #{shown(f, r.row)}" }.join(", "))
   text = text.replace("INPUTS", r.fields.map { |f| input(f) }.join("\n"))
   text = text.replace("SHOW", r.fields.map { |f| "<p#{if f.type == "Text" then " class=\"text\"" else "" end}>#{title(f.name)}: <%= #{r.row}.#{f.name} %></p>" }.join("\n"))
-  text = text.replace("SENT", r.fields.map { |f| "\"#{f.name}\" => \"#{example(f)}\"" }.join(", "))
   text = text.replace("FIRST", r.fields[0].name).replace("TITLES", title(r.rows)).replace("TITLE", title(r.row))
   text.replace("ROWS", r.rows).replace("ROW", r.row).replace("TYPE", r.type)
+end
+
+# The lines of the test that depend on the fields and on what it belongs to.
+def test_lines(source: String, r: Resource) -> String
+  boxes = r.fields.any? { |f| f.type == "Bool" }
+  parent = r.parent
+  before: [String] = []
+  # The first user has the id 1, and the rows of the test are theirs.
+  before.push!("visitor(app)") if File.exists?("src/models/user.lume")
+  before = before + samples(parent) if parent
+  others = [
+    "  eva = start_session(app.db, users(app.db).insert(User.new(0, \"eva@example.com\", \"\")))",
+    "  assert app.handle(app.request(\"GET\", \"PATH/1\", session: eva)) { |c| routes(c) }.status == 404",
+    "  assert app.handle(app.request(\"POST\", \"PATH/1/delete\", session: eva)) { |c| routes(c) }.status == 404",
+  ].join("\n") + "\n"
+  text = source.replace("SENT", r.fields.map { |f| "\"#{f.name}\" => \"#{example(f)}\"" }.join(", "))
+  text = text.replace("BEFORE\n", before.map { |l| "#{l}\n" }.join(""))
+  text = text.replace("WRONG\n", if r.fields.all? { |f| f.type == "Bool" } then "" else "  assert ask(app, \"POST\", \"PATH\").status == 422\n" end)
+  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, \"GET\", \"PATH/new\").body.include?(\" checked\")\n" else "" end)
+  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, \"GET\", \"PATH/1/edit\").body.include?(\" checked\")\n" else "" end)
+  text.replace("OTHERS\n", if r.owned then others else "" end)
 end
 
 def read(f: Field) -> String
@@ -175,12 +224,12 @@ end
 
 # Before the resources, so that all of them need an account.
 def accounts_routes(source: String) -> String
-  with_routes(source, "accounts", [
+  with_routes(source, "./routes/accounts", [
     "  return account_routes(c) if c.under?(\"/account\")",
     "  user = current_user(c)",
     "  # From here on, only for those who logged in.",
     "  return c.redirect(\"/account/login\") if user == nil",
-  ], true)
+  ], first: true)
 end
 
 def accounts_layout(source: String) -> String
@@ -211,15 +260,15 @@ def changed(source: String, old: String, new: String, file: String) -> String
 end
 
 # At the end of the routes, or before those of the resources.
-def with_routes(source: String, file: String, added: [String], first: Bool = false) -> String
+def with_routes(source: String, needs: String, added: [String], file: String = "src/routes.lume", first: Bool = false) -> String
   lines = source.split("\n")
-  ending = lines.index("  c.not_found") || raise("src/routes.lume has to end its routes with a line `  c.not_found`, to add these before it")
+  ending = lines.index("  c.not_found") || raise("#{file} has to end its routes with a line `  c.not_found`, to add these before it")
   at = if first then lines.find_index { |line| line.include?("_routes(c) if c.under?(") } || ending else ending end
   last = 0
   lines.each_with_index { |line, i| last = i + 1 if line.starts_with?("require ") }
   [
     lines.take(last),
-    ["require \"./routes/#{file}\""],
+    ["require \"#{needs}\""],
     lines.take(at).drop(last),
     added,
     lines.drop(at),
@@ -233,13 +282,15 @@ def with_migration(source: String, step: String) -> String
 end
 
 def table(r: Resource) -> String
-  columns = r.fields.map { |f| "        \"#{f.name}\" #{column(f)} not null" }.join(",\n")
+  owners = owners(r).map { |o| "        #{o}_id bigint not null references #{plural(o)} (id) on delete cascade" }
+  columns = (owners + r.fields.map { |f| "        \"#{f.name}\" #{column(f)} not null" }).join(",\n")
+  indexes = owners(r).map { |o| ";\n      create index #{r.rows}_#{o} on #{r.rows} (#{o}_id)" }.join("")
   <<~STEP
         <<~SQL,
           create table #{r.rows} (
             id \#{web.id(db)},
     #{columns}
-          )
+          )#{indexes}
         SQL
   STEP
 end

@@ -66,10 +66,19 @@ return c.redirect("/account/login") if user == nil
 return note_routes(c) if c.under?("/notes")
 ```
 
+With accounts, rows can belong to a user, who is the only one that sees them. And they can
+belong to another resource, whose page has a link to them:
+
+    lume exec web generate note title:String text:Text user:User
+    lume exec web generate comment text:Text note:Note
+
+The comments of a note are in `/notes/3/comments`, and only who can see the note arrives to
+them, because its routes are the ones that give way to those of the comments. They can go
+on: `reply text:Text comment:Comment`. Deleting a note deletes what belongs to it.
+
 Sessions are rows of a table, so logging out ends them also for who copied the cookie. Not
-there yet: a page for a forgotten password, a limit of attempts to log in, and rows that
-belong to a user. Everybody with an account shares them, and anybody can create one: without
-the two routes of `/account/new`, nobody can.
+there yet: a page for a forgotten password and a limit of attempts to log in. Anybody can
+create an account: without the two routes of `/account/new`, nobody can.
 
 ## The context
 
@@ -81,6 +90,7 @@ the two routes of `/account/new`, nobody can.
 | `c.redirect(path, session: {"user" => "1"})` | Starts a session. `{}` ends it |
 | `c.session["user"]` | What the session has, or nil |
 | `c.under?("/notes")` | Whether the path is that one or is inside of it |
+| `c.parent("/notes", "comments")` | The 3 of `/notes/3/comments`, or 0 |
 | `c.asset("site.css")` | The address of a file, which browsers keep until it changes |
 | `c.form` | The form, to check it |
 

@@ -17,7 +17,9 @@ def command(arguments: [String])
   else
     puts "lume exec web new NAME                           creates a site"
     puts "lume exec web generate NAME FIELD:TYPE...        adds a table and its pages to it"
-    puts "                                                 types: String, Text, Int, Float and Bool"
+    puts "                                                 types: String, Text, Int, Float and Bool,"
+    puts "                                                 user:User for rows that only their user sees,"
+    puts "                                                 or note:Note for those that belong to a note"
     puts "lume exec web generate accounts                  adds users, who log in to use the rest"
   end
 end
@@ -37,13 +39,27 @@ def helper -> String
 end
 
 def add_resource(r: Resource)
-  add(new_resource(r), {
-    "src/routes.lume" => with_routes(File.read("src/routes.lume"), r.rows, ["  return #{r.row}_routes(c) if c.under?(\"/#{r.rows}\")"]),
+  changes = {
     "src/migrations.lume" => with_migration(File.read("src/migrations.lume"), table(r)),
     "tests/support/ask.lume" => helper,
-  })
-  puts "Next: lume run, and http://localhost:3000/#{r.rows}"
-  if File.exists?("src/routes/accounts.lume")
+  }
+  parent = r.parent
+  if parent
+    file = "src/routes/#{parent.rows}.lume"
+    page = "src/views/#{parent.rows}/show.html.elume"
+    changes[file] = with_routes(File.read(file), "./#{r.rows}", child_routes(r, parent), file)
+    changes[page] = child_link(File.read(page), r, parent)
+  else
+    route = "  return #{r.row}_routes(c#{if r.owned then ", user" else "" end}) if c.under?(\"/#{r.rows}\")"
+    changes["src/routes.lume"] = with_routes(File.read("src/routes.lume"), "./routes/#{r.rows}", [route])
+  end
+  add(new_resource(r), changes)
+  puts "Next: lume run, and #{if parent then "the page of a #{parent.row}" else "http://localhost:3000/#{r.rows}" end}"
+  if r.owned
+    puts "Each user only sees their own."
+  elsif parent
+    puts "Whoever sees a #{parent.row} sees and changes them too."
+  elsif File.exists?("src/routes/accounts.lume")
     puts "Everybody with an account sees and changes the same rows."
   else
     puts "Anybody can open and change these pages. To ask for an account: lume exec web generate accounts"
