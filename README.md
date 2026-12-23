@@ -206,7 +206,18 @@ to be on the internet it needs a proxy in front.
     lume add words                  # by its name in the index
     lume add greet --git https://github.com/you/greet
     lume run
+    lume test
     lume build                      # creates build/shop
+
+`lume test` runs the files of the folder `tests`:
+
+    test "adds the prices" do
+      assert total(orders) == 12.5
+    end
+
+When a comparison fails it shows both values. `assert` works in any program, where
+it stops with an error. The tests of a library import it by its name, and those of a
+program `require` its files.
 
 `lume.toml` says which packages a project uses and `lume.lock` the exact commit of
 each one. A package is a git repository with a `src/lib.lume`, created with `lume

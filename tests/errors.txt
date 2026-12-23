@@ -157,3 +157,9 @@ puts [1] == ["a"]~expected Int, found String
 puts "a" == 1~cannot use '==' with String and Int
 puts [1] < [2]~cannot use '<' with [Int] and [Int]
 puts nil == nil~this is never nil
+x = 3\nassert x == 4~error: line 2: expected 4, found 3
+assert "a" != "a"~"a" != "a" is false
+assert [1].empty?~the condition is false
+assert 3~expected Bool, found Int
+test "a" do\nend~tests run with lume test
+test "a"~test needs a name and a block

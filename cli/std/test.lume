@@ -1,0 +1,9 @@
+# What `test "name" do` calls. Only `lume test` adds it to a program.
+def run(name: String, &block: -> Nil)
+  begin
+    yield
+    Runtime.test_passed
+  rescue => e
+    Runtime.test_failed(name, e)
+  end
+end

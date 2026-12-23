@@ -1004,6 +1004,34 @@ impl<'a> Checker<'a> {
         let (yes, no) = if op == "&&" { (b, konst) } else { (konst, b) };
         Ok(t(Ty::Bool, line, TKind::If(bx(a2), bx(yes), bx(no))))
     }
+    /// Raises an error with both values if it is a comparison.
+    fn assert(&mut self, line: u32, e: &Expr) -> Res<TExpr> {
+        let raise = |text: Vec<TStr>| t(Ty::Never, line, TKind::Raise(bx(t(Ty::Str, line, TKind::Str(text)))));
+        let lit = |s: &str| TStr::Lit(s.into());
+        if let Kind::Bin(op @ ("==" | "!=" | "<" | "<=" | ">" | ">="), a, b) = &e.kind {
+            let test = self.binary(line, op, a, b)?;
+            if let TKind::Bin(_, a, b) = test.kind {
+                let ((first, a), (second, b)) = (self.keep(*a), self.keep(*b));
+                let show = |v: &TExpr| {
+                    let mark = lit(if v.ty == Ty::Str { "\"" } else { "" });
+                    vec![mark.clone(), TStr::Code(v.clone()), mark]
+                };
+                let text = if *op == "==" {
+                    [vec![lit("expected ")], show(&b), vec![lit(", found ")], show(&a)].concat()
+                } else {
+                    [show(&a), vec![lit(&format!(" {op} "))], show(&b), vec![lit(" is false")]].concat()
+                };
+                let test = t(Ty::Bool, line, TKind::Bin(op, bx(a), bx(b)));
+                let check = t(Ty::Nil, line, TKind::If(bx(test), bx(t(Ty::Nil, line, TKind::Nil)), bx(raise(text))));
+                return Ok(after(vec![first, second], check));
+            }
+        }
+        // Like an `if`, so that optionals are known to have a value from here.
+        let why = Expr { line, kind: Kind::Str(vec![StrPart::Lit("the condition is false".into())]) };
+        let raise = Kind::Call { recv: None, name: "raise".into(), args: vec![(None, why)], block: None };
+        let failed = Expr { line, kind: Kind::Not(Box::new(e.clone())) };
+        self.expr(&Expr { line, kind: Kind::If(Box::new(failed), vec![Expr { line, kind: raise }], None) }, None)
+    }
     /// Makes `e` safe to evaluate more than once. The first part of the result
     /// has to run before.
     fn reuse(&mut self, e: TExpr) -> (TExpr, TExpr) {
@@ -1928,6 +1956,13 @@ impl<'a> Checker<'a> {
             if self.prog.defs.contains_key(&full) {
                 return self.call_def(line, full, args, block);
             }
+            if name == "test" {
+                return match block {
+                    None => err(line, "test needs a name and a block, for example test \"adds\" do"),
+                    _ if self.prog.defs.contains_key("test.run") => self.call_def(line, "test.run".into(), args, block),
+                    _ => err(line, "tests run with lume test"),
+                };
+            }
             if block.is_some() {
                 return err(line, format!("'{name}' does not take a block"));
             }
@@ -1941,6 +1976,7 @@ impl<'a> Checker<'a> {
                 }
                 ("puts", []) => ok(Ty::Nil, TKind::Puts(bx(t(Ty::Str, line, TKind::Str(vec![]))))),
                 ("clock", []) => ok(Ty::Float, TKind::Clock),
+                ("assert", [(None, e)]) => self.assert(line, e),
                 ("raise", []) => {
                     let base = self.f.task_base.unwrap_or(0);
                     let Some([message, at]) = self.f.rescued.filter(|r| r[0] >= base) else {
