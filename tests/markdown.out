@@ -61,12 +61,13 @@ that goes on</p>
 See <a href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a>, (<a href="http://www.example.com">www.example.com</a>) or <a href="mailto:ana@example.com">ana@example.com</a>.
 <a href="https://example.com">https://example.com</a> <a href="mailto:ana@example.com">ana@example.com</a></p>
 
-<p>&lt;script&gt;alert(1)&lt;/script&gt; &copy; &amp; &lt;a href=x&gt;</p>
-<p>&lt;div&gt;</p>
+<p>alert(1) &copy; &amp; </p>
+
+<p>Some text, 1 &lt; 2, a&lt;b, &lt;b, <code>&lt;b&gt;</code>, &lt;b&gt;  </p>
 
 <p><a href="">x</a> <a href="JAVASCRIPT&amp;colon;a">y</a> [z](java	script:a) <a href="">d</a></p>
 
-<p><a href="/a%22onclick=%22b">x</a> <img src="/c" alt="&quot;&gt;&lt;b&gt;" title="&quot;&gt;&lt;b&gt;"></p>
+<p><a href="/a%22onclick=%22b">x</a> <img src="/c" alt="&quot;&gt;" title="&quot;&gt;&lt;b&gt;"></p>
 
 <p>*no* **not closed <em>x y</em> * a
 <em><strong>both</strong> one</em></p>

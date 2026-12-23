@@ -1,6 +1,6 @@
 # Markdown to HTML: CommonMark with the tables, task lists, strikethrough and links
-# without marks of GitHub. HTML in the text is not HTML in the result, so it is safe
-# with text from anybody: <%== markdown.html(comment.body) %>
+# without marks of GitHub. The tags in the text are left out and what is between them
+# stays, so it is safe with text from anybody: <%== markdown.html(comment.body) %>
 
 def html(text: String) -> String
   doc = Document.new
@@ -218,7 +218,9 @@ struct Document
 
   def show(block: Block) -> String
     case block
-    when Paragraph(text) then "<p>#{self.inline(text)}</p>\n"
+    when Paragraph(text)
+      inside = self.inline(text)
+      if blank?(inside) then "" else "<p>#{inside}</p>\n" end
     when Heading(level, text) then "<h#{level}>#{self.inline(text)}</h#{level}>\n"
     when Rule then "<hr>\n"
     when Code(text, language)
@@ -639,8 +641,13 @@ struct Inline
     self.done = found[1]
     found[1]
   end
-  # <https://example.com> or <ana@example.com>
+  # <https://example.com>, <ana@example.com> or a tag
   def angle!(at: Int) -> Int
+    to = tag_end(self.cs, at)
+    if to > at
+      self.add!(at, to, "", "")
+      return to
+    end
     i = at + 1
     while i < self.cs.size && self.cs[i] != ">" && self.cs[i] != "<" && !blank?(self.cs[i])
       i += 1
@@ -912,6 +919,40 @@ def entity(cs: [String], from: Int) -> Int
     i += 1
   end
   if i > start && i < cs.size && cs[i] == ";" then i + 1 else from end
+end
+# The end of a tag or a comment of HTML, or `from` if it is not one.
+def tag_end(cs: [String], from: Int) -> Int
+  last = if from + 1000 < cs.size then from + 1000 else cs.size end
+  i = from + 1
+  if cs[i...from + 4].join("") == "!--"
+    i = from + 4
+    while i + 2 < last
+      return i + 3 if cs[i] == "-" && cs[i + 1] == "-" && cs[i + 2] == ">"
+      i += 1
+    end
+    return from
+  end
+  i += 1 if i < last && cs[i] == "/"
+  return from if i >= last || !letter?(cs[i])
+  while i < last && (letter?(cs[i]) || digit?(cs[i]) || cs[i] == "-")
+    i += 1
+  end
+  return from if i >= last || !blank?(cs[i]) && cs[i] != "/" && cs[i] != ">"
+  quote = ""
+  while i < last
+    c = cs[i]
+    if !quote.empty?
+      quote = "" if c == quote
+    elsif c == "\"" || c == "'"
+      quote = c
+    elsif c == ">"
+      return i + 1
+    elsif c == "<"
+      return from
+    end
+    i += 1
+  end
+  from
 end
 def unescape(text: String) -> String
   return text if !text.include?("\\")

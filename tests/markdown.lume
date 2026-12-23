@@ -46,8 +46,9 @@ puts markdown.html(<<~TEXT)
   See https://example.com/a?b=1&c=2, (www.example.com) or ana@example.com.
   <https://example.com> <ana@example.com>
 TEXT
-# HTML is text, and addresses that run something go nowhere.
+# Tags are left out, and addresses that run something go nowhere.
 puts markdown.html("<script>alert(1)</script> &copy; & <a href=x>\n\n<div>")
+puts markdown.html("Some <a href='#' title=\"a > b\">text</a>, 1 < 2, a<b, <b, `<b>`, \\<b> <!-- a -> comment --> </br/>")
 puts markdown.html("[x](javascript:alert(1)) [y](JAVASCRIPT&colon;a) [z](java\tscript:a) [d](data:text/html,x)")
 puts markdown.html("[x](/a\"onclick=\"b) ![\"><b>](/c '\"><b>')")
 puts markdown.html("\\*no\\* **not closed _x y_ * a\n***both** one*")
