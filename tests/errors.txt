@@ -224,3 +224,11 @@ def a(f: (Int -> Int)) -> Int\n  f.call(1)\nend\nputs a(->(x: String) { 1 })~lin
 def a -> Int\n  f = -> { return 1 }\n  2\nend~line 2: a block cannot return from the function it is in
 f = ->(x: Int) { x }\nputs f.to_json~line 2: (Int -> Int) cannot be written as JSON
 f = -> |x| { x }~line 1: expected '{' or 'do', found '|'
+puts "abc".bytes[3]~line 1: index 3 out of bounds for array of size 3
+puts [1, 256].to_bytes~line 1: 256 is not a byte: they go from 0 to 255
+puts "abc".bytes.big_endian(2, 2)~line 1: there are not 2 bytes at 2: there are 3
+puts 1.big_endian(9)~line 1: a number has from 1 to 8 bytes, not 9
+puts 1.shift_left(64)~line 1: cannot shift 64 bits: it has to be between 0 and 63
+puts "a".bytes + "b"~line 1: cannot use '+' with Bytes and String
+puts "a".bytes < "b".bytes~line 1: cannot use '<' with Bytes and Bytes
+puts "a".bytes.to_json~line 1: Bytes cannot be written as JSON

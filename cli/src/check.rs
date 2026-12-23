@@ -13,6 +13,8 @@ pub enum Ty {
     Float,
     Bool,
     Str,
+    /// Immutable, as strings, and with their shape in memory.
+    Bytes,
     Nil,
     /// The type of a bare `nil`, before it becomes an optional.
     Null,
@@ -101,6 +103,7 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Ty::Str => write!(f, "String"),
+            Ty::Bytes => write!(f, "Bytes"),
             Ty::Array(t) => write!(f, "[{t}]"),
             Ty::Hash(k, v) => write!(f, "{{{k} => {v}}}"),
             Ty::Opt(t) => write!(f, "{t}?"),
@@ -280,7 +283,7 @@ impl Ty {
     }
     /// Does the value point into an arena?
     pub fn heap(&self) -> bool {
-        self.any(&|t| matches!(t, Ty::Str | Ty::Array(_) | Ty::Hash(..) | Ty::Fn(..)))
+        self.any(&|t| matches!(t, Ty::Str | Ty::Bytes | Ty::Array(_) | Ty::Hash(..) | Ty::Fn(..)))
     }
     /// Does it hold memory that can be modified, and so must not be shared?
     pub fn has_array(&self) -> bool {
@@ -813,6 +816,7 @@ impl<'a> Checker<'a> {
                 "Float" => Ty::Float,
                 "Bool" => Ty::Bool,
                 "String" => Ty::Str,
+                "Bytes" => Ty::Bytes,
                 "Nil" => Ty::Nil,
                 "Range" => Ty::Range,
                 _ if self.types.contains_key(n) => self.types[n].clone(),
@@ -1664,10 +1668,15 @@ impl<'a> Checker<'a> {
             Kind::Index(a, i) => {
                 let from = a;
                 let a = self.expr(a, None)?;
-                if let (Ty::Array(_) | Ty::Str, Some(range)) = (&a.ty, self.slice(i)?) {
+                if let (Ty::Array(_) | Ty::Str | Ty::Bytes, Some(range)) = (&a.ty, self.slice(i)?) {
                     let ty = a.ty.clone();
                     let args = detach_all([vec![a], range].concat());
-                    return ok(ty.clone(), if ty == Ty::Str { TKind::Native("rt_n_slice", args) } else { TKind::NewArray("rt_array_slice", args) });
+                    let kind = match ty {
+                        Ty::Str => TKind::Native("rt_n_slice", args),
+                        Ty::Bytes => TKind::Native("rt_n_bytes_slice", args),
+                        _ => TKind::NewArray("rt_array_slice", args),
+                    };
+                    return ok(ty, kind);
                 }
                 match a.ty.clone() {
                     Ty::Str => {
@@ -1677,6 +1686,10 @@ impl<'a> Checker<'a> {
                     Ty::Array(elem) => {
                         let i = self.want(i, &Ty::Int)?;
                         ok(*elem, TKind::Index(bx(a), bx(i)))
+                    }
+                    Ty::Bytes => {
+                        let i = self.want(i, &Ty::Int)?;
+                        ok(Ty::Int, TKind::Index(bx(a), bx(i)))
                     }
                     Ty::Hash(k, v) => {
                         let i = self.want(i, &k)?;
@@ -2204,6 +2217,7 @@ impl<'a> Checker<'a> {
             && match a.ty {
                 Ty::Int | Ty::Float => true,
                 Ty::Str => compares || op == "+",
+                Ty::Bytes => op == "+",
                 _ => compares && basic(&a.ty, "Comparable"),
             };
         if !fine {
@@ -2534,6 +2548,13 @@ impl<'a> Checker<'a> {
             (Ty::Float, "sqrt") if no_block => ok(Ty::Float, TKind::Sqrt(bx(r))),
             (Ty::Int, "sqrt") if no_block => ok(Ty::Float, TKind::Sqrt(bx(to_float(r)))),
             (Ty::Int | Ty::Float, "abs") if no_block => ok(r.ty.clone(), TKind::Abs(bx(r))),
+            (Ty::Int, "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right") => {
+                let ([(None, n)], None) = (args, block) else { return err(line, format!("{name} takes one number")) };
+                let n = self.want(n, &Ty::Int)?;
+                let op = *own_methods(&Ty::Int).iter().find(|m| **m == name).unwrap();
+                ok(Ty::Int, TKind::Bin(op, bx(r), bx(n)))
+            }
+            (Ty::Bytes, "size") if no_block => ok(Ty::Int, TKind::Size(bx(r))),
             (Ty::Str, "size") if no_block => ok(Ty::Int, TKind::StrSize(bx(r))),
             (Ty::Array(_) | Ty::Hash(..) | Ty::Range, "size") if no_block => ok(Ty::Int, TKind::Size(bx(r))),
             (Ty::Array(_) | Ty::Hash(..) | Ty::Range, "empty?") if no_block => {
@@ -2801,9 +2822,9 @@ fn field(ty: &Ty, name: &str) -> Option<(usize, Ty)> {
 /// The methods that `call` and `iterate` know by themselves.
 pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
     match ty {
-        Ty::Int => &["abs", "sqrt", "times", "to_f"],
+        Ty::Int => &["abs", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "sqrt", "times", "to_f"],
         Ty::Float => &["abs", "sqrt", "to_i"],
-        Ty::Str => &["size"],
+        Ty::Str | Ty::Bytes => &["size"],
         Ty::Fn(..) => &["call"],
         Ty::Range => &["all?", "any?", "each", "empty?", "find", "map", "par_map", "reduce", "select", "size", "sum", "to_a"],
         Ty::Hash(..) => &["all?", "any?", "delete!", "each", "empty?", "find", "key?", "keys", "map", "par_map", "reduce", "size", "sum", "values"],
@@ -3004,7 +3025,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
         TKind::Native(..) => allocs |= x.ty.heap(),
         TKind::Parallel(..) => allocs = true,
         TKind::Str(parts) => allocs |= parts.iter().any(|p| matches!(p, TStr::Code(_))),
-        TKind::Bin("+", ..) => allocs |= x.ty == Ty::Str,
+        TKind::Bin("+", ..) => allocs |= x.ty.heap(),
         TKind::Iter { op: IterOp::Map | IterOp::Select, .. } => allocs = true,
         TKind::Iter { op: IterOp::Find, .. } => allocs |= x.ty.has_array(),
         TKind::Call(..) | TKind::Invoke(..) => allocs |= x.ty.heap(),

@@ -14,6 +14,14 @@ def decode(text: String) -> String?
   Runtime.base64_decode(text)
 end
 
+def encode_bytes(bytes: Bytes) -> String
+  Runtime.base64_encode_bytes(bytes)
+end
+
+def decode_bytes(text: String) -> Bytes?
+  Runtime.base64_decode_bytes(text)
+end
+
 # Of bytes in hexadecimal, as the functions of crypto give them.
 def from_hex(hex: String) -> String
   Runtime.base64_from_hex(hex, false)

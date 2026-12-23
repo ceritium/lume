@@ -1,0 +1,66 @@
+# Data that is not text.
+data = "Olá".bytes
+puts data
+puts data.size
+puts data[0]
+puts data[-1]
+puts data[1..2]
+puts data[3..100].size
+puts data.text
+puts data.to_a
+puts data.hex
+puts data[0..2].text
+puts (data + "!".bytes).text
+puts [data, " ".bytes, data].join.text
+puts [80, 75, 3, 4].to_bytes.text&.size
+puts [80, 75] == [80, 75].to_bytes.to_a
+puts data == "Olá".bytes
+puts data != "Ola".bytes
+puts "ff0a".from_hex
+puts "xyz".from_hex
+puts "long text that does not fit".bytes
+puts data.index("á".bytes)
+puts data.index("z".bytes)
+puts data.starts_with?("Ol".bytes)
+
+# numbers inside of data
+puts 258.big_endian(2)
+puts 258.little_endian(4)
+puts (-1).little_endian(3)
+header = 1.big_endian(4) + 515.little_endian(2)
+puts header.big_endian(0, 4)
+puts header.little_endian(4, 2)
+puts 9223372036854775807.big_endian(8).big_endian(0, 8)
+puts [header, data].map(&.size)
+file = {name: "x", content: data}
+puts file
+puts "#{data}"
+
+# bits
+puts 12.bit_and(10)
+puts 12.bit_or(10)
+puts 12.bit_xor(10)
+puts 1.shift_left(10)
+puts 1024.shift_right(3)
+puts (-8).shift_right(1)
+
+def crc32(data: Bytes) -> Int
+  crc = 4294967295
+  data.size.times do |i|
+    crc = crc.bit_xor(data[i])
+    8.times { |_| crc = if crc % 2 == 1 then crc.shift_right(1).bit_xor(3988292384) else crc.shift_right(1) end }
+  end
+  crc.bit_xor(4294967295)
+end
+
+puts crc32("123456789".bytes)
+
+# they live as strings do
+kept = "".bytes
+200_000.times do |i|
+  kept = "turn #{i} #{"x" * 20}".bytes
+end
+puts kept.text
+parts = (1..1000).par_map { |i| i.big_endian(2) }
+puts parts.join.size
+puts parts[999]

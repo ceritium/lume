@@ -1,0 +1,41 @@
+Bytes(4: 4f 6c c3 a1)
+4
+79
+161
+Bytes(2: 6c c3)
+1
+Olá
+[79, 108, 195, 161]
+4f6cc3a1
+nil
+Olá!
+Olá Olá
+4
+true
+true
+true
+Bytes(2: ff 0a)
+nil
+Bytes(27: 6c 6f 6e 67 20 74 65 78 74 20 74 68 61 74 20 64 ...)
+2
+nil
+true
+Bytes(2: 01 02)
+Bytes(4: 02 01 00 00)
+Bytes(3: ff ff ff)
+1
+515
+9223372036854775807
+[6, 4]
+{name: "x", content: Bytes(4: 4f 6c c3 a1)}
+Bytes(4: 4f 6c c3 a1)
+8
+14
+6
+1024
+128
+-4
+3421780262
+turn 199999 xxxxxxxxxxxxxxxxxxxx
+2000
+Bytes(2: 03 e8)

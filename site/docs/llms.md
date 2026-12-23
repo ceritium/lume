@@ -10,6 +10,8 @@ Lume is not Ruby. What works in Ruby and does not here, or is different:
 - Parameters are read-only. Only methods that end in `!` change `self`, and they write `self.name = value`.
 - `String?` may be `nil`, and the compiler asks for a check: `if name`, `name || "none"` or `name&.size`.
 - `xs[i]` ends in an error if there is no such position. `xs.first`, `xs.find` and `hash[key]` give an optional.
+- A `String` is always UTF-8. Other data is `Bytes`: `File.read_bytes(path)`, `text.bytes`, `data.text`, which is optional, and `data.big_endian(at, size)` in place of `unpack`.
+- `&`, `|`, `^`, `<<` and `>>` are not operators of numbers: use `n.bit_and(255)` and `n.shift_left(8)`.
 - An empty list or hash needs a type: `names: [String] = []`, `counts: {String => Int} = {}`.
 - A function in a variable is `double = ->(x: Int) { x * 2 }`, of type `(Int -> Int)`, and only `double.call(4)` runs it. It has copies of the variables around it, so it cannot change them. Blocks can.
 - `7 / 2` is `3`, as in Ruby, and `7 / 2.0` is `3.5`.
