@@ -14,6 +14,8 @@ pub(crate) enum Shape<'a> {
     Bool,
     Str,
     Range,
+    /// A function, with the name of its type.
+    Fn(&'a str),
     Opt(Box<Shape<'a>>),
     Array(Box<Shape<'a>>),
     /// Whether the keys are strings, and the values.
@@ -58,6 +60,7 @@ impl<'a> Shape<'a> {
                 Shape::Hash(text, Box::new(Shape::read(s)))
             }
             b'r' => Shape::Range,
+            b'x' => Shape::Fn(until(s, ';')),
             b'@' => {
                 let at = until(s, ',').parse().unwrap();
                 Shape::Rec(at, until(s, ';').parse().unwrap())
@@ -132,6 +135,7 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
         Shape::Bool => out.push_str(if *v != 0 { "true" } else { "false" }),
         Shape::Str => _ = write!(out, "{:?}", str_ref(*v as *const usize)),
         Shape::Range => _ = write!(out, "{}...{}", *v as i64, *v.add(1) as i64),
+        Shape::Fn(name) => out.push_str(name),
         Shape::Opt(_) if *v == 0 => out.push_str("nil"),
         Shape::Opt(t) => next(t, v.add(1), out),
         list @ (Shape::Array(t) | Shape::Hash(_, t)) => {
@@ -196,7 +200,7 @@ pub unsafe extern "C" fn rt_buf_value(ctx: &mut Ctx, shape: *const usize, value:
 unsafe fn equal<'s, 'a>(all: &'s Shapes<'a>, shape: &'s Shape<'a>, mut a: *const u64, mut b: *const u64, depth: usize, later: &mut Vec<(&'s Shape<'a>, u64, u64)>) -> bool {
     let shape = all.get(shape);
     match shape {
-        Shape::Int | Shape::Bool => *a == *b,
+        Shape::Int | Shape::Bool | Shape::Fn(_) => *a == *b,
         Shape::Float => f64::from_bits(*a) == f64::from_bits(*b),
         Shape::Str => str_ref(*a as *const usize) == str_ref(*b as *const usize),
         Shape::Range => *a == *b && *a.add(1) == *b.add(1),

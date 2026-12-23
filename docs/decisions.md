@@ -413,3 +413,13 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   to configure, open or close in a program.
 - `POST` and `PATCH` always open a new one. A server can close a connection while a request
   goes, and then nobody knows if it was done. The others are sent again, as HTTP allows.
+
+## Functions that are values
+
+- `->(x: Int) { x * 2 }`, of type `(Int -> Int)`, and `f.call(2)`: Ruby has the first and the
+  last, and Crystal almost the second. `f.(2)` and `f[2]` would be other ways to do the same.
+- They have copies of the variables around them and cannot change them, as tasks. So they
+  are values: they can go to another task and live longer than the function that made them.
+- In memory they are immutable, as strings, so nobody copies them.
+- They cannot be compared, printed as code or written as JSON.
+- Blocks stay as they were. They change variables around them, so they cannot be kept.

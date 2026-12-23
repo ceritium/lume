@@ -284,6 +284,10 @@ pub unsafe extern "C" fn rt_reset(ctx: &mut Ctx, mark: *const (usize, usize)) {
     ctx.reset(*mark);
 }
 #[no_mangle]
+pub unsafe extern "C" fn rt_alloc(ctx: &mut Ctx, bytes: usize) -> *mut u8 {
+    ctx.alloc(bytes)
+}
+#[no_mangle]
 pub unsafe extern "C" fn rt_array_new(ctx: &mut Ctx, cap: usize, slots: usize) -> *mut Array {
     let header = ctx.alloc(size_of::<Array>()) as *mut Array;
     let data = ctx.alloc(cap * slots * 8) as *mut u64;

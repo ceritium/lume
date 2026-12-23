@@ -70,7 +70,9 @@ An interface is one known type in each call, so calling its methods costs nothin
 
 A block goes with a call and cannot be kept in a variable. So it can change the variables around it without them living longer than their function, and it needs no memory of its own.
 
-**It costs** not having anonymous functions, which some programs miss.
+What can be kept is a [function](/docs/collections), `->(x: Int) { x * 2 }`. It has a copy of the variables around it, like any other value, so it can go to another task or live longer than what made it.
+
+**It costs** two ways to write something similar, and that a function cannot count or collect in a variable outside, as in Ruby. A block can.
 
 ## Parallel work has to be asked for
 

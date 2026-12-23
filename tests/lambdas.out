@@ -1,0 +1,35 @@
+8
+(Int -> Int)
+hello
+5
+nothing
+4 letters
+["Ana"] 1
+["Ana", "Brais"]
+["Ana", "Brais"] 3
+11
+9
+3
+[1.5, 2.5]
+["even true nil", "small false yes!"]
+Rule(name: "small", ok: (Int -> Bool), note: (String -> String))
+up: AB
+twice: abab
+nil
+4
+{1, 3}
+log: done
+Ana
+nil
+division by zero
+on purpose
+[3, 6, 9, 12, 15, 18]
+["task 1", "task 2", "task 3", "task 4"]
+12
+123
+["word 59999", "other"] 59999
+["word 0 1", "word 6000 1", "word 12000 1", "word 18000 1", "word 24000 1", "word 30000 1", "word 36000 1", "word 42000 1", "word 48000 1", "word 54000 1"]
+20
+kept 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+kept 30000 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+20001

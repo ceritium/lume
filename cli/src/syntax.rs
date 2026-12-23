@@ -258,6 +258,8 @@ pub enum TypeAst {
     Tuple(Vec<(Option<String>, TypeAst)>),
     /// What a block takes and gives.
     Block(Vec<TypeAst>, Box<TypeAst>),
+    /// `(Int, Int -> Bool)`, a function that is a value.
+    Fn(Vec<TypeAst>, Box<TypeAst>),
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
@@ -311,6 +313,8 @@ pub enum Kind {
     Break,
     Spawn(Box<Expr>),
     Parallel(Body),
+    /// `->(x: Int) { x + 1 }`. The types can come from where it goes.
+    Lambda(Vec<(String, Option<TypeAst>)>, Body),
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arm {
@@ -757,14 +761,8 @@ impl Parser {
                 if !self.op(":") {
                     return err(line, format!("the block needs a type, for example &{p}: Int -> String"));
                 }
-                let mut takes = vec![];
-                while !self.op("->") {
-                    takes.push(self.type_ast()?);
-                    if !self.is_op("->") {
-                        self.expect(",")?;
-                    }
-                }
-                params.push((format!("&{p}"), TypeAst::Block(takes, Box::new(self.type_ast()?))));
+                let (takes, gives) = self.arrow()?;
+                params.push((format!("&{p}"), TypeAst::Block(takes, gives)));
                 self.newlines();
                 self.expect(")")?;
                 return Ok(params);
@@ -842,6 +840,17 @@ impl Parser {
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
         Ok(Def { line, name, owner, on_type, params, ret, body: None })
     }
+    /// `Int, String -> Bool`
+    fn arrow(&mut self) -> Res<(Vec<TypeAst>, Box<TypeAst>)> {
+        let mut takes = vec![];
+        while !self.op("->") {
+            takes.push(self.type_ast()?);
+            if !self.is_op("->") {
+                self.expect(",")?;
+            }
+        }
+        Ok((takes, Box::new(self.type_ast()?)))
+    }
     fn type_ast(&mut self) -> Res<TypeAst> {
         let t = self.plain_type()?;
         Ok(if self.op("?") { TypeAst::Opt(Box::new(t)) } else { t })
@@ -868,6 +877,12 @@ impl Parser {
                     None if self.op("[") => TypeAst::Of(n, self.type_args()?),
                     None => TypeAst::Name(n),
                 })
+            }
+            Tok::Op("(") => {
+                self.next();
+                let (takes, gives) = self.arrow()?;
+                self.expect(")")?;
+                Ok(TypeAst::Fn(takes, gives))
             }
             Tok::Op("[") => {
                 self.next();
@@ -926,7 +941,7 @@ impl Parser {
             && match self.peek() {
                 Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Const(_) => true,
                 Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel", "case", "begin"].contains(&s.as_str()),
-                Tok::Op("[") | Tok::Op("(") | Tok::Op("!") => true,
+                Tok::Op("[" | "(" | "!" | "->") => true,
                 Tok::Op("-") => !self.toks[self.pos + 1].space,
                 _ => false,
             }
@@ -1297,6 +1312,25 @@ impl Parser {
                 let items = self.args(Some("]"))?;
                 e(Kind::Array(items.into_iter().map(|(_, e)| e).collect()))
             }
+            Tok::Op("->") => {
+                self.next();
+                let mut params = vec![];
+                if self.op("(") {
+                    while !self.op(")") {
+                        let name = self.ident("a parameter")?;
+                        let ty = if self.op(":") { Some(self.type_ast()?) } else { None };
+                        params.push((name, ty));
+                        if !self.is_op(")") {
+                            self.expect(",")?;
+                        }
+                    }
+                }
+                let Some(b) = self.block()? else { return self.unexpected("'{' or 'do'") };
+                if !b.params.is_empty() {
+                    return err(line, "the parameters go before the block: ->(x: Int) { x + 1 }");
+                }
+                e(Kind::Lambda(params, b.body))
+            }
             Tok::Op("{") => {
                 self.next();
                 let kind = self.braces(line)?;
@@ -1405,7 +1439,7 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
                 assigned(e, out)
             }
         }),
-        Kind::Array(v) | Kind::Parallel(v) => all(v),
+        Kind::Array(v) | Kind::Parallel(v) | Kind::Lambda(_, v) => all(v),
         Kind::Tuple(v) => v.iter().for_each(|(_, e)| assigned(e, out)),
         Kind::Hash(v) => v.iter().for_each(|(k, e)| {
             assigned(k, out);

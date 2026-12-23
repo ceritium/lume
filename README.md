@@ -287,6 +287,15 @@ A capital letter in the parameters is a type that each call decides:
     end
     convert(["a", "bcd"], &.size)      # => [1, 3]
 
+A block goes with its call. A function that is a value can be in a variable, a list or a
+field. It keeps copies of the variables that it uses, so it cannot change them:
+
+    double = ->(x: Int) { x * 2 }
+    double.call(4)                     # => 8
+    def adder(n: Int) -> (Int -> Int)
+      ->(x) { x + n }
+    end
+
 Structs and enums can have such types too, and each use decides them:
 
     struct Page[T]

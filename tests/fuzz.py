@@ -19,7 +19,7 @@ LUME = pathlib.Path(__file__).resolve().parent.parent / 'target/release/lume'
 SECONDS, SEED, WORKERS = [int(a) for a in sys.argv[1:]] + [20, 1, 2][len(sys.argv) - 1:]
 DIR = pathlib.Path(tempfile.mkdtemp(prefix='lume-fuzz-'))
 # Types: string, array, array of arrays, struct, array of structs.
-STR,ARR,ROWS,REC,RECS='s','a','r','c','cs'
+STR,ARR,ROWS,REC,RECS,FN='s','a','r','c','cs','f'
 class G:
     def __init__(g,seed,clash):
         g.r=random.Random(seed); g.n=0; g.clash=clash; g.locked=[]; g.budget=60; g.turns=[]
@@ -43,6 +43,8 @@ class G:
         if a and r<.2: return a
         if a and r<.26: return a+g.r.choice(['[0..1]','.sort','.reverse',f'[0..2] + [{g.s(vs)}]','.sort_by(&.size)'])
         if q and r<.35: return f'row({q}, {g.int(vs)})'
+        f=g.pick(vs,FN)
+        if f and r<.42: return f'{f}.call({g.s(vs)})'
         if d<1 and a and r<.5 and g.budget>0:
             return g.block(vs,a,ARR)
         return '['+', '.join(g.s(vs) for _ in range(g.r.randint(1,3)))+']'
@@ -72,6 +74,15 @@ class G:
             g.locked.append('*'); k=g.id('k'); b=g.turn(g.int,vs+[(k,'i',False)],1,2); g.locked.pop()
             return f'(1..2).sum {{ |{k}|\n{b}\n0\n}}'
         return '0'
+    def fn(g,vs):
+        """A function with copies of what it uses. It calls another one only at the end, so
+        that long chains do not take forever."""
+        f=g.pick(vs,FN); x=g.id('x'); d=g.r.random()
+        if f and d<.15: return f
+        if f and d<.3: return f'after({f}, {g.a(vs,1)})'
+        mine=[(v,t,False) for v,t,_ in vs if t not in (FN,'o')]+[(x,STR,False)]
+        turns,g.turns=g.turns,[]; b=g.turn(lambda vs:g.a(vs,1),mine,2,3).replace('ig2 = ','puts '); g.turns=turns
+        return f'->({x}) {{\n{b}\n{f"{f}.call({x})[0..3] + " if f and d<.6 else ""}{g.a(mine,1)}\n}}'
     def turn(g,value,vs,depth,n):
         """The statements of a loop or a block. `value` makes what `next` gives."""
         g.turns.append(value); out=g.stmts(vs,depth,n); g.turns.pop(); return out
@@ -169,6 +180,13 @@ class G:
             x,y,k=g.id('b'),g.id('b'),g.id('b'); d=min(depth+1,3)
             return (f'{a} = case {a}\nwhen Leaf({x})\n{g.stmts(vs+[(x,ARR,False)],d,3)}\nputs {x}\nTree.Leaf({x} + ["l"][0...({x}.size < 9).to_s.size % 2])\n'
                     f'when Node({x}, {y})\n{y}.each {{ |{k}|\n{g.turn(None,vs+[(x,STR,False)],d,3)}\nputs {k}\n}}\nputs {x}\n{y}[0]\nend')
+        if R.random()<.15 and any(v[1]==FN for v in vs) and not g.locked:
+            f=R.choice(['f1','f2']); z=R.random()
+            if z<.6: return f'{f} = {g.fn(vs)}'
+            if z<.7: return f'fs.push!({f}) if fs.size < 5'
+            if z<.8: return f'fs[0] = {g.fn(vs)}'
+            if z<.9: return f'{f} = fs[{g.int(vs)} % fs.size]'
+            return f'puts fs.map {{ |z| z.call({g.s(vs)}) }}'
         ty=R.choice([STR,STR,ARR,ARR,ARR,ROWS,REC,RECS]); v=g.pick(vs,ty,True)
         if not v: return f'puts {g.s(vs)}'
         if ty==STR: return f'{v} = {g.s(vs)}'
@@ -206,7 +224,7 @@ class G:
         # methods must not call each other forever
         body='\n'.join(m).replace('self.churn!','self.keep!')
         g.budget=45
-        vs=[('o1','o',True),('s1',STR,True),('a1',ARR,True),('a2',ARR,True),('r1',ROWS,True),('c1',REC,True),('cs1',RECS,True)]+g.fields('c1')
+        vs=[('f1',FN,True),('f2',FN,True),('o1','o',True),('s1',STR,True),('a1',ARR,True),('a2',ARR,True),('r1',ROWS,True),('c1',REC,True),('cs1',RECS,True)]+g.fields('c1')
         main='\n'.join(g.stmt(vs,0) for _ in range(7))
         return f'''enum Tree
 Leaf(xs: [String])
@@ -253,6 +271,9 @@ end
 def dup2(xs: [[String]]) -> [[String]]
 xs
 end
+def after(f: (String -> [String]), xs: [String]) -> (String -> [String])
+->(s) {{ f.call(s)[0..2] + xs }}
+end
 def keep(xs: [String], n: Int, &block: [String], String -> [String]) -> [String]
 best = xs
 i = 0
@@ -285,6 +306,9 @@ ig2 = ["i#{{1}}"]
 t1 = Tree.Leaf(["t#{{1}}"])
 t2 = Tree.Node("u#{{1}}", [t1, Tree.Leaf(["v#{{1}}"])])
 ts = [t2]
+f1: (String -> [String]) = ->(x) {{ [x, "f#{{1}}"] }}
+f2 = after(f1, ["g#{{1}}"])
+fs = [f1]
 e1 = E.No
 e2 = E.Many(["e#{{1}}"], "f#{{1}}")
 ig = E.No
@@ -318,6 +342,9 @@ puts a2
 puts r1
 puts c1
 puts cs1
+puts f1.call("end")
+puts f2.call("end")
+puts fs.map {{ |f| f.call("end") }}
 '''
 
 def run(file, env):

@@ -145,4 +145,9 @@ struct Box[T]
 x: T
 y: T
 end
+n = 3
+f = ->(x: Int) { x + n }
+n = 10
+f.call(1)
+f
 :quit

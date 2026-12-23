@@ -214,6 +214,8 @@ fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
         }
         let kind = match &items[i].tok {
             Tok::Op("(" | "[") => Pair::List,
+            // `-> { 1 }`, and not `def f -> {Int, Int}`.
+            Tok::Op("{") if before.is_some_and(|p| items[p].is("->") && previous(items, p).is_none_or(|q| items[p].breaks > 0 || !items[q].ends_value() && !(items[q].is(":") && q > 1 && items[q - 2].is("&")))) => Pair::Block,
             Tok::Op("{") if before.is_some_and(|p| items[p].ends_value()) && items[i].breaks == 0 => Pair::Block,
             Tok::Op("{") => Pair::List,
             Tok::Op(")" | "]" | "}") => {
@@ -385,6 +387,10 @@ fn spaced(first: Option<&Item>, a: &Item, b: &Item) -> bool {
     }
     if a.is("{") {
         return block(a);
+    }
+    // `->(x)` starts a function, and `-> (Int -> Int)` says what one gives.
+    if a.is("->") && b.is("(") && (a.breaks > 0 || first.is_none_or(|f| !f.ends_value())) {
+        return false;
     }
     // `order&.total`, but `map(&.total)` and `reduce(0, &.total)`.
     if b.is("&.") && a.ends_value() {
