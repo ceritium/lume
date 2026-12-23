@@ -51,6 +51,12 @@ pub const NATIVES: &[Native] = &[
     n("File", "within", &["String", "String"], "String?", "rt_n_file_within"),
     n("File", "list", &["String"], "[String]", "rt_n_file_list"),
     // Only for the packages that come with the compiler.
+    n("Runtime", "crypto_hash_password", &["String"], "String", "rt_n_crypto_hash_password"),
+    n("Runtime", "crypto_check_password", &["String", "String"], "Bool", "rt_n_crypto_check_password"),
+    n("Runtime", "crypto_token", &[], "String", "rt_n_crypto_token"),
+    n("Runtime", "crypto_sha256", &["String"], "String", "rt_n_crypto_sha256"),
+    n("Runtime", "crypto_hmac", &["String", "String"], "String", "rt_n_crypto_hmac"),
+    n("Runtime", "crypto_same", &["String", "String"], "Bool", "rt_n_crypto_same"),
     n("Runtime", "sql_open", &["String"], "Int", "rt_n_sql_open"),
     n("Runtime", "sql_pin", &["Int"], "Int", "rt_n_sql_pin"),
     n("Runtime", "sql_close", &["Int"], "Nil", "rt_n_sql_close"),

@@ -256,6 +256,19 @@ natives! {
     }
     rt_n_file_delete(c) { let path = c.str(0); c.io(path, std::fs::remove_file(path)).err().unwrap_or(0) }
     rt_n_file_exists(c) { let v = std::path::Path::new(c.str(0)).exists(); c.set(0, v as u64) }
+    rt_n_crypto_hash_password(c) {
+        match crate::crypto::hash_password(c.str(0)) { Ok(s) => c.ret_str(&s), Err(e) => c.fail(e) }
+    }
+    rt_n_crypto_check_password(c) { let v = crate::crypto::check_password(c.str(0), c.str(1)); c.set(0, v as u64) }
+    rt_n_crypto_token(c) {
+        match crate::crypto::random::<32>() { Ok(b) => c.ret_str(&crate::crypto::hex(&b)), Err(e) => c.fail(e) }
+    }
+    rt_n_crypto_sha256(c) { let h = crate::crypto::sha256(c.str(0).as_bytes()); c.ret_str(&crate::crypto::hex(&h)) }
+    rt_n_crypto_hmac(c) {
+        let h = crate::crypto::hmac(c.str(1).as_bytes(), c.str(0).as_bytes());
+        c.ret_str(&crate::crypto::hex(&h))
+    }
+    rt_n_crypto_same(c) { let v = crate::crypto::same(c.str(0), c.str(1)); c.set(0, v as u64) }
     rt_n_sql_open(c) {
         let id = crate::sql::open(c.str(0));
         match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }

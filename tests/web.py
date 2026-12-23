@@ -24,6 +24,7 @@ def handle(req: http.Request, greeting: String) -> http.Response
   when "/cookie"
     r = http.text("ok")
     r.set_cookie!("name", "a b;c")
+    r.delete_cookie!("old")
     r
   else http.static("public", req.path) || http.not_found
   end
@@ -77,7 +78,7 @@ def check(port):
     expect("bad status", get(port, "/status")[0], 500)
     expect("parallel work", get(port, "/work")[2], b"108894")
     expect("stack overflow", get(port, "/deep")[0], 500)
-    expect("cookie", "set-cookie: name=a%20b%3bc; path=/; httponly; samesite=lax" in get(port, "/cookie")[1], True)
+    expect("cookie", "set-cookie: name=a%20b%3bc; path=/; httponly; samesite=lax\r\nset-cookie: old=;" in get(port, "/cookie")[1], True)
     expect("static file", get(port, "/big.bin")[2], bytes(range(256)) * 4096)
     expect("folder", get(port, "/")[2], b"<p>home")
     for path in ["/../secret.txt", "/%2e%2e/secret.txt", "/.hidden", "/link.txt", "/nope", "/%00", "/..%2fsecret.txt", "//etc/passwd"]:
@@ -124,6 +125,26 @@ for command in [[lume, "run", SOURCE], [binary]]:
     log = server.stderr.read()
     expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 5)
     expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
-    expect("line inside of a middleware", 'error: GET "/broken": line 31: index 3' in log, True)
+    expect("line inside of a middleware", 'error: GET "/broken": line 32: index 3' in log, True)
     expect("line of the error", 'error: GET "/fail": line 7: index 5 out of bounds for array of size 1' in log, True)
+# The examples still work.
+form = "Content-Type: application/x-www-form-urlencoded\r\n"
+for name in "web", "notes":
+    subprocess.run([LUME, "build", f"../examples/{name}/main.lume", "-o", binary], check=True)
+    server = subprocess.Popen([binary], cwd=f"../examples/{name}", env={"PORT": "0", "DATABASE_URL": "sqlite::memory:"}, stdout=subprocess.PIPE, text=True)
+    try:
+        port = int(server.stdout.readline().rsplit(":", 1)[1])
+        if name == "web":
+            expect("sign", get(port, "/sign", form, "POST", b"name=Ana&text=%3Cb%3E")[0], 303)
+            expect("signed", b"<p>&lt;b&gt;</p>" in get(port, "/")[2], True)
+            expect("style", get(port, "/style.css")[0], 200)
+        else:
+            expect("no session", get(port, "/api/notes")[0], 303)
+            head = get(port, "/signup", form, "POST", b"name=Ana&password=12345678")[1]
+            cookie = "Cookie: " + re.search("set-cookie: (session=[0-9a-f]{64});", head)[1] + "\r\n"
+            expect("note", get(port, "/notes", form + cookie, "POST", b"text=milk")[0], 303)
+            expect("notes", get(port, "/api/notes", cookie)[2], b'[{"id":1,"text":"milk"}]')
+            expect("another session", get(port, "/api/notes", "Cookie: session=x\r\n")[0], 303)
+    finally:
+        server.kill()
 subprocess.run(["rm", "-r", tmp])

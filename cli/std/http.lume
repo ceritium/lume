@@ -30,14 +30,23 @@ struct Response
   body: String
   # Sent instead of the body.
   file: String?
+  # Each one is a Set-Cookie header.
+  cookies: [String]
 
   def set_cookie!(name: String, value: String)
-    self.headers["set-cookie"] = "#{name}=#{value.url_encode}; Path=/; HttpOnly; SameSite=Lax"
+    self.cookies.push!("#{name}=#{value.url_encode}; Path=/; HttpOnly; SameSite=Lax")
+  end
+  # Only travels with HTTPS, and lasts after the browser closes.
+  def set_secure_cookie!(name: String, value: String, days: Int)
+    self.cookies.push!("#{name}=#{value.url_encode}; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=#{days * 86_400}")
+  end
+  def delete_cookie!(name: String)
+    self.cookies.push!("#{name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
   end
 end
 
 def respond(status: Int, type: String, body: String) -> Response
-  Response.new(status, {"content-type" => type}, body, nil)
+  Response.new(status, {"content-type" => type}, body, nil, [])
 end
 def html(body: String) -> Response
   respond(200, "text/html; charset=utf-8", body)
@@ -53,7 +62,7 @@ def not_found -> Response
 end
 # With 303 the browser asks for the new page with GET, also after a form.
 def redirect(path: String) -> Response
-  Response.new(303, {"location" => path}, "", nil)
+  Response.new(303, {"location" => path}, "", nil, [])
 end
 
 # Prints a line for each request: GET /orders 200 3 ms
@@ -73,7 +82,7 @@ end
 def static(folder: String, path: String) -> Response?
   file = File.within(folder, path)
   if file
-    Response.new(200, {"content-type" => type_of(file)}, "", file)
+    Response.new(200, {"content-type" => type_of(file)}, "", file, [])
   end
 end
 def type_of(file: String) -> String

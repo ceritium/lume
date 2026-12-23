@@ -1,0 +1,38 @@
+# Passwords, tokens and signatures. The calculations are in runtime/src/crypto.rs.
+
+# What to store instead of a password. It is slow on purpose: about a third of
+# a second, so that guessing many is expensive.
+def hash_password(password: String) -> String
+  Runtime.crypto_hash_password(password)
+end
+def password?(password: String, stored: String) -> Bool
+  Runtime.crypto_check_password(password, stored)
+end
+
+# 256 random bits, for sessions and links that nobody can guess.
+def token -> String
+  Runtime.crypto_token
+end
+
+def sha256(text: String) -> String
+  Runtime.crypto_sha256(text)
+end
+def hmac(text: String, secret: String) -> String
+  Runtime.crypto_hmac(text, secret)
+end
+# Compares without telling, by the time it takes, how much was right.
+def same?(a: String, b: String) -> Bool
+  Runtime.crypto_same(a, b)
+end
+
+# Adds a signature to a text that a browser keeps. Anybody can read the text, but
+# not change it.
+def sign(text: String, secret: String) -> String
+  "#{hmac(text, secret)}.#{text}"
+end
+# The text, if the signature is right.
+def verify(signed: String, secret: String) -> String?
+  return nil if signed.size < 65
+  text = signed[65..-1]
+  if same?(signed[0...65], hmac(text, secret) + ".") then text else nil end
+end

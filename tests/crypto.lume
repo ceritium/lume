@@ -1,0 +1,14 @@
+import crypto
+puts crypto.sha256("abc")
+puts crypto.sha256("a" * 1000)
+puts crypto.hmac("what do ya want for nothing?", "Jefe")
+stored = crypto.hash_password("contraseña")
+puts "#{stored.split("$")[0..1]} #{stored.size}"
+puts "#{crypto.password?("contraseña", stored)} #{crypto.password?("other", stored)} #{crypto.password?("x", "nonsense")}"
+puts "#{crypto.token.size} #{crypto.token == crypto.token}"
+signed = crypto.sign("user=1 ñ", "secret")
+puts crypto.verify(signed, "secret")
+puts crypto.verify(signed, "other")
+puts crypto.verify(signed + "0", "secret")
+puts crypto.verify("", "secret")
+puts "#{crypto.same?("a", "a")} #{crypto.same?("a", "b")} #{crypto.same?("a", "ab")}"
