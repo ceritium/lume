@@ -365,3 +365,12 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - Only folders that the program uses go inside, and without the paths of the machine that
   built it.
 - Files are sent from the memory of the binary, without copies.
+
+## Markdown
+
+- The package is written in Lume, with nothing in the runtime.
+- HTML in the text is shown as text. CommonMark lets it through, and then every program
+  needs something else to clean it. Addresses such as `javascript:` are left empty.
+- An `&entity;` stays as it is for the browser, without a table of 2,000 names.
+- Quotes and lists have at most 50 levels, and no text takes a time that grows much faster
+  than its size, because it can come from a stranger.

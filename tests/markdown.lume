@@ -1,0 +1,57 @@
+import markdown
+
+puts markdown.html(<<~TEXT)
+  Title with *marks*
+  ===
+
+  ## A second one ##
+  Some **bold *and* text**, `a < b`, ~~old~~ and 2 * 3 * 4.
+  A line with two spaces at the end\\
+  and snake_case_name.
+
+  - one
+  - two
+    1. inside
+    2. again
+
+  3. from three
+
+     with a paragraph
+  4. [ ] not done
+  5. [x] done
+
+  > a quote
+  that goes on
+  > - with a list
+
+  ```ruby
+  puts "<b>"
+    indented
+  ```
+
+      code
+
+  ***
+  | Name | Total |
+  |:-----|------:|
+  | Ana \\| Eva | **3** |
+  | Bob |
+TEXT
+puts markdown.html(<<~TEXT)
+  [a](https://example.com/a_(b) "A \\"title\\"") [by name][Site] and [site], not [other].
+
+  [site]: <https://example.com/two words> 'Two'
+
+  ![a *photo*](/photo.png) [![in](/i.png)](/link)
+  See https://example.com/a?b=1&c=2, (www.example.com) or ana@example.com.
+  <https://example.com> <ana@example.com>
+TEXT
+# HTML is text, and addresses that run something go nowhere.
+puts markdown.html("<script>alert(1)</script> &copy; & <a href=x>\n\n<div>")
+puts markdown.html("[x](javascript:alert(1)) [y](JAVASCRIPT&colon;a) [z](java\tscript:a) [d](data:text/html,x)")
+puts markdown.html("[x](/a\"onclick=\"b) ![\"><b>](/c '\"><b>')")
+puts markdown.html("\\*no\\* **not closed _x y_ * a\n***both** one*")
+puts markdown.html("")
+puts markdown.html("á **é**\r\n\r\n* ñ\r\n")
+# Strange texts that would take minutes if the time grew with the square of their size.
+[">" * 3000, "[a](" * 3000, "*a_ " * 3000, "[" * 3000, "- " * 3000, "> a\n" + "b\n" * 3000].each { |t| puts markdown.html(t).size }
