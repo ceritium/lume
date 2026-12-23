@@ -39,7 +39,7 @@ lume publish               # pushes a tag with its version
 
 `import greet` then gives you `greet.name`. Names of packages never mix with yours, and versions that are not compatible can live in the same program.
 
-`lume add words`, only with the name, looks in an index that is still empty.
+`lume add web`, only with the name, looks in the [index](https://github.com/ceritium/lume/tree/main/packages).
 
 ## One style
 
