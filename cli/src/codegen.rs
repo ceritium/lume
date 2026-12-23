@@ -15,7 +15,7 @@ const PTR: Type = I64;
 /// Size of the arena position that `rt_mark` saves.
 const MARK_BYTES: u32 = 16;
 /// Size of `Loop` in the runtime. Its last field is the limit.
-const LOOP_BYTES: u32 = 24;
+const LOOP_BYTES: u32 = 48;
 
 /// name, parameters, results
 const RUNTIME: &[(&str, &[Type], &[Type])] = &[
@@ -23,6 +23,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_reset", &[PTR, PTR], &[]),
     ("rt_loop", &[PTR, PTR], &[]),
     ("rt_evacuate", &[PTR, PTR, PTR, PTR], &[]),
+    ("rt_harvest", &[PTR, PTR, PTR, PTR], &[]),
     ("rt_copy", &[PTR, PTR, PTR], &[]),
     ("rt_buf_value", &[PTR, PTR, PTR, I64], &[]),
     ("rt_array_new", &[PTR, I64, I64], &[PTR]),
@@ -551,16 +552,31 @@ impl<M: Module> Gen<'_, '_, M> {
         self.rt_ctx("rt_loop", &[p]);
         s
     }
-    /// Between two turns of a loop: frees its garbage if there is enough of it.
-    /// `acc` is the value that the loop is building.
-    fn end_turn(&mut self, s: StackSlot, keep: &[Var], acc: (&Ty, &[Variable])) {
-        let (full, next) = (self.b.create_block(), self.b.create_block());
+    /// Goes to `next` unless the loop has allocated enough to free its garbage.
+    fn when_full(&mut self, s: StackSlot, next: Block) -> Value {
+        let full = self.b.create_block();
         self.b.set_cold_block(full);
         let state = self.b.ins().stack_addr(PTR, s, 0);
         let (bytes, limit) = (self.load(I64, self.ctx, 8), self.load(I64, state, 16));
         let over = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, bytes, limit);
         self.b.ins().brif(over, full, &[], next, &[]);
         self.b.switch_to_block(full);
+        state
+    }
+    /// Between two turns of a `map` where only its results are alive.
+    fn harvest(&mut self, s: StackSlot, ty: &Ty, results: Value) {
+        let next = self.b.create_block();
+        let state = self.when_full(s, next);
+        let layout = self.str_lit(&layout([ty]));
+        self.rt_ctx("rt_harvest", &[state, results, layout]);
+        self.b.ins().jump(next, &[]);
+        self.b.switch_to_block(next);
+    }
+    /// Between two turns of a loop: frees its garbage if there is enough of it.
+    /// `acc` is the value that the loop is building.
+    fn end_turn(&mut self, s: StackSlot, keep: &[Var], acc: (&Ty, &[Variable])) {
+        let next = self.b.create_block();
+        let state = self.when_full(s, next);
         let mut roots = vec![(acc.0.clone(), Loc::Vars(acc.1.to_vec()))];
         for v in keep {
             let ty = self.infos[*v].ty.clone();
@@ -1798,7 +1814,11 @@ impl<M: Module> Gen<'_, '_, M> {
                     let done = g.b.ins().iadd_imm_s(i, 1);
                     g.store(done, now[0], 0);
                 }
-                g.end_turn(s, keep, (&e.ty, &acc));
+                if op == IterOp::Map && keep.is_empty() {
+                    g.harvest(s, &e.ty, now[0]);
+                } else {
+                    g.end_turn(s, keep, (&e.ty, &acc));
+                }
             }
         });
         let out: Vals = acc.iter().map(|a| self.b.use_var(*a)).collect();

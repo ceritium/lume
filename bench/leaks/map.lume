@@ -1,0 +1,6 @@
+# Only the results stay, and not what the block needed to make them.
+names = (1..50_000).map { |i|
+  parts = (1..40).map { |j| "part #{i} #{j}" }
+  parts[i % 40][0..9]
+}
+puts names[-1]

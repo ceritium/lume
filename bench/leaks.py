@@ -4,7 +4,7 @@ import pathlib, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 LIMIT_MB = 10
 MARGIN_MB = 1.5  # the arena grows in blocks of 1 MB, and some runs need one less
-GROWS = {"string"}  # its live string gets longer on every turn
+GROWS = {"string", "map"}  # what they keep gets longer on every turn
 here = pathlib.Path(__file__).parent
 lume = here / "../target/release/lume"
 def peak(tmp, name, source):

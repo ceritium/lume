@@ -30,7 +30,8 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
   it all when it finishes. The compiler works that out (`Region` in `check.rs`).
 - A loop that replaces values held outside of it frees its garbage between
   turns: after 1 MB, or as much as is alive, the live values move to new memory
-  and the rest is dropped (`runtime/src/evacuate.rs`).
+  and the rest is dropped (`runtime/src/evacuate.rs`). The results of a `map`
+  move only once, because all of them live until it ends.
 - Arrays are copied when stored somewhere else, so two variables never alias.
   They are also copied when a block modifies the array it iterates over, or an
   argument modifies an earlier one.
@@ -207,8 +208,6 @@ Versions that are not compatible can live in the same program: `lume add words
 - Structs whose types each use decides, channels.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
-- A `map` whose block returns strings or arrays keeps the temporary values of
-  the block until its function returns, unless the block modifies outer variables.
 - The console never frees replaced functions or values of its variables.
 - Blocking work in `spawn` would occupy a core: tasks are not suspendable.
 
