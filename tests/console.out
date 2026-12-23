@@ -54,3 +54,6 @@ error: line 5: division by zero
 => pick(x: T, &block: T -> T) -> T
 => 7
 => [1, 2, 2]
+=> hi(x: Named) -> String
+=> "hi Tom"
+error: line 1: Cat cannot be Named: Cat has no method 'age'

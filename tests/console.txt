@@ -104,4 +104,19 @@ yield yield x
 end
 pick(3) { |x| x + z }
 pick([1]) { |x| x + [z] }
+interface Named
+def name -> String
+end
+def hi(x: Named) -> String
+"hi #{x.name}"
+end
+struct Cat
+name: String
+end
+hi(Cat.new("Tom"))
+interface Named
+def name -> String
+def age -> Int
+end
+hi(Cat.new("Tom"))
 :quit

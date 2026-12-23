@@ -132,8 +132,8 @@ if read("app/lume.lock") != lock:
 # Two packages that need each other, by path.
 for name, other in (("left", "right"), ("right", "left")):
     write(f"{name}/lume.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n[dependencies]\n{other} = {{ path = "../{other}" }}\n')
-write("left/src/lib.lume", 'import right\nstruct Box\n  n: Int\nend\ndef one -> Int\n  1\nend\ndef both -> Int\n  right.two(Box.new(5))\nend\n')
-write("right/src/lib.lume", 'import left\ndef two(b: left.Box) -> Int\n  left.one + b.n\nend\n')
+write("left/src/lib.lume", 'import right\ninterface Sized\n  def larger(than: Sized) -> Bool\nend\nstruct Box\n  n: Int\n  def larger(than: Box) -> Bool\n    n > than.n\n  end\nend\ndef one -> Int\n  1\nend\ndef both -> Int\n  right.two(Box.new(5))\nend\n')
+write("right/src/lib.lume", 'import left\ndef two(b: left.Box) -> Int\n  left.one + if largest(b, left.Box.new(4)).larger(b) then 100 else b.n end\nend\ndef largest(a: left.Sized, b: left.Sized) -> left.Sized\n  if a.larger(b) then a else b end\nend\n')
 lume("new", "local", cwd=".")
 lume("add", "left", "--path", "../left", cwd="local")
 write("local/src/main.lume", "import left\nputs left.both\n")

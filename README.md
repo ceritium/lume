@@ -175,6 +175,16 @@ A capital letter in the parameters is a type that each call decides:
     end
     convert(["a", "bcd"], &.size)      # => [1, 3]
 
+An interface says what such a type can do. A type satisfies it by having the
+methods, or fields with those names, and does not declare it:
+
+    interface Priced
+      def price -> Float
+    end
+    def dearest(list: [Priced]) -> Priced
+      list.reduce(list[0]) { |best, x| if x.price > best.price then x else best end }
+    end
+
 `next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
 a `while` or an `each`:
 
@@ -205,7 +215,7 @@ Versions that are not compatible can live in the same program: `lume add words
 
 ## Not there yet
 
-- Structs whose types each use decides, channels.
+- Structs whose types each use decides, channels, interfaces outside of parameters.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - The console never frees replaced functions or values of its variables.
