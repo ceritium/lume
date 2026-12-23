@@ -128,6 +128,13 @@ available, and its functions and types are used as `http.name`:
       end
     end
 
+`http.static` reads a folder of the machine. `http.embed` puts one inside of the binary,
+so that a site is a single file:
+
+    assets = http.embed("../public")   # from the folder of this file
+    assets.file(req.path) || http.not_found
+    assets.digest("site.css")          # for addresses that change with the file
+
     import sql
     db = sql.open("sqlite:shop.db")     # or postgres://user@host/shop
     db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
@@ -353,6 +360,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
+- `runtime/src/embed.rs`: folders inside of a binary
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
 - `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures
 - `runtime/src/evacuate.rs`: frees the garbage of long loops

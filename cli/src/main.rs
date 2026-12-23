@@ -67,8 +67,10 @@ fn show(main: &Path, e: &syntax::Error, files: &Loader) -> String {
 fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), String> {
     let builder = ObjectBuilder::new(isa(true), "lume", default_libcall_names()).map_err(|e| e.to_string())?;
     let mut be = Backend::new(ObjectModule::new(builder));
+    be.folders = Some(vec![]);
     let main = compile_file(&mut be, path, src, files).map_err(|e| show(path, &e, files))?;
-    // int main() { rt_files(names); return rt_run_main(lume_main); }
+    let (index, contents) = rt::embed::pack(&be.folders.take().unwrap())?;
+    // int main() { rt_files(names); rt_embed(index, contents); return rt_run_main(lume_main); }
     {
         use cranelift_codegen::ir::{types::*, AbiParam, InstBuilder};
         let mut sig = be.module.make_signature();
@@ -84,13 +86,21 @@ fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), S
         let block = b.create_block();
         b.switch_to_block(block);
         let names = be.literal(&files.names.join("\n"));
-        let mut files_sig = be.module.make_signature();
-        files_sig.params.push(AbiParam::new(I64));
-        let set_files = be.module.declare_function("rt_files", Linkage::Import, &files_sig).unwrap();
-        let names = be.module.declare_data_in_func(names, b.func);
-        let names = b.ins().symbol_value(I64, names);
-        let set_files = be.module.declare_func_in_func(set_files, b.func);
-        b.ins().call(set_files, &[names]);
+        let mut start = vec![("rt_files", vec![names])];
+        if !index.is_empty() {
+            start.push(("rt_embed", vec![be.literal(&index), be.bytes(&contents)]));
+        }
+        for (name, args) in start {
+            let mut sig = be.module.make_signature();
+            sig.params = vec![AbiParam::new(I64); args.len()];
+            let f = be.module.declare_function(name, Linkage::Import, &sig).unwrap();
+            let f = be.module.declare_func_in_func(f, b.func);
+            let args: Vec<_> = args.iter().map(|a| {
+                let data = be.module.declare_data_in_func(*a, b.func);
+                b.ins().symbol_value(I64, data)
+            }).collect();
+            b.ins().call(f, &args);
+        }
         let entry = be.module.declare_func_in_func(main, b.func);
         let entry = b.ins().func_addr(I64, entry);
         let run = be.module.declare_func_in_func(run, b.func);

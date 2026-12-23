@@ -164,6 +164,32 @@ def static(folder: String, path: String) -> Response?
     Response.new(200, {"content-type" => type_of(file)}, "", file, [])
   end
 end
+
+# The files of a folder, which `lume build` puts inside of the binary. With `lume run`
+# they are read from disk each time, so a change is there without starting again.
+struct Assets
+  folder: String
+
+  def file(path: String) -> Response?
+    file = Runtime.http_find(folder, path)
+    if file
+      Response.new(200, {"content-type" => type_of(file)}, "", file, [])
+    end
+  end
+  # The SHA-256 of a file in hexadecimal, for addresses that change with it.
+  def digest(path: String) -> String?
+    file = Runtime.http_find(folder, path)
+    if file
+      Runtime.http_digest(file)
+    end
+  end
+end
+# The folder is plain text and starts from the one of the file with this call. The
+# compiler finds it and gives its name in the program.
+def embed(folder: String) -> Assets
+  Assets.new(folder)
+end
+
 def type_of(file: String) -> String
   case file.split(".")[-1].downcase
   when "html", "htm" then "text/html; charset=utf-8"

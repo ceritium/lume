@@ -64,6 +64,10 @@ impl Loader {
         }
         let scope = prog.files.entry(0).or_default();
         scope.imports.extend(self.imports(&file, ""));
+        // What the console loaded still needs its folder in the lines after it.
+        if !dir.as_os_str().is_empty() {
+            scope.dir = dir.display().to_string();
+        }
         self.add(&file, prog)?;
         Ok(file.main)
     }
@@ -109,7 +113,7 @@ impl Loader {
         }
         self.requires(&file, dir, package, prog)?;
         let imports = self.imports(&file, package);
-        prog.files.insert(id, Scope { package: package.into(), imports });
+        prog.files.insert(id, Scope { package: package.into(), imports, dir: dir.display().to_string() });
         if !package.is_empty() {
             file.structs.iter_mut().for_each(|s| s.name = format!("{package}.{}", s.name));
             file.interfaces.iter_mut().for_each(|i| i.1 = format!("{package}.{}", i.1));

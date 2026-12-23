@@ -99,7 +99,7 @@ fn seconds_now() -> u64 {
 
 /// The file of a folder that a stranger asks for. Hidden files, links that lead
 /// out of the folder and anything else that is not inside do not exist.
-fn within(folder: &str, path: &str) -> Option<String> {
+pub(crate) fn within(folder: &str, path: &str) -> Option<String> {
     let mut file = std::path::PathBuf::from(folder);
     for part in path.split('/').filter(|p| !p.is_empty()) {
         if part.starts_with('.') || part.contains(['\\', '\0', ':']) {
@@ -414,6 +414,14 @@ natives! {
         let (folder, path) = (c.str(0), c.str(1));
         let file = within(folder, path);
         c.ret_opt_str(file.as_deref())
+    }
+    rt_n_http_find(c) {
+        let file = crate::embed::find(c.str(0), c.str(1));
+        c.ret_opt_str(file.as_deref())
+    }
+    rt_n_http_digest(c) {
+        let file = c.str(0);
+        match c.io(file, crate::embed::digest(file)) { Ok(s) => c.ret_str(&s), Err(e) => e }
     }
     rt_n_file_list(c) {
         let path = c.str(0);

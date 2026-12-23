@@ -354,3 +354,14 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - `param` with a name that is not in the route is an error of the request, not of the
   compiler: the price of keeping it out of the language.
 - `login?` compares the whole "name:password" in the same time however much is right.
+
+## Folders inside of the binary
+
+- `http.embed` is a function of the `http` package. The compiler only finds the folder,
+  from the file with the call, and gives the function its name in the program.
+- `lume run` and the console read the same folder from disk each time, so that changing a
+  style does not need a restart. `lume build` keeps it as it was then.
+- What is served is the same in both: no hidden files and no links that lead outside.
+- Only folders that the program uses go inside, and without the paths of the machine that
+  built it.
+- Files are sent from the memory of the binary, without copies.

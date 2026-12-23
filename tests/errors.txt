@@ -86,6 +86,9 @@ random(0)~random needs a positive number
 import nope~unknown package 'nope'
 require "orders"~the path of a file starts with ./
 require "./nope"~cannot read
+import http\nx = "public"\nhttp.embed(x)~line 3: the folder of http.embed has to be plain text
+import http\nhttp.embed("nope")~line 2: there is no folder 
+import http\nhttp.embed~http.embed is missing 'folder: String'
 import http\nhttp.nope(1)~the package http has no function 'nope'
 import http\nhttp.serve(3000)~http.serve needs a block
 import http\nhttp.serve(3000) { |r| 3 }~expected http.Response, found Int
