@@ -20,6 +20,7 @@ mod json;
 mod multipart;
 mod sql;
 mod natives;
+mod png;
 mod process;
 mod shape;
 mod time;

@@ -206,6 +206,12 @@ response that is cut short are.
     res = process.run(["python3", "extract.py", url], timeout: 30.0)
     puts res.output if res.ok?
 
+`import png` writes an image from the color of each pixel, row by row:
+
+    red = png.rgb(255, 0, 0)
+    white = png.rgb(255, 255, 255)
+    png.write("flag.png", 2, [red, white, red, white])      # 2 x 2
+
 When something asks the program to end (SIGTERM), `http.serve` answers the requests it
 has and returns, and the program goes on after it. A program with a loop of its own can
 ask `process.stopping?` in it. The rest end at once, as before.
@@ -376,6 +382,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/time.rs`, `cli/std/time.lume`: dates and time zones
 - `cli/std/core.lume`: methods of arrays, hashes and strings that are written in Lume
 - `runtime/src/process.rs`, `cli/std/process.lume`: running other programs
+- `runtime/src/png.rs`, `cli/std/png.lume`: writes PNG images
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database
 - `runtime/src/http.rs`, `cli/std/http.lume`: HTTP server
