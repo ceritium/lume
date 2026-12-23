@@ -1,7 +1,7 @@
 //! Functions that programs call by name. The compiler has their types in its own
 //! `natives.rs`. All take the slots of their arguments and write those of the
 //! result, and return a non-zero status after an error.
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
@@ -330,6 +330,12 @@ natives! {
             Ok(s) => c.ret_str(&s),
             Err(e) => e,
         }
+    }
+    rt_n_file_hex(c) {
+        let (path, size) = (c.str(0), c.int(1).max(0) as u64);
+        let mut start = vec![];
+        let read = std::fs::File::open(path).and_then(|f| f.take(size).read_to_end(&mut start));
+        match c.io(path, read) { Ok(_) => c.ret_str(&crate::crypto::hex(&start)), Err(e) => e }
     }
     rt_n_file_write(c) { let path = c.str(0); let r = std::fs::write(path, c.str(1)); c.io(path, r).err().unwrap_or(0) }
     rt_n_file_append(c) {

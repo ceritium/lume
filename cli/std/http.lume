@@ -214,14 +214,14 @@ end
 def serve(port: Int, host: String = "127.0.0.1", max_body: Int = 10 * 1024 * 1024, max_upload: Int = 10 * 1024 * 1024)
 end
 
-# The client, in runtime/src/client.rs. A status such as 404 is not an error, and
+# The client, in client/src/lib.rs. A status such as 404 is not an error, and
 # redirects are not followed: their address is in headers["location"]. `timeout`
-# is in seconds, for the whole request.
-def request(verb: String, url: String, body: String = "", headers: {String => String} = {}, timeout: Float = 30.0) -> Response
-  received(Runtime.http_request(verb, url, body, pairs(headers), timeout, ""))
+# is in seconds, for the whole request. A body of more than `max` bytes is an error.
+def request(verb: String, url: String, body: String = "", headers: {String => String} = {}, timeout: Float = 30.0, max: Int? = nil) -> Response
+  received(Runtime.http_request(verb, url, body, pairs(headers), timeout, "", "", max || -1))
 end
-def get(url: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
-  request("GET", url, "", headers, timeout)
+def get(url: String, headers: {String => String} = {}, timeout: Float = 30.0, max: Int? = nil) -> Response
+  request("GET", url, "", headers, timeout, max)
 end
 def post(url: String, body: String, headers: {String => String} = {}, timeout: Float = 30.0) -> Response
   request("POST", url, body, headers, timeout)
@@ -237,8 +237,27 @@ def delete(url: String, headers: {String => String} = {}, timeout: Float = 30.0)
 end
 # Saves the body as it arrives, also when it is not text. Without an `ok?` status
 # there is no file, and the body is in the response.
-def download(url: String, path: String, headers: {String => String} = {}, timeout: Float = 300.0) -> Response
-  received(Runtime.http_request("GET", url, "", pairs(headers), timeout, path))
+def download(url: String, path: String, headers: {String => String} = {}, timeout: Float = 300.0, max: Int? = nil) -> Response
+  received(Runtime.http_request("GET", url, "", pairs(headers), timeout, path, "", max || -1))
+end
+# Sends a file as the body, without reading it whole into memory.
+def upload(url: String, path: String, headers: {String => String} = {}, verb: String = "PUT", timeout: Float = 300.0) -> Response
+  raise "http.upload needs a file" if path.empty?
+  received(Runtime.http_request(verb, url, "", pairs(headers), timeout, "", path, -1))
+end
+
+# What a file is by its first bytes, for files from others: their name and what a
+# browser says of them can be anything. Nothing if it is not one of these.
+def sniff(path: String) -> String?
+  start = File.hex(path, 12)
+  known = {
+    "89504e470d0a1a0a" => "image/png", "ffd8ff" => "image/jpeg", "474946383761" => "image/gif", "474946383961" => "image/gif",
+    "424d" => "image/bmp", "00000100" => "image/x-icon", "255044462d" => "application/pdf",
+  }
+  known.each { |bytes, type| return type if start.starts_with?(bytes) }
+  return "image/webp" if start.starts_with?("52494646") && start.ends_with?("57454250")
+  return "image/avif" if start.ends_with?("6674797061766966")
+  nil
 end
 
 def pairs(headers: {String => String}) -> [String]
