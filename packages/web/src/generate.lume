@@ -43,7 +43,7 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.4\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.5\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [

@@ -4,7 +4,7 @@ use crate::natives::{url_decode, Call};
 use crate::multipart::{self, Form, Upload};
 use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -189,6 +189,20 @@ fn parse_head(head: &str) -> Result<Request, u16> {
     Ok(request)
 }
 
+/// As in Rails, the last address that is not of a private network, or the furthest one if all
+/// of them are. But only a proxy of a private network can say who was before.
+fn remote_ip(peer: IpAddr, forwarded: &str) -> String {
+    let private = |ip: &IpAddr| match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    };
+    let peer = peer.to_canonical();
+    let before = forwarded.split(',').filter_map(|ip| ip.trim().parse::<IpAddr>().ok()).map(|ip| ip.to_canonical());
+    let before: Vec<IpAddr> = before.filter(|_| private(&peer)).collect();
+    let last = std::iter::once(&peer).chain(before.iter().rev()).find(|ip| !private(ip));
+    last.or(before.first()).unwrap_or(&peer).to_string()
+}
+
 /// `a=1&b=2`. A name that comes twice keeps its last value.
 fn pairs(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
     s.split('&').filter(|p| !p.is_empty()).map(|p| {
@@ -299,6 +313,7 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         new_str(ctx, &[&body]) as u64,
         hash(ctx, fields.into_iter()),
         uploads(ctx, &r.form.files),
+        new_str(ctx, &[&stream.peer_addr().map_or(String::new(), |a| remote_ip(a.ip(), r.header("x-forwarded-for").unwrap_or("")))]) as u64,
     ];
     // status, headers, body, whether there is a file, file, cookies
     let mut out = [0u64; 6];
@@ -460,6 +475,17 @@ mod tests {
         assert_eq!(status("GET / HTTP/1.1\nHost: a\n folded: b"), Some(400));
         assert_eq!(status("POST / HTTP/1.1\nHost: a\nContent-Length: 1\nContent-Length: 2"), Some(400));
         assert_eq!(status("POST / HTTP/1.1\nHost: a\nTransfer-Encoding: chunked"), Some(501));
+    }
+    #[test]
+    fn remote_ips() {
+        let ip = |peer: &str, forwarded| remote_ip(peer.parse().unwrap(), forwarded);
+        assert_eq!(ip("8.8.8.8", ""), "8.8.8.8");
+        assert_eq!(ip("8.8.8.8", "1.1.1.1"), "8.8.8.8");
+        assert_eq!(ip("127.0.0.1", "1.1.1.1"), "1.1.1.1");
+        assert_eq!(ip("::ffff:127.0.0.1", "6.6.6.6, 1.1.1.1, 10.0.0.2"), "1.1.1.1");
+        assert_eq!(ip("::1", "x, 2001:db8::1"), "2001:db8::1");
+        assert_eq!(ip("127.0.0.1", "192.168.1.5, 10.0.0.2"), "192.168.1.5");
+        assert_eq!(ip("127.0.0.1", "unknown"), "127.0.0.1");
     }
     #[test]
     fn dates() {

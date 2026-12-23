@@ -3,7 +3,9 @@
 //! result, and return a non-zero status after an error.
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
 
@@ -169,6 +171,29 @@ fn unaccent(c: char) -> char {
 
 static PASSED: AtomicUsize = AtomicUsize::new(0);
 static FAILED: AtomicUsize = AtomicUsize::new(0);
+struct Counters {
+    values: HashMap<String, (i64, Instant)>,
+    /// How many there can be before looking for those that ended.
+    room: usize,
+}
+static COUNTERS: Mutex<Option<Counters>> = Mutex::new(None);
+/// As the memory cache of Rails: the first one decides when it starts again.
+fn increment(key: &str, by: i64, lasts: Duration, now: Instant) -> Option<i64> {
+    let mut counters = COUNTERS.lock().unwrap();
+    let c = counters.get_or_insert_with(|| Counters { values: HashMap::new(), room: 1024 });
+    if c.values.len() >= c.room {
+        c.values.retain(|_, v| v.1 > now);
+        c.room = (c.values.len() * 2).max(1024);
+    }
+    let until = now.checked_add(lasts)?;
+    let entry = c.values.entry(key.into()).or_insert((0, until));
+    if entry.1 <= now {
+        *entry = (0, until);
+    }
+    entry.0 = entry.0.saturating_add(by);
+    Some(entry.0)
+}
+
 /// With `lume test`, where the end of the program would hide the tests that are left.
 pub static TESTING: AtomicBool = AtomicBool::new(false);
 /// The status that a program with tests ends with.
@@ -501,6 +526,13 @@ natives! {
         }
         eprintln!("{}", c.str(0));
         std::process::exit(1)
+    }
+    rt_n_cache_increment(c) {
+        let lasts = Duration::try_from_secs_f64(f64::from_bits(c.int(2) as u64)).ok();
+        match lasts.and_then(|d| increment(c.str(0), c.int(1), d, Instant::now())) {
+            Some(n) => c.set(0, n as u64),
+            None => c.fail("expires_in has to be a positive number of seconds"),
+        }
     }
     rt_n_random(c) {
         let n = c.int(0);

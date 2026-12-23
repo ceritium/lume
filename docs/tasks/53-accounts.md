@@ -9,4 +9,4 @@ Status: done
 - [x] The tests that were generated before still pass, on SQLite and PostgreSQL: they ask as a
       user through `tests/support/ask.lume`.
 
-Not there yet: forgotten passwords, a limit of attempts.
+Not there yet: forgotten passwords.

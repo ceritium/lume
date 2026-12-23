@@ -102,6 +102,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "time_format", &["Int", "String", "String"], "String", "rt_n_time_format"),
     n("Runtime", "time_parse", &["String", "String", "String"], "Int?", "rt_n_time_parse"),
     n("Runtime", "time_parse_iso", &["String", "String"], "Int?", "rt_n_time_parse_iso"),
+    n("Runtime", "cache_increment", &["String", "Int", "Float"], "Int", "rt_n_cache_increment"),
     n("Runtime", "test_passed", &[], "Nil", "rt_n_test_passed"),
     n("Runtime", "test_failed", &["String", "String"], "Nil", "rt_n_test_failed"),
     n("", "gets", &[], "String?", "rt_n_gets"),

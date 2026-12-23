@@ -96,7 +96,7 @@ expect("command of the lock", lume("exec", "web", "generate", "box", "open:Bool"
 if read("x/blog/src/routes.lume") != before:
     sys.exit("a failed generate changed the routes")
 expect("style of the site", lume("fmt", "--check", cwd="x/blog") + "ok", "ok")
-if (tests := lume("test", cwd="x/blog")).count("1 passed") != 5 or "3 passed" not in tests:
+if (tests := lume("test", cwd="x/blog")).count("1 passed") != 5 or "4 passed" not in tests:
     sys.exit(f"tests of the site:\n{tests}")
 expect("console of the site", run("sh", "-c", f"echo 'blog_posts(db).count' | {LUME} console", cwd="x/blog"), "=> 0\n")
 # Through a link, as when it is installed in a folder of the PATH.

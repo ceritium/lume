@@ -131,3 +131,12 @@ test "paths and numbers" do
   form.float!("size")
   assert form.error("size") == "has to be a number"
 end
+
+test "limits" do
+  app = web.app(sql.open("sqlite::memory:"))
+  from = ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"].map { |ip| web.Context.new(app.request("GET", "/limited", remote_ip: ip), app, {}, nil) }
+  assert from.map { |c| c.limited?(to: 2, within: 60) } == [false, false, true, false]
+  assert !from[0].limited?(to: 2, within: 60, name: "other")
+  assert from.map { |c| c.limited?(to: 2, within: 60, by: "ana") } == [false, false, true, true]
+  assert from[0].too_many_requests.status == 429
+end

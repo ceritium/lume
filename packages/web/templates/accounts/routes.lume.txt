@@ -18,6 +18,8 @@ end
 
 # With a new account or with one that exists.
 def enter(c: web.Context, new: Bool) -> http.Response
+  # Enough for anybody, and too few to guess a password.
+  return c.redirect(c.req.path, notice: "Try again later.") if c.limited?(to: 10, within: 3 * 60)
   form = c.form
   email = form.text!("email")
   form.wrong!("email", "is not an email") if !email.include?("@")

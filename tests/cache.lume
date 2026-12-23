@@ -1,0 +1,19 @@
+import cache
+
+puts cache.increment("a", 60.0)
+puts cache.increment("a", 60.0, by: 5)
+puts cache.increment("b", 60.0)
+# The first one decides when it starts again, and the others do not make it later.
+puts cache.increment("short", 1.0)
+sleep(0.3)
+puts cache.increment("short", 1.0)
+sleep(0.8)
+puts cache.increment("short", 1.0)
+# None is lost between tasks.
+(1..1000).par_map { |i| cache.increment("shared", 60.0) }
+puts cache.increment("shared", 60.0)
+begin
+  cache.increment("a", -1.0)
+rescue => e
+  puts e
+end

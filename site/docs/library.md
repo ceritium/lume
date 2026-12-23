@@ -13,6 +13,7 @@ Each package needs its `import`.
 | `xml` | Reads XML with data, such as feeds |
 | `process` | Runs other programs |
 | `base64` | Base64 and hexadecimal |
+| `cache` | Counts that all the requests share, in memory |
 | `png` | Writes images |
 
 Without an import there are `File`, `puts`, `gets`, `env`, `arguments`, `now`, `clock`, `random`, `sleep`, `exit` and `abort`.

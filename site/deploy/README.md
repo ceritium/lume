@@ -16,4 +16,4 @@ domain pointing there: Caddy gets the certificate.
   GitHub does it on a new server for each change of this folder.
 
 `apt upgrade` brings new versions of gVisor: a hole in it is what would let someone out.
-There is no limit of requests for each visitor.
+Each address can run 20 programs a minute.

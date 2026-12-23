@@ -53,7 +53,7 @@ http.serve(3000) do |req|
 end
 ```
 
-`req` has `verb`, `path`, `query`, `form`, `headers`, `body`, `files` and `cookie(name)`. The server has no TLS, so on the internet it needs a proxy in front.
+`req` has `verb`, `path`, `query`, `form`, `headers`, `body`, `files`, `remote_ip` and `cookie(name)`. The server has no TLS, so on the internet it needs a proxy in front.
 
 ## Addresses with parts that change
 
