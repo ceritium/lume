@@ -206,6 +206,10 @@ response that is cut short are.
     res = process.run(["python3", "extract.py", url], timeout: 30.0)
     puts res.output if res.ok?
 
+When something asks the program to end (SIGTERM), `http.serve` answers the requests it
+has and returns, and the program goes on after it. A program with a loop of its own can
+ask `process.stopping?` in it. The rest end at once, as before.
+
 Arguments go in order or by name, and parameters and fields can have a value for when
 nobody gives one:
 

@@ -2,7 +2,7 @@
 //! arena, which is freed once the response is sent.
 use crate::natives::{url_decode, Call};
 use crate::multipart::{self, Form, Upload};
-use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx, Hash, INTERRUPTED};
+use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -71,7 +71,7 @@ struct Connection {
     data: Vec<u8>,
 }
 impl Connection {
-    fn fill(&mut self, until: Instant) -> Result<(), Stop> {
+    fn fill(&mut self, until: Instant, idle: bool) -> Result<(), Stop> {
         let mut part = [0; 16 * 1024];
         loop {
             if stopped() || Instant::now() >= until {
@@ -83,14 +83,18 @@ impl Connection {
                     self.data.extend(&part[..n]);
                     return Ok(());
                 }
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                    if idle && stopping() {
+                        return Err(Stop::Close);
+                    }
+                }
                 Err(_) => return Err(Stop::Close),
             }
         }
     }
     fn request(&mut self, limits: Limits) -> Result<Request, Stop> {
         if self.data.is_empty() {
-            self.fill(Instant::now() + IDLE).map_err(|_| Stop::Close)?;
+            self.fill(Instant::now() + IDLE, true).map_err(|_| Stop::Close)?;
         }
         let mut until = Instant::now() + WHOLE;
         let mut seen = 0;
@@ -102,7 +106,7 @@ impl Connection {
                 return Err(Stop::Refuse(431));
             }
             seen = self.data.len().saturating_sub(3);
-            self.fill(until)?;
+            self.fill(until, false)?;
         };
         if end > MAX_HEAD {
             return Err(Stop::Refuse(431));
@@ -125,7 +129,7 @@ impl Connection {
         let (mut left, mut part) = (size, 0);
         let mut more = |out: &mut Vec<u8>| {
             if left > 0 && self.data.is_empty() {
-                self.fill(until)?;
+                self.fill(until, false)?;
             }
             let n = left.min(self.data.len());
             out.extend(self.data.drain(..n));
@@ -326,19 +330,20 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         }
         headers += &format!("set-cookie: {cookie}\r\n");
     }
+    let keep = r.keep && !stopping();
     let no_body = head_only || status == 204 || status == 304;
     if out[3] == 0 {
         let mut body = str_ref(out[2] as *const usize).as_bytes();
         let size = body.len() as u64;
-        return send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut body) }) && r.keep;
+        return send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut body) }) && keep;
     }
     let name = str_ref(out[4] as *const usize);
     if let Some(mut data) = crate::embed::contents(name) {
         let size = data.len() as u64;
-        return send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut data) }) && r.keep;
+        return send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut data) }) && keep;
     }
     match std::fs::File::open(name).and_then(|f| Ok((f.metadata()?.len(), f))) {
-        Ok((size, mut f)) => send(stream, status, &headers, size, r.keep, if no_body { None } else { Some(&mut f) }) && r.keep,
+        Ok((size, mut f)) => send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut f) }) && keep,
         Err(e) => failed(ctx, stream, format!("{name}: {e}")),
     }
 }
@@ -374,7 +379,7 @@ fn converse(stream: TcpStream, job: Job) {
     while Instant::now() < until && !stopped() && matches!(c.stream.read(&mut rest), Ok(n) if n > 0) {}
 }
 
-/// Only returns after an error or Ctrl+C in the console.
+/// Only returns after an error, Ctrl+C in the console, or SIGTERM, once every request has its answer.
 #[no_mangle]
 pub unsafe extern "C" fn rt_serve(
     ctx: &mut Ctx,
@@ -423,6 +428,10 @@ pub unsafe extern "C" fn rt_serve(
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    // Here nobody is left waiting to come in.
+                    if stopping() {
+                        break;
+                    }
                     let mut wait = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
                     libc::poll(&mut wait, 1, TICK.as_millis() as i32);
                 }
@@ -431,7 +440,7 @@ pub unsafe extern "C" fn rt_serve(
             }
         }
     });
-    fail(ctx, "interrupted".into())
+    if stopped() { fail(ctx, "interrupted".into()) } else { 0 }
 }
 
 #[cfg(test)]

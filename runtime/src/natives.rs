@@ -385,6 +385,7 @@ natives! {
         let s = crate::crypto::unbase64(c.str(0)).and_then(|b| String::from_utf8(b).ok());
         c.ret_opt_str(s.as_deref())
     }
+    rt_n_process_stopping(c) { c.set(0, crate::stopping() as u64) }
     rt_n_process_run(c) {
         let command = c.strs(0);
         match crate::process::run(&command, c.str(1), c.str(2), f64::from_bits(c.int(3) as u64)) {
