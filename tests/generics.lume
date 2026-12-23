@@ -1,0 +1,146 @@
+# Structs and enums whose types each use decides.
+struct Page[T]
+  items: [T]
+  number: Int = 1
+
+  def first -> T?
+    items.first
+  end
+  def convert(&block: T -> U) -> Page[U]
+    Page.new(items.map { |x| yield x }, number)
+  end
+  def add!(item: T)
+    items.push!(item)
+  end
+  def with(other: T) -> Page[T]
+    copy = self
+    copy.add!(other)
+    copy
+  end
+  def self.empty -> Page[T]
+    Page[T].new([])
+  end
+  def self.of(item: T) -> Page[T]
+    Page.new([item])
+  end
+end
+struct Order
+  id: Int
+  name: String
+end
+def show(page: Page[Order]) -> String
+  page.items.map { |o| o.name }.join(", ")
+end
+def size(page: Page[T]) -> Int
+  page.items.size
+end
+
+page = Page.new([Order.new(1, "tea"), Order.new(2, "milk")])
+puts show(page)
+puts size(page)
+names = page.convert { |o| o.name }
+puts names
+names.add!("salt")
+puts names.first
+puts names.with("oil")
+puts names
+puts Page[Order].new([], 3)
+puts Page[Int].empty.first
+puts Page.of(2.5)
+puts Page.of([1, 2]).with([3])
+puts Page.new([1]) == Page.of(1)
+
+# What is expected decides it when the arguments do not.
+def none -> Page[Order]
+  Page.empty
+end
+def nothing(yes: Bool) -> Page[Float]?
+  if yes then Page.new([]) else nil end
+end
+puts none
+puts nothing(true)
+puts nothing(false)
+
+struct Pair[A, B]
+  a: A
+  b: B
+  def swap -> Pair[B, A]
+    Pair.new(b, a)
+  end
+end
+puts Pair.new(1, "x").swap
+puts Pair[Int, {String => [Int]}].new(1, {"a" => [1]}).swap
+puts Pair.new(Pair.new(1, 2), "z")
+
+enum Result[T]
+  Ok(value: T)
+  Failed(message: String)
+  def value_or(other: T) -> T
+    case self
+    when Ok(value) then value
+    when Failed then other
+    end
+  end
+end
+def half(n: Int) -> Result[Int]
+  if n % 2 == 0 then Result.Ok(n / 2) else Result.Failed("#{n} is odd") end
+end
+puts half(4)
+puts half(3)
+puts half(4).value_or(0) + half(3).value_or(100)
+puts Result[String].Failed("no")
+case half(9)
+when Ok(n) then puts n
+when Failed(message) then puts message
+end
+
+# Types that contain themselves.
+struct Tree[T]
+  value: T
+  children: [Tree[T]] = []
+  def count -> Int
+    1 + children.map { |c| c.count }.sum
+  end
+  def convert(&block: T -> U) -> Tree[U]
+    Tree.new(yield(value), children.map { |c| c.convert { |v| yield v } })
+  end
+end
+tree = Tree.new(1, [Tree.new(2), Tree.new(3, [Tree.new(4)])])
+puts tree.count
+puts tree.convert { |n| "n#{n}" }
+puts tree.convert { |n| n * 2.0 }.children[1].children[0].value
+
+# Types that need the methods of an interface.
+interface Ordered
+  def before?(other: Ordered) -> Bool
+end
+struct Age
+  years: Int
+  def before?(other: Age) -> Bool
+    years < other.years
+  end
+end
+struct Sorted[Ordered]
+  items: [Ordered] = []
+  def add!(item: Ordered)
+    before = items.select { |x| x.before?(item) }
+    after = items.select { |x| !x.before?(item) }
+    self.items = before + [item] + after
+  end
+end
+sorted = Sorted[Age].new
+[5, 2, 9, 4].each { |n| sorted.add!(Age.new(n)) }
+puts sorted.items.map { |a| a.years }
+
+puts Page[Order].from_json("{\"items\": [{\"id\": 7, \"name\": \"jam\"}], \"number\": 2}")
+puts Page.new([Pair.new("a", 1)]).to_json
+puts Tree[Int].from_json(tree.to_json) == tree
+
+# Between tasks, and in a loop.
+pages = parallel do
+  [spawn Page.new((1..3).map { |n| n * n }), spawn Page.new([10])]
+end
+puts pages
+total = Page[Int].empty
+(1..5).each { |i| total = total.with(i) }
+puts total

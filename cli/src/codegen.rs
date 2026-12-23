@@ -185,9 +185,9 @@ fn describe(ty: &Ty) -> String {
             Ty::Hash(k, v) => format!("{{{}{}", one(k, defs), one(v, defs)),
             Ty::Tuple(t) if t.iter().any(|t| t.0.is_none()) => format!("<{}>", t.iter().map(|t| one(&t.1, defs)).collect::<String>()),
             Ty::Tuple(t) => fields("", t, defs),
-            Ty::Struct(n, t) => fields(n, t, defs),
+            Ty::Struct(n, t) => fields(n.base(), t, defs),
             Ty::Enum(name, variants) => {
-                let mut out = format!("{}{};", if name == "json.Value" { "*" } else { "|" }, ty.slots());
+                let mut out = format!("{}{};", if &**name == "json.Value" { "*" } else { "|" }, ty.slots());
                 for ((name, f), at) in variants.iter().zip(payload(variants).1) {
                     let at: Vec<String> = at.iter().map(usize::to_string).collect();
                     out += &format!("{name}@{};{}", at.join(","), fields(name, f, defs));
@@ -976,7 +976,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.show(&Ty::Int, &v[1..], true, limit);
             }
             Ty::Tuple(items) | Ty::Struct(_, items) => {
-                let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{}(", n.rsplit('.').next().unwrap()), ")") } else { ("{".into(), "}") };
+                let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{}(", n.base().rsplit('.').next().unwrap()), ")") } else { ("{".into(), "}") };
                 let mut at = 0;
                 for (i, (n, t)) in items.iter().enumerate() {
                     let sep = if i == 0 { open.as_str() } else { ", " };
@@ -1047,7 +1047,7 @@ impl<M: Module> Gen<'_, '_, M> {
                         self.text(name);
                     } else {
                         let vals: Vals = places[tag].iter().map(|i| v[*i]).collect();
-                        self.show(&Ty::Struct(name.clone(), fields.clone()), &vals, quoted, limit);
+                        self.show(&Ty::Struct(Id::new(name, vec![]), fields.clone()), &vals, quoted, limit);
                     }
                     self.b.ins().jump(end, &[]);
                     self.b.switch_to_block(next);

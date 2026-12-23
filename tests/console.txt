@@ -130,4 +130,19 @@ def step(by: Int = 5) -> Int
 by
 end
 two
+struct Box[T]
+x: T
+def get -> T
+x
+end
+end
+b = Box.new(1)
+b.get
+c = Box.new("a")
+c.get
+Box.new(b)
+struct Box[T]
+x: T
+y: T
+end
 :quit

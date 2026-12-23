@@ -243,6 +243,8 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeAst {
     Name(String),
+    /// A struct or an enum with its types: `Page[Order]`.
+    Of(String, Vec<TypeAst>),
     Array(Box<TypeAst>),
     Opt(Box<TypeAst>),
     Hash(Box<TypeAst>, Box<TypeAst>),
@@ -281,6 +283,8 @@ pub enum Kind {
     Range(Box<Expr>, Box<Expr>, bool),
     Call { recv: Option<Box<Expr>>, name: String, args: Vec<(Option<String>, Expr)>, block: Option<Block> },
     Index(Box<Expr>, Box<Expr>),
+    /// `Page[Order]`, to call its functions.
+    Generic(String, Vec<TypeAst>),
     Bin(&'static str, Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
@@ -333,6 +337,8 @@ impl Def {
 pub struct StructDef {
     pub line: u32,
     pub name: String,
+    /// The types that each use decides, such as T.
+    pub params: Vec<String>,
     pub fields: Vec<(String, TypeAst)>,
     /// Only enums have them.
     pub variants: Vec<(String, Vec<(String, TypeAst)>)>,
@@ -517,6 +523,7 @@ impl Parser {
     fn enum_def(&mut self, file: &mut File) -> Res<StructDef> {
         let line = self.line();
         let name = self.constant("a name for the enum")?;
+        let params = self.type_params()?;
         self.end_of_statement()?;
         let mut variants: Vec<(String, Vec<_>)> = vec![];
         loop {
@@ -549,7 +556,7 @@ impl Parser {
         if variants.is_empty() {
             return err(line, format!("enum {name} needs at least one variant"));
         }
-        Ok(StructDef { line, name, fields: vec![], variants })
+        Ok(StructDef { line, name, params, fields: vec![], variants })
     }
     fn case(&mut self) -> Res<Kind> {
         let subject = self.expr()?;
@@ -596,10 +603,40 @@ impl Parser {
         }
         Ok(Pattern::Variant { line, name, fields })
     }
+    /// `[A, B]` after the name of a struct or an enum.
+    fn type_params(&mut self) -> Res<Vec<String>> {
+        let mut params = vec![];
+        if self.op("[") {
+            loop {
+                let p = self.constant("a capital letter, such as T, or an interface")?;
+                if params.contains(&p) {
+                    return err(self.line(), format!("duplicate type '{p}'"));
+                }
+                params.push(p);
+                if self.op("]") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        Ok(params)
+    }
+    /// `Order]` after `Page[`.
+    fn type_args(&mut self) -> Res<Vec<TypeAst>> {
+        let mut args = vec![];
+        loop {
+            args.push(self.type_ast()?);
+            if self.op("]") {
+                return Ok(args);
+            }
+            self.expect(",")?;
+        }
+    }
     fn struct_def(&mut self, file: &mut File) -> Res<()> {
         let line = self.line();
         let Tok::Const(name) = self.peek().clone() else { return self.unexpected("a struct name") };
         self.next();
+        let params = self.type_params()?;
         let mut fields = vec![];
         loop {
             self.newlines();
@@ -618,7 +655,7 @@ impl Parser {
             }
             self.end_of_statement()?;
         }
-        file.structs.push(StructDef { line, name, fields, variants: vec![] });
+        file.structs.push(StructDef { line, name, params, fields, variants: vec![] });
         Ok(())
     }
     /// `= 3` after a parameter or a field of `of`.
@@ -733,7 +770,11 @@ impl Parser {
             self.next();
             let Tok::Const(n) = self.peek().clone() else { return self.unexpected("a type") };
             self.next();
-            let name = TypeAst::Name(format!("{package}.{}", n.trim_end_matches('?')));
+            let name = format!("{package}.{}", n.trim_end_matches('?'));
+            if !n.ends_with('?') && self.op("[") {
+                return Ok(TypeAst::Of(name, self.type_args()?));
+            }
+            let name = TypeAst::Name(name);
             return Ok(if n.ends_with('?') { TypeAst::Opt(Box::new(name)) } else { name });
         }
         match self.peek().clone() {
@@ -742,6 +783,7 @@ impl Parser {
                 // The lexer reads `Order?` as one word.
                 Ok(match n.strip_suffix('?') {
                     Some(n) => TypeAst::Opt(Box::new(TypeAst::Name(n.into()))),
+                    None if self.op("[") => TypeAst::Of(n, self.type_args()?),
                     None => TypeAst::Name(n),
                 })
             }
@@ -1063,7 +1105,7 @@ impl Parser {
             } else if self.op(".") {
                 let name = match self.peek().clone() {
                     // A variant: Payment.Card("4242")
-                    Tok::Const(n) if matches!(e.kind, Kind::Const(_)) => {
+                    Tok::Const(n) if matches!(e.kind, Kind::Const(_) | Kind::Generic(..)) => {
                         self.next();
                         n
                     }
@@ -1073,6 +1115,10 @@ impl Parser {
                 e = Expr { line, kind: Kind::Call { recv: Some(Box::new(e)), name, args, block } };
             } else if self.is_op("[") && !self.space() {
                 self.next();
+                if let Kind::Const(n) = &e.kind {
+                    e = Expr { line, kind: Kind::Generic(n.clone(), self.type_args()?) };
+                    continue;
+                }
                 self.newlines();
                 let i = self.expr()?;
                 self.newlines();
@@ -1304,7 +1350,7 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
                 assigned(r, out);
             }
         }
-        Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Nil | Kind::Name(_) | Kind::Const(_) | Kind::Return(None) | Kind::Next(None) | Kind::Break => {}
+        Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Nil | Kind::Name(_) | Kind::Const(_) | Kind::Generic(..) | Kind::Return(None) | Kind::Next(None) | Kind::Break => {}
     }
 }
 
