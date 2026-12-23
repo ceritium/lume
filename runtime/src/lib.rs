@@ -463,6 +463,25 @@ pub fn catch_interrupts() {
     }
 }
 
+// ---- SIGTERM ----
+
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+/// From the first call on, SIGTERM only asks the program to finish. A second one ends it.
+pub fn stopping() -> bool {
+    static CATCH: std::sync::Once = std::sync::Once::new();
+    extern "C" fn on_sigterm(_: libc::c_int) {
+        STOPPING.store(true, Ordering::Relaxed);
+    }
+    CATCH.call_once(|| unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = on_sigterm as extern "C" fn(libc::c_int) as usize;
+        action.sa_flags = libc::SA_RESTART | libc::SA_RESETHAND;
+        libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut());
+    });
+    STOPPING.load(Ordering::Relaxed)
+}
+
 // ---- parallelism ----
 
 type Task = unsafe extern "C" fn(*mut Ctx, *const u64, i64, i64) -> i64;
