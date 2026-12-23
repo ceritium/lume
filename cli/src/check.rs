@@ -271,7 +271,7 @@ impl Ty {
             }
     }
     /// Nothing that could be stored or printed on its own.
-    fn no_value(&self) -> bool {
+    pub fn no_value(&self) -> bool {
         matches!(self, Ty::Nil | Ty::Null | Ty::Never)
     }
     /// Does the value point into an arena?
@@ -527,6 +527,7 @@ pub struct Checker<'a> {
     /// each one, the interface, and the line that asks for it.
     bounds: Vec<(u32, Ty, String, u32)>,
     ready: bool,
+    cursor: Option<Cursor>,
     f: Frame,
 }
 #[derive(Default)]
@@ -569,19 +570,24 @@ fn bx(e: TExpr) -> Box<TExpr> {
 /// Those that are open are only there for their signature.
 pub fn check(prog: &Program, main: &Body, globals: &[(String, Ty)], console: bool) -> Res<(BTreeMap<String, TFunc>, TFunc)> {
     let mut c = Checker::new(prog)?;
-    for (key, d) in &prog.defs {
-        // With types that nothing is known about, it is right for any other.
-        let mut types: Types = c.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
-        if d.body.is_none() {
-            let me = short(d.owner.as_ref().unwrap()).to_string();
-            types.insert(me.clone(), Ty::Var(me));
-            c.signature(d, &types)?;
-            continue;
-        }
-        c.func(key, &types, 0)?;
-    }
-    let main = c.main(main, globals, console)?;
+    let main = c.program(main, globals, console)?;
     Ok((c.funcs, main))
+}
+
+/// The name that the console writes where the cursor is, to complete it.
+pub const CURSOR: &str = "\u{1c3}cursor";
+/// What `CURSOR` follows.
+pub enum Cursor {
+    /// Nothing: the variables that it can see, and the type of `self`.
+    Name(Vec<String>, Option<Ty>),
+    Value(Ty),
+    Type(String),
+    Package(String),
+}
+pub fn cursor(prog: &Program, main: &Body, globals: &[(String, Ty)]) -> Option<Cursor> {
+    let mut c = Checker::new(prog).ok()?;
+    let _ = c.program(main, globals, true);
+    c.cursor
 }
 
 impl<'a> Checker<'a> {
@@ -598,6 +604,7 @@ impl<'a> Checker<'a> {
                 fresh: vec![],
                 bounds: vec![],
                 ready: false,
+                cursor: None,
                 f: Frame::default(),
             };
         for (name, s) in &prog.structs {
@@ -611,6 +618,24 @@ impl<'a> Checker<'a> {
         Ok(c)
     }
 
+    fn program(&mut self, main: &Body, globals: &[(String, Ty)], console: bool) -> Res<TFunc> {
+        for (key, d) in &self.prog.defs {
+            // With types that nothing is known about, it is right for any other.
+            let mut types: Types = self.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+            if d.body.is_none() {
+                let me = short(d.owner.as_ref().unwrap()).to_string();
+                types.insert(me.clone(), Ty::Var(me));
+                self.signature(d, &types)?;
+                continue;
+            }
+            self.func(key, &types, 0)?;
+        }
+        self.main(main, globals, console)
+    }
+    fn found<T>(&mut self, line: u32, cursor: Cursor) -> Res<T> {
+        self.cursor = Some(cursor);
+        err(line, "the cursor")
+    }
     /// Checks loose statements. `globals` are the console's variables.
     pub fn main(&mut self, body: &Body, globals: &[(String, Ty)], console: bool) -> Res<TFunc> {
         self.f = Frame { scopes: vec![HashMap::new()], console, ..Default::default() };
@@ -2142,6 +2167,11 @@ impl<'a> Checker<'a> {
     fn call(&mut self, line: u32, recv: Option<&Expr>, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>, want: Option<&Ty>) -> Res<TExpr> {
         let ok = |ty, kind| Ok(t(ty, line, kind));
         let Some(recv) = recv else {
+            if name == CURSOR {
+                let names = self.f.scopes.iter().flat_map(|s| s.keys().cloned()).collect();
+                let me = self.lookup("self").map(|s| self.f.vars[s].ty.clone());
+                return self.found(line, Cursor::Name(names, me));
+            }
             if name == "yield" {
                 return self.yields(line, args);
             }
@@ -2208,6 +2238,9 @@ impl<'a> Checker<'a> {
             let imported = self.prog.files.get(&file_of(line)).is_some_and(|s| s.imports.contains_key(alias));
             if imported && self.lookup(alias).is_none() {
                 let full = self.full(&format!("{alias}.{name}"), line);
+                if name == CURSOR {
+                    return self.found(line, Cursor::Package(full.replace(&format!(".{name}"), "")));
+                }
                 if full == "http.serve" {
                     return self.serve(line, args, block);
                 }
@@ -2230,6 +2263,9 @@ impl<'a> Checker<'a> {
         if let Kind::Const(n) | Kind::Generic(n, _) = &recv.kind {
             let short = n;
             let n = &self.full(n, line);
+            if name == CURSOR {
+                return self.found(line, Cursor::Type(n.clone()));
+            }
             if !self.prog.structs.contains_key(n) {
                 let n = short;
                 let standard = self.prog.files.get(&file_of(line)).is_some_and(|s| crate::load::is_standard(&s.package));
@@ -2307,6 +2343,9 @@ impl<'a> Checker<'a> {
             };
         }
         let r = self.expr(recv, None)?;
+        if name == CURSOR {
+            return self.found(line, Cursor::Value(r.ty));
+        }
         not_nil(&r.ty, line)?;
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
             return ok(ty, TKind::Field(bx(r), off));
@@ -2605,7 +2644,22 @@ fn field(ty: &Ty, name: &str) -> Option<(usize, Ty)> {
     None
 }
 /// How the methods of a basic type start in `cli/std/core.lume`.
-fn core(ty: &Ty) -> Option<&'static str> {
+/// The methods that `call` and `iterate` know by themselves.
+pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
+    match ty {
+        Ty::Int => &["abs", "sqrt", "times", "to_f"],
+        Ty::Float => &["abs", "sqrt", "to_i"],
+        Ty::Str => &["size"],
+        Ty::Range => &["all?", "any?", "each", "empty?", "find", "map", "par_map", "reduce", "select", "size", "sum", "to_a"],
+        Ty::Hash(..) => &["all?", "any?", "delete!", "each", "empty?", "find", "key?", "keys", "map", "par_map", "reduce", "size", "sum", "values"],
+        Ty::Array(_) => &[
+            "all?", "any?", "each", "empty?", "find", "first", "include?", "last", "map", "par_map", "pop!", "push!", "reduce", "reverse", "select", "size",
+            "sort", "sort_by", "sum",
+        ],
+        _ => &[],
+    }
+}
+pub fn core(ty: &Ty) -> Option<&'static str> {
     match ty {
         Ty::Array(_) | Ty::Range => Some("array"),
         Ty::Hash(..) => Some("hash"),
@@ -2673,7 +2727,7 @@ fn type_named(e: &Expr) -> Option<TypeAst> {
     })
 }
 /// The part of a type that JSON does not have. `seen` are the names already checked.
-fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
+pub fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
     if let Some(name) = ty.name() {
         if seen.iter().any(|s| s == name) {
             return None;
