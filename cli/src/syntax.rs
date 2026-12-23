@@ -722,6 +722,9 @@ impl Parser {
                 self.expect(":")?;
                 let ty = self.type_ast()?;
                 self.default(&name, &field, &ty)?;
+                if fields.iter().any(|(n, _)| *n == field) {
+                    return err(self.line(), format!("duplicate field '{field}'"));
+                }
                 fields.push((field, ty));
             }
             self.end_of_statement()?;

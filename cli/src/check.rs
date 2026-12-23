@@ -502,6 +502,7 @@ pub struct Program {
     pub files: BTreeMap<u32, Scope>,
     /// Functions that the last file or console line defined.
     pub added: Vec<String>,
+    pub added_types: Vec<String>,
 }
 pub fn def_key(d: &Def) -> String {
     method_key(d.owner.as_deref(), d.on_type, &d.name)
