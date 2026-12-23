@@ -119,4 +119,15 @@ def name -> String
 def age -> Int
 end
 hi(Cat.new("Tom"))
+def step(by: Int = 1) -> Int
+by
+end
+def two -> Int
+step + step
+end
+two
+def step(by: Int = 5) -> Int
+by
+end
+two
 :quit

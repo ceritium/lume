@@ -433,10 +433,7 @@ pub struct Program {
     pub added: Vec<String>,
 }
 pub fn def_key(d: &Def) -> String {
-    match &d.owner {
-        Some(o) => format!("{o}{}{}", if d.on_type { "." } else { "#" }, d.name),
-        None => d.name.clone(),
-    }
+    method_key(d.owner.as_deref(), d.on_type, &d.name)
 }
 
 pub struct Checker<'a> {
@@ -676,6 +673,10 @@ impl<'a> Checker<'a> {
         d.params.iter().for_each(|p| names(&p.1, &mut out));
         d.ret.iter().for_each(|t| names(t, &mut ret));
         out.retain(known);
+        if d.is_default() {
+            ret.retain(known);
+            return Ok(ret);
+        }
         let me = d.owner.as_ref().filter(|_| d.body.is_none()).map(|o| short(o));
         if let Some(n) = ret.into_iter().find(|n| known(n) && !out.contains(n) && me != Some(n)) {
             return err(d.line, format!("no parameter of '{}' says what {n} is", d.name));
@@ -829,7 +830,7 @@ impl<'a> Checker<'a> {
         let mut params = params?.split_off(usize::from(d.owner.is_some() && !d.on_type));
         let wanted = params.pop_if(|p| matches!(p.1, Ty::Block(..)));
 
-        all.extend(self.args(line, name, &params, args, changes.is_some(), &mut types)?);
+        all.extend(self.args(line, name, key, &params, args, changes.is_some(), &mut types)?);
         match (wanted, block) {
             (Some((_, Ty::Block(takes, gives))), Some(b)) => {
                 let b = self.block(line, name, (&takes, &gives), b, &mut types)?;
@@ -1879,13 +1880,15 @@ impl<'a> Checker<'a> {
             None => err(line, format!("{want} cannot be made from {}", v.ty)),
         }
     }
-    fn args(&mut self, line: u32, what: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool, types: &mut Types) -> Res<Vec<TExpr>> {
+    /// `of` is where the default values of the parameters are.
+    #[allow(clippy::too_many_arguments)]
+    fn args(&mut self, line: u32, what: &str, of: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool, types: &mut Types) -> Res<Vec<TExpr>> {
         // With `*names: String` at the end, that parameter takes the rest.
         if let Some(((rest, ty), first)) = params.split_last().filter(|p| p.0 .0.starts_with('*')) {
             let is_rest = |i: usize, name: Option<&str>| name == Some("*") || name.is_none() && i >= first.len();
             let (others, own_args): (Vec<_>, Vec<_>) = args.iter().cloned().enumerate().partition(|(i, a)| is_rest(*i, a.0.as_deref()));
             let own_args: Vec<_> = own_args.into_iter().map(|a| a.1).collect();
-            let mut out = self.args(line, what, first, &own_args, own, types)?;
+            let mut out = self.args(line, what, of, first, &own_args, own, types)?;
             let whole = others.iter().find(|(_, a)| a.0.is_some());
             out.push(match (whole, &others[..]) {
                 (Some(_), [(_, (_, e))]) => {
@@ -1928,10 +1931,19 @@ impl<'a> Checker<'a> {
             let v = self.want_with(e, &params[at].1, types)?;
             out[at] = Some(if own { consume(v) } else { v });
         }
-        for (v, (n, ty)) in out.iter().zip(params) {
-            if v.is_none() {
+        let prog = self.prog;
+        for (v, (n, ty)) in out.iter_mut().zip(params).filter(|p| p.0.is_none()) {
+            let key = default_key(of, n);
+            let Some(d) = prog.defs.get(&key) else {
                 return err(line, format!("{what} is missing '{n}: {ty}'"));
+            };
+            let vars = self.type_vars(d)?;
+            if let Some(n) = vars.iter().find(|n| !types.contains_key(*n)) {
+                return err(line, format!("nothing in this call to {what} says what {n} is"));
             }
+            let mine: Types = vars.into_iter().map(|n| (n.clone(), types[&n].clone())).collect();
+            let sig = self.func(&key, &mine, line)?;
+            *v = Some(t(sig.ret, line, TKind::Call(version(&key, &mine), vec![])));
         }
         Ok(out.into_iter().flatten().collect())
     }
@@ -2038,7 +2050,8 @@ impl<'a> Checker<'a> {
                     return err(line, format!("{n} has no variant '{name}'"));
                 };
                 let fields: Vec<_> = variants[tag].1.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-                let args = self.args(line, &format!("{n}.{name}"), &fields, args, true, &mut Types::new())?;
+                let key = format!("{n}.{name}");
+                let args = self.args(line, &key, &key, &fields, args, true, &mut Types::new())?;
                 return ok(ty, TKind::Variant(tag, args));
             }
             let Ty::Struct(_, fields) = &ty else { unreachable!() };
@@ -2046,7 +2059,7 @@ impl<'a> Checker<'a> {
                 return err(line, format!("{n} has no function '{name}'"));
             }
             let fields: Vec<_> = fields.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-            let args = self.args(line, &format!("{n}.new"), &fields, args, true, &mut Types::new())?;
+            let args = self.args(line, &format!("{n}.new"), n, &fields, args, true, &mut Types::new())?;
             return ok(ty, TKind::Group(args));
         }
         if name.ends_with('!') {
@@ -2156,19 +2169,8 @@ impl<'a> Checker<'a> {
     }
 
     fn serve(&mut self, line: u32, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
-        let mut args = args.to_vec();
-        // Only this machine can connect, unless the program says otherwise.
-        let host = Kind::Str(vec![StrPart::Lit("127.0.0.1".into())]);
-        let others = [("host", Ty::Str, host), ("max_body", Ty::Int, Kind::Int(10 << 20)), ("max_upload", Ty::Int, Kind::Int(10 << 20))];
-        let mut params = vec![("port".to_string(), Ty::Int)];
-        let unnamed = args.iter().filter(|a| a.0.is_none()).count();
-        for (i, (name, ty, default)) in others.into_iter().enumerate() {
-            if unnamed <= i + 1 && !args.iter().any(|a| a.0.as_deref() == Some(name)) {
-                args.push((Some(name.into()), Expr { line, kind: default }));
-            }
-            params.push((name.into(), ty));
-        }
-        let args = self.args(line, "http.serve", &params, &args, false, &mut Types::new())?;
+        let params = self.params(&self.prog.defs["http.serve"])?;
+        let args = self.args(line, "http.serve", "http.serve", &params, args, false, &mut Types::new())?;
         let Some(block) = block.as_ref().filter(|b| b.params.len() == 1) else {
             return err(line, "http.serve needs a block, for example http.serve(3000) { |request| http.text(request.path) }");
         };
@@ -2189,7 +2191,7 @@ impl<'a> Checker<'a> {
     }
     fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
         let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
-        all.extend(self.args(line, n.name, &params, args, false, &mut Types::new())?);
+        all.extend(self.args(line, n.name, "", &params, args, false, &mut Types::new())?);
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
     }
     fn convert(&mut self, line: u32, name: &str, ty: Ty, from: &Expr) -> Res<TExpr> {

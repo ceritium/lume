@@ -116,6 +116,16 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   program, so private repositories work with its credentials.
 - `toml` is a new dependency of the compiler, not of the runtime.
 
+## Default values
+
+- `def list(page: Int = 1)`, and the same in the fields of structs and enums. Each
+  value is a small function that is called when the argument is missing, so it is
+  evaluated in each call, as in Ruby, and there are no shared arrays as in Python.
+- It cannot use the other parameters, which Ruby allows. Nothing needed it yet.
+- `from_json` does not use them: a field that is missing is still an error, or nil.
+- There is no `**options`. A struct with default values does the same, and its names
+  and types are checked.
+
 ## Tests
 
 - `test "name" do ... end`, as Jose asked, and one `assert` for everything. It knows

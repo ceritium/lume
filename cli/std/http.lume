@@ -123,3 +123,8 @@ def type_of(file: String) -> String
   else "application/octet-stream"
   end
 end
+
+# Only this machine can connect, unless `host` says otherwise. The compiler has the
+# rest of this function, because its block runs in many tasks.
+def serve(port: Int, host: String = "127.0.0.1", max_body: Int = 10 * 1024 * 1024, max_upload: Int = 10 * 1024 * 1024)
+end

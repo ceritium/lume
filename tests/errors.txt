@@ -163,3 +163,11 @@ assert [1].empty?~the condition is false
 assert 3~expected Bool, found Int
 test "a" do\nend~tests run with lume test
 test "a"~test needs a name and a block
+def f(a: Int = "x")\nend~line 1: expected Int, found String
+def f(a: Int, b: Int = a)\nend~unknown name 'a'
+x = 1\ndef f(a: Int = x)\nend\nf~line 2: unknown name 'x'
+def f(a: Int = 1, b: Int)\nend\nf(3)~f is missing 'b: Int'
+interface A\ndef f(a: Int = 1)\nend~the methods of an interface cannot have default values
+def f(a: T? = nil)\nend\nf~nothing in this call to f says what T is
+def f(a: Int = 1 / 0)\nend\nf~error: line 1: division by zero
+import http\nhttp.serve(0, "h", 1, 2, 3) { |r| http.text("") }~http.serve takes 4 arguments, found 5

@@ -1,0 +1,19 @@
+6 m2
+15 m2
+6 cm2
+2 km2
+Options(color: "reddish", size: nil, tags: [], ratio: 1.0, parent: [])
+Options(color: "reddish", size: 3, tags: [], ratio: 1.0, parent: [])
+Options(color: "blue", size: 6, tags: ["a"], ratio: 1.0, parent: [])
+Options(color: "blue", size: nil, tags: [], ratio: 1.0, parent: [])
+Options(color: "reddish", size: 100, tags: [], ratio: 1.0, parent: [])
+[Dot, Square(side: 1.5, label: nil), Square(side: 2.0, label: nil), Square(side: 1.5, label: "x")]
+false
+[1, 2, 3]
+5
+nil
+z
+turn 1
+turn 2
+[1] [4, 5, 6]
+3628800
