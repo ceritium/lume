@@ -252,6 +252,31 @@ uses a database, and `examples/notes` has accounts with passwords (`import
 crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
 TLS: to be on the internet it needs a proxy in front.
 
+## Templates
+
+`show.html.elume` is HTML with Lume inside, and becomes a function of the program:
+
+    <%# locals: (article: Article, related: [Article] = []) %>
+    <%= render "../layout", title: article.title do %>
+      <h1 class="<% if article.featured %>featured<% end %>"><%= article.title %></h1>
+      <% article.tags.each do |tag| %>
+        <a href="/tags/<%= tag %>"><%= tag %></a>
+      <% end %>
+      <%= render "list", articles: related %>
+    <% end %>
+
+    http.html(render("views/articles/show", article: article))
+
+The path starts from the folder of the file with the `render`, and is plain text: the
+templates are inside of the binary. `yield` in a layout is what its block gives.
+
+The compiler follows the HTML, so these are errors with their line: a tag without its
+end, an attribute twice, an `if` that opens a `<div>` and does not close it, a local
+that is missing or has another type, and a value that can be nil. It also knows how to
+write each value: `<%= %>` is escaped as text, as an attribute, as part of an address
+(`javascript:` goes nowhere), as JSON in a `<script>` or as a colour or size in a
+`<style>`. `<%== %>` is for what already is HTML. `lume fmt` does not change templates.
+
 ## Projects
 
     lume new shop && cd shop

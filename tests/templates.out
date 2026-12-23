@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <title>Tom &amp; &quot;Jerry&quot; &lt;/script&gt;</title>
+  <style>:root { --main: #c0392b; --bad: ; }</style>
+</head>
+<body class="wide">
+
+<article class="card plain" id="a-1">
+  <h2><a href="/news/tom%20y%20jerry/x?from=Tom%20%26%20%22Jerry%22%20%3C%2Fscript%3E">Tom &amp; &quot;Jerry&quot; &lt;/script&gt;</a></h2>
+  <a href="#" title='Tom &amp; &quot;Jerry&quot; &lt;/script&gt;'>Source</a>
+    <b>Normal</b>
+  <ul>
+      <li>1. &lt;b&gt;</li>
+      <li>3. c</li>
+  </ul>
+    <p>many</p>
+  <img src="/a.png" alt=""><br>
+  <input type="checkbox" value="1.5">
+  <p>ready</p> 100, 1970
+  <p>Second</p>
+
+  <div class="box">
+    <i><div class="box">deep 1</div></i>
+</div>  <script>
+    // it's a comment
+    var x = 4 / 2, re = /["']/, title = "Tom \u0026 \"Jerry\" \u003c/script\u003e";
+    show(["\u003cb\u003e","hidden","c"], "text", 1);
+  </script>
+  <svg viewBox="0 0 1 1"><path d="M0 0"/></svg>
+  <a style="color: blue" href="javascript:void(0)" onclick="go()">x</a>
+</article>
+
+</body>
+</html>
+<!doctype html>
+<html lang="en">
+<head>
+  <title>Second</title>
+  <style>:root { --main: #c0392b; --bad: ; }</style>
+</head>
+<body>
+
+<article class="card featured" id="a-2">
+  <h2><a href="/news/second?from=Second">Second</a></h2>
+  <a href="https://example.com/?a=1&amp;b=2" title='Second'>Source</a>
+    <span class="badge">Featured</span>
+  <ul>
+  </ul>
+    <p>none</p>
+  <img src="/a.png" alt=""><br>
+  <input type="checkbox" checked value="1.5">
+  <p>ready</p> 100, 1970
+  
+  <div class="box">
+    <i><div class="box">deep 2</div></i>
+</div>  <script>
+    // it's a comment
+    var x = 4 / 2, re = /["']/, title = "Second";
+    show([], "text", 2);
+  </script>
+  <svg viewBox="0 0 1 1"><path d="M0 0"/></svg>
+  <a style="color: blue" href="javascript:void(0)" onclick="go()">x</a>
+</article>
+
+</body>
+</html>
+<!doctype html>
+<html lang="en">
+<head>
+  <title>By hand</title>
+  <style>:root { --main: #c0392b; --bad: ; }</style>
+</head>
+<body>
+<p>2</p>
+</body>
+</html>
+65

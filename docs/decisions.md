@@ -330,3 +330,18 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - `;` is only for several statements in a block of one line.
 - The programs in `tests/` have the style too. `tests/untidy.txt` keeps the rest of the
   ways to write things.
+
+## Templates
+
+- A template is translated to Lume and compiled with the program, by the same parser
+  and checker. Nothing is read or interpreted for each request.
+- `.lume` is Lume, and `.elume` is embedded Lume: `show.html.elume` gives HTML.
+- Every way through an `if`, a `case` or a loop has to leave the HTML where it was. It is
+  stricter than needed, but then each place of a template has one meaning, which is what
+  makes escaping by context possible. Attributes and values can have an `if` inside.
+- There is no type for safe HTML. `render` and `yield` are not escaped because of how they
+  are written, and anything else needs `<%== %>`, which is easy to look for.
+- Values are not allowed where no way to write them is safe: outside of quotes in a tag,
+  in `onclick` and in `srcdoc`.
+- `return`, `begin` and definitions are not for templates. `next` is, when no tag is open.
+- `render` is a reserved name, as `yield` is.

@@ -22,6 +22,9 @@ const STANDARD: &[(&str, &str)] = &[
 /// The package that every program has, without an import.
 const CORE: &str = "core";
 
+/// Embedded Lume: what the name of a template ends with, after `.html`.
+const TEMPLATE: &str = ".elume";
+
 const LOOSE: &str = "only the main file can have statements outside of a function";
 
 pub fn is_standard(name: &str) -> bool {
@@ -53,7 +56,7 @@ impl Loader {
         }
         self.ids.clear();
         prog.added.clear();
-        let file = parse(src, 0)?;
+        let file = parse(src, 0, &dir.display().to_string())?;
         self.requires(&file, dir, "", prog)?;
         self.package(CORE, 0, "", prog)?;
         if self.testing {
@@ -81,7 +84,13 @@ impl Loader {
         let name = inside.map_or(path.display().to_string(), |p| format!("{package}/{}", p.display()));
         let id = self.id(&name, line)?;
         self.ids.insert(real, id);
-        self.source(&src, id, path.parent().unwrap_or(Path::new("")), package, prog)
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let place = dir.display().to_string();
+        let file = match path.to_str().and_then(|p| p.strip_suffix(TEMPLATE)) {
+            Some(name) => crate::html::template(&src, id, &place, name)?,
+            None => parse(&src, id, &place)?,
+        };
+        self.source(file, id, dir, package, prog)
     }
     fn id(&mut self, name: &str, line: u32) -> Res<u32> {
         let known = self.names.iter().position(|n| n == name);
@@ -94,8 +103,7 @@ impl Loader {
         }
         Ok(id as u32)
     }
-    fn source(&mut self, src: &str, id: u32, dir: &Path, package: &str, prog: &mut Program) -> Res<()> {
-        let mut file = parse(src, id)?;
+    fn source(&mut self, mut file: File, id: u32, dir: &Path, package: &str, prog: &mut Program) -> Res<()> {
         if let Some(e) = file.main.first() {
             return err(e.line, LOOSE);
         }
@@ -105,7 +113,7 @@ impl Loader {
         if !package.is_empty() {
             file.structs.iter_mut().for_each(|s| s.name = format!("{package}.{}", s.name));
             file.interfaces.iter_mut().for_each(|i| i.1 = format!("{package}.{}", i.1));
-            for d in &mut file.defs {
+            for d in file.defs.iter_mut().filter(|d| !d.name.starts_with(RENDER)) {
                 match &mut d.owner {
                     Some(o) => *o = format!("{package}.{o}"),
                     None => d.name = format!("{package}.{}", d.name),
@@ -154,6 +162,9 @@ impl Loader {
             let path = path.strip_prefix("./").unwrap_or(path);
             self.file(&dir.join(format!("{}.lume", path.trim_end_matches(".lume"))), *line, package, prog)?;
         }
+        for (line, path) in &file.templates {
+            self.file(&PathBuf::from(format!("{path}{TEMPLATE}")), *line, package, prog)?;
+        }
         for i in &file.imports {
             self.package(&i.name, i.line, package, prog)?;
         }
@@ -184,6 +195,6 @@ impl Loader {
         };
         let id = self.id(&format!("{name} package"), line)?;
         self.loaded.insert(name.into(), id);
-        self.source(src, id, Path::new(""), name, prog)
+        self.source(parse(src, id, "")?, id, Path::new(""), name, prog)
     }
 }

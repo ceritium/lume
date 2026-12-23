@@ -1,0 +1,10 @@
+<%# locals: (name: String = "", text: String = "", problem: String = "") %>
+<%= render "layout", title: "Sign" do %>
+<h1>Sign the guestbook</h1>
+<p class="problem"><%= problem %></p>
+<form method="post" action="/sign">
+  <label>Name <input name="name" maxlength="60" value="<%= name %>"></label>
+  <label>Message <textarea name="text" rows="4" maxlength="1000"><%= text %></textarea></label>
+  <button>Send</button>
+</form>
+<% end %>

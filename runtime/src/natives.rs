@@ -261,6 +261,32 @@ natives! {
         }
         c.ret_str(&out)
     }
+    // An address that starts with the value. One that runs code goes nowhere.
+    rt_n_html_link(c) {
+        let s = c.str(0).trim();
+        let scheme = s.split(['/', '?', '#']).next().unwrap_or("").split_once(':').map(|p| p.0.to_ascii_lowercase());
+        let safe = scheme.is_none_or(|s| ["http", "https", "mailto", "tel"].contains(&s.as_str()));
+        let s = if safe { html_path(s) } else { "#".into() };
+        c.ret_str(&s)
+    }
+    rt_n_html_path(c) { let s = html_path(c.str(0)); c.ret_str(&s) }
+    // Colours, sizes and words. Anything that could end the value is left out whole.
+    rt_n_html_style(c) {
+        let s = c.str(0);
+        let safe = s.chars().all(|c| c.is_alphanumeric() || " #.,%+-_".contains(c));
+        c.ret_str(if safe { s } else { "" })
+    }
+    // JSON inside of a <script>, which the first </script> would end.
+    rt_n_html_script(c) {
+        let mut out = String::new();
+        for ch in c.str(0).chars() {
+            match ch {
+                '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => out.push_str(&format!("\\u{:04x}", ch as u32)),
+                ch => out.push(ch),
+            }
+        }
+        c.ret_str(&out)
+    }
     rt_n_url_encode(c) {
         let mut out = String::new();
         for b in c.str(0).bytes() {
@@ -471,4 +497,16 @@ mod tests {
             assert_eq!(super::iso(s), want);
         }
     }
+}
+/// A part of an address in an attribute. What it already has encoded stays.
+fn html_path(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'&' => out.push_str("&amp;"),
+            b if b.is_ascii_alphanumeric() || b"-_.~/?#%=:@!$+,;*[]".contains(&b) => out.push(b as char),
+            b => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }

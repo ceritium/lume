@@ -1,6 +1,7 @@
 mod check;
 mod codegen;
 mod fmt;
+mod html;
 mod load;
 mod natives;
 mod package;
@@ -198,7 +199,7 @@ impl Console {
             let code = self.be.module.get_finalized_function(id) as usize;
             unsafe { (*(cell as *const std::sync::atomic::AtomicUsize)).store(code, std::sync::atomic::Ordering::Release) };
         }
-        for name in defined.iter().filter(|n| !self.prog.defs[*n].is_default() && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
+        for name in defined.iter().filter(|n| !self.prog.defs[*n].is_default() && !n.starts_with(syntax::RENDER) && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
             // Of a function with many versions, the one for any type.
             let mine = || all.values().filter(|f| f.def == *name);
             if let Some(f) = mine().find(|f| f.sig.open()).or(mine().next()) {
@@ -216,7 +217,7 @@ impl Console {
         Ok(())
     }
     fn type_of(&self, src: &str) -> syntax::Res<Ty> {
-        let file = syntax::parse(&format!("({src})"), 0)?;
+        let file = syntax::parse(&format!("({src})"), 0, "")?;
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
         let f = Checker::new(&self.prog)?.main(&file.main, &globals, true)?;
         let mut ty = Ty::Nil;

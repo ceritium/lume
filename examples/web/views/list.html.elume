@@ -1,0 +1,16 @@
+<%# locals: (messages: [Message]) %>
+<%= render "layout", title: "Guestbook" do %>
+<h1>Messages (<%= messages.size %>)</h1>
+<% if messages.empty? %>
+  <p>Nobody has signed yet.</p>
+<% else %>
+  <ul>
+    <% messages.each do |m| %>
+      <li>
+        <strong><%= m.name %></strong> <time><%= m.at[0..9] %></time>
+        <p class="message"><%= m.text %></p>
+      </li>
+    <% end %>
+  </ul>
+<% end %>
+<% end %>

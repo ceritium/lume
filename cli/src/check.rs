@@ -2154,6 +2154,15 @@ impl<'a> Checker<'a> {
             if self.prog.defs.contains_key(&full) {
                 return self.call_def(line, full, &Ty::Nil, args, block, None);
             }
+            if let (crate::html::VALUE, [(None, e)]) = (name, args) {
+                let v = self.expr(e, None)?;
+                return match &v.ty {
+                    Ty::Str => Ok(v),
+                    Ty::Int | Ty::Float | Ty::Bool => ok(Ty::Str, TKind::ToStr(bx(v))),
+                    Ty::Opt(_) | Ty::Null => err(line, "this can be nil: give another value with ||, or ask for it with if"),
+                    ty => err(line, format!("{ty} cannot be written in a page: use its fields, or to_s")),
+                };
+            }
             if name == "test" {
                 return match block {
                     None => err(line, "test needs a name and a block, for example test \"adds\" do"),

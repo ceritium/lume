@@ -49,9 +49,9 @@ impl Item {
 /// The source in the only style. Its meaning is compared with the original.
 pub fn format(src: &str) -> Res<String> {
     let src = &src.replace("\r\n", "\n");
-    let before = parse(src, 0)?;
+    let before = parse(src, 0, "")?;
     let items = items(src)?;
-    let same = |out: &str| parse(out, 0).is_ok_and(|f| meaning(&f) == meaning(&before));
+    let same = |out: &str| parse(out, 0, "").is_ok_and(|f| meaning(&f) == meaning(&before));
     let blocks: Vec<usize> = (0..items.len()).filter(|i| matches!(items[*i].pair, Some((end, Pair::Block)) if end > *i)).collect();
     let out = write(&items, &blocks);
     if same(&out) {
@@ -202,8 +202,10 @@ fn named_by_def(items: &[Item], i: usize) -> bool {
     def(2) || def(4) && items[i - 3].is("self")
 }
 
-fn pairs(items: &mut [Item]) {
+/// Returns the pairs without an end, and how many ends have no start.
+fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
     let mut open: Vec<(usize, Pair)> = vec![];
+    let mut ends = 0;
     for i in 0..items.len() {
         let before = previous(items, i);
         // `x.end` and `end: 3` are names.
@@ -215,12 +217,12 @@ fn pairs(items: &mut [Item]) {
             Tok::Op("{") if before.is_some_and(|p| items[p].ends_value()) && items[i].breaks == 0 => Pair::Block,
             Tok::Op("{") => Pair::List,
             Tok::Op(")" | "]" | "}") => {
-                close(items, &mut open, i);
+                ends += usize::from(!close(items, &mut open, i));
                 continue;
             }
             Tok::Ident(w) => match w.as_str() {
                 "end" => {
-                    close(items, &mut open, i);
+                    ends += usize::from(!close(items, &mut open, i));
                     continue;
                 }
                 "def" if open.last().is_some_and(|o| o.1 == Pair::Interface) => continue,
@@ -236,12 +238,30 @@ fn pairs(items: &mut [Item]) {
         };
         open.push((i, kind));
     }
+    (open, ends)
 }
-fn close(items: &mut [Item], open: &mut Vec<(usize, Pair)>, i: usize) {
-    if let Some((start, kind)) = open.pop() {
+fn close(items: &mut [Item], open: &mut Vec<(usize, Pair)>, i: usize) -> bool {
+    let start = open.pop();
+    if let Some((start, kind)) = start {
         items[start].pair = Some((i, kind));
         items[i].pair = Some((start, kind));
     }
+    start.is_some()
+}
+
+/// What a piece of code in a template opens, closes and jumps out of.
+pub struct Shape {
+    pub opens: Vec<String>,
+    pub ends: usize,
+    pub jump: Option<String>,
+}
+pub fn shape(code: &str) -> Res<Shape> {
+    let mut items = items(code)?;
+    let (open, ends) = pairs(&mut items);
+    let opens = open.iter().map(|o| items[o.0].text.clone()).collect();
+    let outside = |i: usize| !items[..i].iter().any(|o| matches!(o.pair, Some((end, _)) if end > i));
+    let jump = (0..items.len()).find(|i| items[*i].any(&["next", "break", "return"]) && outside(*i) && previous(&items, *i).is_none_or(|p| !items[p].is(".")));
+    Ok(Shape { opens, ends, jump: jump.map(|i| items[i].text.clone()) })
 }
 
 /// Decides where lines end and how to write the blocks in `change`.
