@@ -116,12 +116,10 @@ puts http.download(plain + "/photo", "photo.bin", max: 1_024_000).ok?
 puts (1..200).par_map { |i| http.get("#{if i % 2 == 0 then plain else secure end}/n", {"x-n" => i.to_s}).body.include?("x-n: #{i}\\r\\n") }.select { |ok| ok }.size
 ''')
 WANT = '''GET /a%20b?q=%C3%B1 HTTP/1.1
-connection: close
 host: 127.0.0.1:PORT
 accept: */*
 user-agent: lume
 POST /form HTTP/1.1
-connection: close
 content-type: x/y
 user-agent: me
 host: localhost:PORT
@@ -180,6 +178,67 @@ with open("one.lume", "w") as f:
 expect("unknown authority", run([lume, "run", "one.lume"], "leaf.key"), "error: line 2: localhost:PORT: leaf.key has no certificates\n")
 openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "other.key", "-out", "other.pem", "-days", "2", "-config", "ca.cnf")
 expect("another authority", "invalid peer certificate" in run([lume, "run", "one.lume"], "other.pem"), True)
+# A server that keeps its connections. `/drop` closes one that already had a request, without an
+# answer, as when both sides decide at the same time. `/quiet-close` closes after the answer.
+opened, seen = [], []
+def keep(s, context):
+    if context:
+        s = context.wrap_socket(s, server_side=True)
+    f, n = s.makefile("rb"), 0
+    opened.append(1)
+    while line := f.readline():
+        size = 0
+        while (header := f.readline()) != b"\r\n":
+            if header.startswith(b"content-length:"):
+                size = int(header.split(b":")[1])
+        body, n = f.read(size), n + 1
+        verb, path = line.decode().split()[:2]
+        seen.append(verb + path)
+        if path == "/drop" and n > 1:
+            break
+        extra = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil" if path == "/extra" else b""
+        close = b"Connection: close\r\n" if path == "/close" else b""
+        s.sendall(b"HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%d %s" % (close, len(str(n)) + 1 + len(body), n, body) + extra)
+        if path == "/quiet-close":
+            break
+    f.close()
+    s.close()
+def serve_keeping(context=None):
+    listener = socket.create_server(("127.0.0.1", 0), backlog=64)
+    def loop():
+        while True:
+            threading.Thread(target=keep, args=(listener.accept()[0], context), daemon=True).start()
+    threading.Thread(target=loop, daemon=True).start()
+    return listener.getsockname()[1]
+with open("keep.lume", "w") as f:
+    f.write('''import http
+url = arguments[0]
+def show(url: String, path: String) -> String
+  http.get(url + path).body.strip
+end
+puts (1..3).map { |i| show(url, "/a") }.join(",")
+puts http.put(url, "x").body
+puts http.post(url, "y").body
+puts show(url, "/quiet-close").size
+sleep(0.1)
+puts show(url, "/a")
+puts show(url, "/drop")
+puts show(url, "/close")
+puts show(url, "/a")
+puts show(url, "/extra")
+puts show(url, "/a")
+sizes = (1..200).par_map { |i| if http.put(url, "body #{i}").body.ends_with?(" body #{i}") then 1 else 0 end }
+puts sizes.sum
+''')
+KEPT = "1,2,3\n4 x\n1 y\n1\n5\n1\n2\n1\n2\n1\n200\n"
+subprocess.run([lume, "build", "keep.lume", "-o", "keep"], check=True)
+for url in [f"http://127.0.0.1:{serve_keeping()}", f"https://localhost:{serve_keeping(context)}"]:
+    for command in [[lume, "run", "keep.lume"], ["./keep"]]:
+        opened.clear(), seen.clear()
+        r = subprocess.run([*command, url], env={**os.environ, "SSL_CERT_FILE": "ca.pem", "LUME_THREADS": "8"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        expect("kept connections", r.stdout, KEPT)
+        expect("sent again", (seen.count("GET/drop"), seen.count("POST/")), (2, 1))
+        expect("few connections", len(opened) < 20, True)
 # TLS must only make larger the programs that use it.
 for source, uses in {"puts 1": False, "import http\nhttp.serve(0) { |r| http.text(r.path) }": False, 'import http\nputs http.get("x").body': True}.items():
     with open("one.lume", "w") as f:
