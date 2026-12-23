@@ -58,7 +58,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_to_json", &[PTR, PTR, PTR, I64, PTR], &[I64]),
     ("rt_from_json", &[PTR, PTR, PTR, I64, PTR], &[I64]),
     ("rt_from_rows", &[PTR, PTR, PTR, I64, PTR], &[I64]),
-    ("rt_serve", &[PTR, I64, PTR, I64, PTR, PTR], &[I64]),
+    ("rt_serve", &[PTR, I64, PTR, I64, I64, I64, PTR, PTR], &[I64]),
     ("rt_parallel", &[PTR, I64, PTR, PTR, I64, I64], &[I64]),
 ];
 const OVERFLOW: i64 = 0;
@@ -1632,8 +1632,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 self.expr(result)
             }
-            TKind::Serve(port, host, task) => {
-                let (port, host) = (self.expr(port)[0], self.expr(host)[0]);
+            TKind::Serve(args, task) => {
+                let mut args = self.all(args);
                 let env = self.environment(&task.captures, &[]);
                 let id = self.be.declare_task();
                 self.be.pending.push(Outlined {
@@ -1645,7 +1645,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 let f = self.be.module.declare_func_in_func(id, self.b.func);
                 let f = self.b.ins().func_addr(PTR, f);
                 let line = self.int(e.line as i64);
-                let status = self.rt_ctx("rt_serve", &[port, host, line, f, env]).unwrap();
+                args.extend([line, f, env]);
+                let status = self.rt_ctx("rt_serve", &args).unwrap();
                 self.check_status(status);
                 vec![]
             }

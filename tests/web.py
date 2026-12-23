@@ -153,6 +153,27 @@ for command in [[lume, "run", SOURCE], [binary]]:
     expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
     expect("line inside of a middleware", 'error: GET "/broken": line 40: index 3' in log, True)
     expect("line of the error", 'error: GET "/fail": line 15: index 5 out of bounds for array of size 1' in log, True)
+# The limits of each program: what is in memory and what goes to files.
+with open(SOURCE, "w") as f:
+    f.write("""import http
+http.serve(0, max_body: 200, max_upload: 100_000) { |req|
+  next http.text("#{req.files.map(&.size)}") if req.files.size > 0
+  http.text("#{req.body.size}")
+}
+""")
+server = subprocess.Popen([lume, "run", SOURCE], env={**os.environ, "TMPDIR": uploads}, stdout=subprocess.PIPE, text=True)
+try:
+    port = int(server.stdout.readline().rsplit(":", 1)[1])
+    half = (b'name="f"; filename="x"', b"x" * 50_000)
+    text = (b'name="a"', b"x" * 201)
+    expect("largest body", get(port, "/", verb="POST", body=b"x" * 200)[2], b"200")
+    expect("large body", get(port, "/", verb="POST", body=b"x" * 201)[0], 413)
+    expect("largest files", get(port, "/", *multipart(half, half))[2], b"[50000, 50000]")
+    expect("large files", get(port, "/", *multipart(half, half, (half[0], b"x")))[0], 413)
+    expect("large field", get(port, "/", *multipart(half, text))[0], 413)
+    expect("temporary files after a refusal", os.listdir(uploads), [])
+finally:
+    server.kill()
 # The examples still work.
 form = "Content-Type: application/x-www-form-urlencoded\r\n"
 for name in "web", "notes":

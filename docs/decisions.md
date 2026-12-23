@@ -76,8 +76,12 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   that has to last goes to files for now.
 - An error while answering is a 500 and a line on standard error, never the text
   of the error in the page.
-- Limits: 1000 connections, 64 KB of headers, 10 MB of body, 30 seconds to
-  receive a request, 100 files in a form.
+- Limits: 1000 connections, 64 KB of headers, 100 files in a form, and 30 seconds
+  to receive each MB of a request.
+- `max_body` and `max_upload` say how many bytes a request can bring, 10 MB each
+  unless the program says otherwise. They are two because a body or the fields of
+  a form stay in memory, while files go to disk as they arrive: accepting videos
+  must not let anybody fill the memory with text.
 - Files of a form (`multipart`) go to temporary files that only their owner can
   read, because a `String` is always UTF-8. They are deleted after the response:
   `req.file("photo")` and `file.save(path)` keep one. Its name never has folders,

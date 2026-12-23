@@ -90,6 +90,8 @@ import http\nhttp.nope(1)~the package http has no function 'nope'
 import http\nhttp.serve(3000)~http.serve needs a block
 import http\nhttp.serve(3000) { |r| 3 }~expected http.Response, found Int
 import http\nhttp.serve(99999) { |r| http.text("") }~99999 is not a port
+import http\nhttp.serve(0, max_body: -1) { |r| http.text("") }~line 2: max_body and max_upload cannot be negative
+import http\nhttp.serve(0, max_upload: "1") { |r| http.text("") }~expected Int, found String
 import http\nn = 0\nhttp.serve(0) { |r| n = 1\nhttp.text("") }~'n' is shared with other tasks
 def f()\n1\nend\ndef f()\n2\nend~'f' is already defined above
 x: http.Request? = nil~unknown type http.Request
