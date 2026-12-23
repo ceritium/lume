@@ -19,7 +19,7 @@ mod http;
 mod json;
 mod multipart;
 mod sql;
-mod natives;
+pub mod natives;
 mod png;
 mod process;
 mod shape;

@@ -30,9 +30,8 @@ def command(arguments: [String])
   end
 end
 
-# Without the line of this program where it stopped, which is of no use to who runs it.
 begin
   command(arguments)
 rescue => e
-  raise e
+  abort(e)
 end

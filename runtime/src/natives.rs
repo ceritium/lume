@@ -2,7 +2,7 @@
 //! `natives.rs`. All take the slots of their arguments and write those of the
 //! result, and return a non-zero status after an error.
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
@@ -169,6 +169,8 @@ fn unaccent(c: char) -> char {
 
 static PASSED: AtomicUsize = AtomicUsize::new(0);
 static FAILED: AtomicUsize = AtomicUsize::new(0);
+/// With `lume test`, where the end of the program would hide the tests that are left.
+pub static TESTING: AtomicBool = AtomicBool::new(false);
 /// The status that a program with tests ends with.
 pub(crate) fn test_summary() -> i32 {
     let (passed, failed) = (PASSED.load(Ordering::Relaxed), FAILED.load(Ordering::Relaxed));
@@ -482,6 +484,23 @@ natives! {
             Err(_) => return c.fail("cannot sleep for that long"),
         }
         0
+    }
+    rt_n_exit(c) {
+        let code = c.int(0);
+        if !(0..=255).contains(&code) {
+            return c.fail(format!("exit needs a number from 0 to 255, not {code}"));
+        }
+        if TESTING.load(Ordering::Relaxed) {
+            return c.fail(format!("exit {code}"));
+        }
+        std::process::exit(code as i32)
+    }
+    rt_n_abort(c) {
+        if TESTING.load(Ordering::Relaxed) {
+            return c.fail(c.str(0));
+        }
+        eprintln!("{}", c.str(0));
+        std::process::exit(1)
     }
     rt_n_random(c) {
         let n = c.int(0);

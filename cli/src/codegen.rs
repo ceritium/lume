@@ -1386,6 +1386,11 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.store_all(&args, p, 0);
                 let line = self.int(e.line as i64);
                 let status = self.rt_ctx(symbol, &[p, out, line]).unwrap();
+                if e.ty == Ty::Never {
+                    self.b.ins().jump(self.fail, &[]);
+                    self.new_block_here();
+                    return vec![];
+                }
                 self.check_status(status);
                 self.load_all(&e.ty, out, 0)
             }

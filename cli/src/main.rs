@@ -368,6 +368,7 @@ fn main() {
         let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
         let mut files = Loader::new(packages);
         files.testing = testing;
+        rt::natives::TESTING.store(testing, std::sync::atomic::Ordering::Relaxed);
         let mut be = jit();
         let id = compile_file(&mut be, Path::new(file), &read(file), &mut files)
             .unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
