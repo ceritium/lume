@@ -52,7 +52,7 @@ The compiler follows the HTML. A tag without its end, a local that is missing an
 
 ## Sessions and forms
 
-The package [`web`](https://github.com/ceritium/lume/tree/main/packages/web) is a small framework on top of this, in the style of Sinatra. It has signed sessions, forms with an error for each field, and protection from other sites. It also has tables, which read and write a struct without repeating the SQL: `notes(db).insert(note)`, `notes(db).where("user_id = $1", user.id)`. It is not published yet, so for now it only works inside of the repository of Lume.
+The package [`web`](https://github.com/ceritium/lume/tree/main/packages/web) is a small framework on top of this, in the style of Sinatra. It has signed sessions, forms with an error for each field, and protection from other sites. It also has tables, which read and write a struct without repeating the SQL: `notes(db).insert(note)`, `notes(db).where("user_id = $1", user.id)`. `lume add web` adds it to a project.
 
 ```ruby
 def create(c: web.Context) -> http.Response

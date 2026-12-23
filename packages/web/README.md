@@ -3,12 +3,11 @@
 A small web framework for Lume, in the style of Sinatra: routes that are read from top to
 bottom, SQL, templates, and what every site ends up writing.
 
-It is not published yet. Inside of this repository, a project uses it by its path:
+    lume add web
 
-    [dependencies]
-    web = { path = "../../packages/web" }
-
-`examples/notes` is a whole program with it.
+[`examples/notes`](https://github.com/ceritium/lume/tree/main/examples/notes) is a whole
+program with it. It is as experimental as [Lume](https://github.com/ceritium/lume), where its
+code is, in `packages/web`: https://github.com/ceritium/lume-web has a copy of each version.
 
 ## A program
 
