@@ -110,7 +110,7 @@ def f\nyield 1\nend~yield needs a function with a block
 def f(&block)\nend~the block needs a type
 def f(&block: Int -> Nil)\nyield\nend~this block takes 1 values without names, found 0
 def g(n: Int) -> Int\n1\nend\ng(1) { 2 }~'g' does not take a block
-def f(&block: -> Nil)\nyield\nend\ndef g -> Int\nf { return 1 }\n2\nend~a block cannot return
+def f(&block: -> Nil)\nyield\nend\ndef g -> Int\nf { return 1 }\n2\nend~use next to end the block
 def f(&block: -> Int) -> Int\nyield\nend\nputs f { "a" }~line 4: expected Int, found String
 def f(x: [Int], &block: [Int] -> Nil)\nyield x\nend\nf([1]) { |x| x.push!(1) }~parameters are read-only
 def f(n: Int, &block: Int -> Int) -> [Int]\n(1..n).par_map { |i| yield i }\nend~a task cannot use the block
@@ -133,3 +133,10 @@ x = Nope.from_json("")~unknown type Nope
 \nputs Int.from_json("a")~line 2: json: expected a number, found 'a'
 struct A\nbs: [B]\nb: B\nend\nstruct B\na: A?\nend~contains itself, so it would never end
 struct A\nrs: [A]\nr: Range\nend\nputs A.new([], 1..2).to_json~Range cannot be written as JSON
+break~break only works inside of while and each
+[1].map { |x| break }~break only works inside of while and each
+next~next only works inside a loop or a block
+puts [1].map { |x|\nnext 1 if x == 1\n"a"\n}~line 3: expected Int, found String
+puts [1].select { |x| next }~expected Bool, found Nil
+while true\nx = parallel do\nspawn (if true then next else 1 end)\nend\nend~next only works inside a loop or a block
+puts [1].map { |x|\nnext x if x == 2\nputs x\n}~expected Int, found Nil

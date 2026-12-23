@@ -293,6 +293,9 @@ pub enum Kind {
     Declare(String, TypeAst, Box<Expr>),
     Destructure(Vec<String>, Box<Expr>),
     Return(Option<Box<Expr>>),
+    /// Ends this turn of a loop, or a block, with a value.
+    Next(Option<Box<Expr>>),
+    Break,
     Spawn(Box<Expr>),
     Parallel(Body),
 }
@@ -352,6 +355,7 @@ pub struct Scope {
 pub const KEYWORDS: &[&str] = &[
     "def", "end", "struct", "if", "elsif", "else", "unless", "while", "do", "return", "true", "false", "spawn",
     "parallel", "and", "or", "not", "then", "nil", "enum", "case", "when", "begin", "rescue",
+    "break", "next",
 ];
 
 pub struct Parser {
@@ -747,16 +751,25 @@ impl Parser {
             s = Expr { line, kind };
         }
     }
+    /// The value after a `return` or a `next`, if there is one.
+    fn result(&mut self) -> Res<Option<Box<Expr>>> {
+        let ends = ["if", "unless", "end", "else", "elsif", "when", "rescue"].iter().any(|k| self.is_kw(k));
+        if ends || matches!(self.peek(), Tok::Newline | Tok::Eof | Tok::Op("}")) {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(self.expr()?)))
+    }
     fn simple_statement(&mut self) -> Res<Expr> {
         let line = self.line();
         let e = |kind| Ok(Expr { line, kind });
         if self.kw("return") {
-            let v = if matches!(self.peek(), Tok::Newline | Tok::Op("}")) || self.is_kw("if") || self.is_kw("unless") {
-                None
-            } else {
-                Some(Box::new(self.expr()?))
-            };
-            return e(Kind::Return(v));
+            return e(Kind::Return(self.result()?));
+        }
+        if self.kw("next") {
+            return e(Kind::Next(self.result()?));
+        }
+        if self.kw("break") {
+            return e(Kind::Break);
         }
         if let (Tok::Ident(name), next) = (self.peek().clone(), self.peek2().clone()) {
             if !KEYWORDS.contains(&name.as_str()) {
@@ -1186,7 +1199,7 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
             assigned(a, out);
             assigned(b, out);
         }
-        Kind::Neg(a) | Kind::Not(a) | Kind::Declare(_, _, a) | Kind::Spawn(a) | Kind::Return(Some(a)) => assigned(a, out),
+        Kind::Neg(a) | Kind::Not(a) | Kind::Declare(_, _, a) | Kind::Spawn(a) | Kind::Return(Some(a)) | Kind::Next(Some(a)) => assigned(a, out),
         Kind::If(c, a, b) => {
             all(a);
             all(b.as_deref().unwrap_or(&[]));
@@ -1221,7 +1234,7 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
                 assigned(r, out);
             }
         }
-        Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Nil | Kind::Name(_) | Kind::Const(_) | Kind::Return(None) => {}
+        Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Nil | Kind::Name(_) | Kind::Const(_) | Kind::Return(None) | Kind::Next(None) | Kind::Break => {}
     }
 }
 

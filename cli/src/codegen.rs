@@ -309,6 +309,9 @@ impl<M: Module> Backend<M> {
             self_ptr: None,
             out_ptr: None,
             region: None,
+            turns: vec![],
+            exits: vec![],
+            buffers: 0,
             line: 0,
         };
         f(&mut g, params);
@@ -351,6 +354,10 @@ struct Gen<'a, 'b, M: Module> {
     self_ptr: Option<Value>,
     out_ptr: Option<Value>,
     region: Option<StackSlot>,
+    /// Where `next` and `break` go, with the text buffers that are open there.
+    turns: Vec<(Block, usize)>,
+    exits: Vec<(Block, usize)>,
+    buffers: usize,
     /// Source line of the expression being compiled.
     line: u32,
 }
@@ -1408,7 +1415,9 @@ impl<M: Module> Gen<'_, '_, M> {
                 let c = self.expr(c)[0];
                 self.b.ins().brif(c, inner, &[], exit, &[]);
                 self.b.switch_to_block(inner);
+                self.exits.push((exit, self.buffers));
                 self.expr(body);
+                self.exits.pop();
                 if let (Some(s), Some(keep)) = (state, keep) {
                     self.end_turn(s, keep, (&Ty::Nil, &[]));
                 }
@@ -1417,8 +1426,37 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.b.switch_to_block(exit);
                 vec![]
             }
+            TKind::Turn(a) => {
+                let end = self.b.create_block();
+                for t in types_of(&e.ty) {
+                    self.b.append_block_param(end, t);
+                }
+                self.turns.push((end, self.buffers));
+                let v = self.expr(a);
+                self.turns.pop();
+                self.leave(a, v, end);
+                self.b.switch_to_block(end);
+                self.b.block_params(end).to_vec()
+            }
+            TKind::Next(a) => {
+                let v = self.expr(a);
+                let (end, buffers) = *self.turns.last().unwrap();
+                self.close_buffers(buffers);
+                self.leave(a, v, end);
+                self.new_block_here();
+                vec![]
+            }
+            // Whatever is around the loop frees the garbage of this turn.
+            TKind::Break => {
+                let (exit, buffers) = *self.exits.last().unwrap();
+                self.close_buffers(buffers);
+                self.b.ins().jump(exit, &[]);
+                self.new_block_here();
+                vec![]
+            }
             TKind::Return(a) => {
                 let v = self.expr(a);
+                self.close_buffers(0);
                 self.ret(&v);
                 self.new_block_here();
                 vec![]
@@ -1644,7 +1682,14 @@ impl<M: Module> Gen<'_, '_, M> {
             self.b.ins().jump(end, &args);
         }
     }
+    /// Drops the unfinished texts that a jump leaves behind.
+    fn close_buffers(&mut self, left: usize) {
+        for _ in left..self.buffers {
+            self.rt_ctx("rt_buf_finish", &[]);
+        }
+    }
     fn str_parts(&mut self, parts: &[TStr]) {
+        self.buffers += 1;
         for p in parts {
             match p {
                 TStr::Lit(s) => self.text(s),
@@ -1654,6 +1699,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
             }
         }
+        self.buffers -= 1;
     }
     #[allow(clippy::too_many_arguments)]
     fn iterate(
@@ -1696,7 +1742,9 @@ impl<M: Module> Gen<'_, '_, M> {
             } else {
                 g.set_var(params[0], &x);
             }
+            g.exits.push((exit, g.buffers));
             let r = g.expr(body);
+            g.exits.pop();
             match op {
                 IterOp::Each => {}
                 IterOp::Map => {

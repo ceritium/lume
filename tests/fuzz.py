@@ -22,7 +22,7 @@ DIR = pathlib.Path(tempfile.mkdtemp(prefix='lume-fuzz-'))
 STR,ARR,ROWS,REC,RECS='s','a','r','c','cs'
 class G:
     def __init__(g,seed,clash):
-        g.r=random.Random(seed); g.n=0; g.clash=clash; g.locked=[]; g.budget=60
+        g.r=random.Random(seed); g.n=0; g.clash=clash; g.locked=[]; g.budget=60; g.turns=[]
     def id(g,p='v'): g.n+=1; return f'{p}{g.n}'
     # vars: list of (expr, type, writable)
     def pick(g,vs,ty,w=False):
@@ -52,10 +52,10 @@ class G:
         inner=vs+[(x,STR,False)]
         op=g.r.choice(['map','select','reduce'])
         if op=='reduce':
-            acc=g.id('acc'); body=g.stmts(inner+[(acc,ARR,False)],1,2); last=f'[{g.s(inner)}, at({acc}, 0)]'
+            acc=g.id('acc'); body=g.turn(g.a,inner+[(acc,ARR,False)],1,2); last=f'[{g.s(inner)}, at({acc}, 0)]'
             out=f'{over}.reduce([{g.s(vs)}]) {{ |{acc}, {x}|\n{body}\n{last}\n}}'
         else:
-            body=g.stmts(inner,1,2); last=g.s(inner) if op=='map' else f'{x}.size % 2 == 0'
+            body=g.turn(g.s if op=='map' else lambda vs:f'{g.int(vs)} > 4',inner,1,2); last=g.s(inner) if op=='map' else f'{x}.size % 2 == 0'
             out=f'{over}.{op} {{ |{x}|\n{body}\n{last}\n}}'
         g.locked.pop(); return out
     def q(g,vs):
@@ -69,24 +69,31 @@ class G:
         return f'Rec.new({g.s(vs)}, {g.a(vs,1)}, {g.q(vs)})'
     def idx(g,vs):
         if g.budget>0 and g.r.random()<.12:
-            g.locked.append('*'); k=g.id('k'); b=g.stmts(vs+[(k,'i',False)],1,2); g.locked.pop()
+            g.locked.append('*'); k=g.id('k'); b=g.turn(g.int,vs+[(k,'i',False)],1,2); g.locked.pop()
             return f'(1..2).sum {{ |{k}|\n{b}\n0\n}}'
         return '0'
+    def turn(g,value,vs,depth,n):
+        """The statements of a loop or a block. `value` makes what `next` gives."""
+        g.turns.append(value); out=g.stmts(vs,depth,n); g.turns.pop(); return out
     def stmts(g,vs,depth,n):
         vs=list(vs); out=[]
         for _ in range(g.r.randint(1,n)): out.append(g.stmt(vs,depth))
         return '\n'.join(out)
     def stmt(g,vs,depth):
         g.budget-=1; r=g.r.random(); R=g.r
+        if g.turns and R.random()<.07:
+            v=g.turns[-1]; c=f'if {g.int(vs)} % 3 == 0'
+            if v: return f'next {v(vs)} {c}'
+            return f'{R.choice(["next","break"])} {c}'
         if depth<3 and g.budget>0 and r<.3:
             k=g.id('i'); kind=R.choice(['while','each','over','over'])
             if kind=='while':
-                return f'{k} = 0\nwhile {k} < {R.randint(2,6)}\n{g.stmts(vs+[(k,"i",False)],depth+1,4)}\n{k} += 1\nend'
-            if kind=='each': return f'(1..{R.randint(2,6)}).each {{ |{k}|\n{g.stmts(vs+[(k,"i",False)],depth+1,4)}\n}}'
+                return f'{k} = 0\nwhile {k} < {R.randint(2,6)}\n{k} += 1\n{g.turn(None,vs+[(k,"i",False)],depth+1,4)}\nend'
+            if kind=='each': return f'(1..{R.randint(2,6)}).each {{ |{k}|\n{g.turn(None,vs+[(k,"i",False)],depth+1,4)}\n}}'
             ty,el=R.choice([(ARR,STR),(ROWS,ARR),(RECS,REC)]); o=g.pick(vs,ty)
             if o:
                 x=g.id('x'); g.locked.append(o.split('.')[0]); fields=[(x+'.name',STR,False),(x+'.tags',ARR,False),(x+'.rows',ROWS,False)] if el==REC else []
-                b=g.stmts(vs+[(x,el,False)]+fields,depth+1,4); g.locked.pop()
+                b=g.turn(None,vs+[(x,el,False)]+fields,depth+1,4); g.locked.pop()
                 show=x if el!=REC else x+'.tags'
                 return f'{o}.each {{ |{x}|\n{b}\nputs {show}\n}}'
         if depth<3 and g.budget>0 and R.random()<.1:
@@ -96,15 +103,15 @@ class G:
             if me and R.random()<.3:
                 # The block cannot use the variable that the method changes.
                 others=[v for v in vs if v[0].split('.')[0]!=me]+[(x,STR,False)]
-                return f'{me}.each_tag! {{ |{x}|\n{g.stmts(others,depth+1,3)}\n{g.s(others)}\n}}'
+                return f'{me}.each_tag! {{ |{x}|\n{g.turn(g.s,others,depth+1,3)}\n{g.s(others)}\n}}'
             if z<.5:
                 e=g.a(vs,1); g.locked.append(e.split('.')[0].split('[')[0]); i2=vs+[(x,ARR,False),(y,STR,False)]
-                b=g.stmts(i2,depth+1,3); last=g.a(i2,1); g.locked.pop(); v=g.pick(vs,ARR,True)
+                b=g.turn(lambda vs:g.a(vs,1),i2,depth+1,3); last=g.a(i2,1); g.locked.pop(); v=g.pick(vs,ARR,True)
                 return f'{v+" = " if v else "ig2 = "}keep(@({e}), {R.randint(1,4)}) {{ |{x}, {y}|\n{b}\n{last}\n}}'
             if z<.8:
-                e=g.q(vs); g.locked.append(e.split('.')[0].split('[')[0]); b=g.stmts(vs+[(x,ARR,False)],depth+1,3); g.locked.pop()
+                e=g.q(vs); g.locked.append(e.split('.')[0].split('[')[0]); b=g.turn(lambda vs:'',vs+[(x,ARR,False)],depth+1,3); g.locked.pop()
                 return f'walk(@@({e})) {{ |{x}|\n{b}\n}}'
-            return f'begin\nguard({g.s(vs)}) {{ |{x}|\n{g.stmts(vs+[(x,STR,False)],depth+1,3)}\nputs at([{x}], 0)[99] if {g.int(vs)} % 2 == 0\n{g.s(vs)}\n}}\nrescue => e\nputs e\nend'
+            return f'begin\nguard({g.s(vs)}) {{ |{x}|\n{g.turn(g.s,vs+[(x,STR,False)],depth+1,3)}\nputs at([{x}], 0)[99] if {g.int(vs)} % 2 == 0\n{g.s(vs)}\n}}\nrescue => e\nputs e\nend'
         if depth<3 and g.budget>0 and r<.36:
             fail=R.choice(['raise '+g.s(vs),f'puts at([{g.s(vs)}, {g.s(vs)}], 0)[99]',f'puts {g.int(vs)} / 0'])
             return f'begin\n{g.stmts(vs,depth+1,3)}\n{fail} if {g.int(vs)} % 2 == 0\n{g.stmts(vs,depth+1,2)}\nrescue => e\nputs e\n{g.stmts(vs+[("e",STR,False)],depth+1,3)}\nend'
@@ -149,7 +156,7 @@ class G:
             if z<.78: return f'{h} = {{{k} => {g.a(vs)}, "z" => {g.a(vs)}}}'
             if z<.86 or g.budget<=0: return f'puts {h}.values'
             x,y=g.id('b'),g.id('b')
-            return f'{h}.each {{ |{x}, {y}|\n{g.stmts(vs+[(x,STR,False),(y,ARR,False)],min(depth+1,3),3)}\nputs {x}\nputs {y}\n}}'
+            return f'{h}.each {{ |{x}, {y}|\n{g.turn(None,vs+[(x,STR,False),(y,ARR,False)],min(depth+1,3),3)}\nputs {x}\nputs {y}\n}}'
         if R.random()<.12 and any(v[0]=='o1' for v in vs) and (g.clash or not g.locked):
             a,b=R.sample(['t1','t2'],2); z=R.random()
             if z<.2: return f'{a} = Tree.Leaf({g.a(vs)})'
@@ -161,7 +168,7 @@ class G:
             if z<.85 or g.budget<=0: return f'puts ts'
             x,y,k=g.id('b'),g.id('b'),g.id('b'); d=min(depth+1,3)
             return (f'{a} = case {a}\nwhen Leaf({x})\n{g.stmts(vs+[(x,ARR,False)],d,3)}\nputs {x}\nTree.Leaf({x} + ["l"][0...({x}.size < 9).to_s.size % 2])\n'
-                    f'when Node({x}, {y})\n{y}.each {{ |{k}|\n{g.stmts(vs+[(x,STR,False)],d,3)}\nputs {k}\n}}\nputs {x}\n{y}[0]\nend')
+                    f'when Node({x}, {y})\n{y}.each {{ |{k}|\n{g.turn(None,vs+[(x,STR,False)],d,3)}\nputs {k}\n}}\nputs {x}\n{y}[0]\nend')
         ty=R.choice([STR,STR,ARR,ARR,ARR,ROWS,REC,RECS]); v=g.pick(vs,ty,True)
         if not v: return f'puts {g.s(vs)}'
         if ty==STR: return f'{v} = {g.s(vs)}'
@@ -195,7 +202,7 @@ class G:
         me=[('self.'+n,t,True) for n,t in (('name',STR),('tags',ARR),('rows',ROWS))]+[('p',STR,False),('n','i',False)]
         m=[]
         for name in ('churn!','swap!'):
-            g.budget=14; m.append(f'def {name}(p: String, n: Int)\ni = 0\nwhile i < n\n{g.stmts([v for v in me]+[("i","i",False)],2,4)}\ni += 1\nend\n{g.stmts(me,2,2)}\nend')
+            g.budget=14; m.append(f'def {name}(p: String, n: Int)\ni = 0\nwhile i < n\ni += 1\n{g.turn(None,[v for v in me]+[("i","i",False)],2,4)}\nend\n{g.stmts(me,2,2)}\nend')
         # methods must not call each other forever
         body='\n'.join(m).replace('self.churn!','self.keep!')
         g.budget=45

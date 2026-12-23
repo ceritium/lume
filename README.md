@@ -169,6 +169,14 @@ A capital letter in the parameters is a type that each call decides:
     end
     convert(["a", "bcd"], &.size)      # => [1, 3]
 
+`next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
+a `while` or an `each`:
+
+    prices = orders.map { |o|
+      next 0 if o.free
+      o.total
+    }
+
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database, and `examples/notes` has accounts with passwords (`import
 crypto`), sessions and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. There is no TLS:
@@ -191,7 +199,7 @@ Versions that are not compatible can live in the same program: `lume add words
 
 ## Not there yet
 
-- `break`, structs whose types each use decides, channels.
+- Structs whose types each use decides, channels.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - A `map` whose block returns strings or arrays keeps the temporary values of
