@@ -76,7 +76,9 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
   turns: after 1 MB, or as much as is alive, the live values move to new memory
   and the rest is dropped (`runtime/src/evacuate.rs`). The results of a `map`
   move only once, because all of them live until it ends.
-- Arrays are copied when stored somewhere else, so two variables never alias.
+- Arrays are copied when stored somewhere else, so two variables never alias. This is why
+  there are no classes: an object that several parts of a program can change would need a
+  garbage collector, and tasks could get in each other's way.
   They are also copied when a block modifies the array it iterates over, or an
   argument modifies an earlier one.
 - `par_map` and `spawn` give each task its own arena. Memory that results point

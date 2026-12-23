@@ -29,6 +29,40 @@ puts sale.total
 
 `sale` is a copy, so the original does not change. A method that modifies its struct has to end in `!`.
 
+A function with `self.` in its name belongs to the type, like a class method in Ruby. It is how to have other ways to create one, because `new` always takes the fields:
+
+```lume
+struct Order
+  id: Int
+  total: Float
+  paid: Bool = false
+
+  def self.gift(id: Int) -> Order
+    Order.new(id, 0.0, true)
+  end
+end
+
+puts Order.gift(7)
+puts Order.gift(7) == Order.new(7, 0.0, true)
+```
+
+```output
+Order(id: 7, total: 0.0, paid: true)
+true
+```
+
+Two orders with the same fields are equal.
+
+## Why there are no classes
+
+An object of a class is something shared: whoever has it can change it for the others. A struct is not, and that gives:
+
+- **Parallel work without surprises.** Two tasks cannot get in each other's way if they cannot share something that changes.
+- **Memory without a garbage collector.** Nothing outside of a task points to what is inside, so all of its memory goes away at once when it ends.
+- **Code that says what it does.** After calling a function with `order`, your `order` is the same. What changes something has a `!`.
+
+What you lose is an object that several parts of a program change at the same time. Here a function returns the new value and you keep it, or it lives in the database. Interfaces and enums take the place of inheritance.
+
 ## Enums
 
 A value is always one of the variants, which can have fields. `case` has to cover them all: add a variant, and the compiler shows every place that forgot about it.
