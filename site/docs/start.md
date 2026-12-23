@@ -1,6 +1,12 @@
 # Get started
 
-Lume is a compiled language that reads like Ruby. There is nothing to download yet: you build it from its source, with [Rust](https://rustup.rs) and a C compiler.
+Lume is a compiled language that reads like Ruby. This installs it in `~/.local`, on Linux and on Macs with Apple silicon:
+
+```sh
+curl -fsSL https://ceritium.github.io/lume/install.sh | sh
+```
+
+With nix, `nix run github:ceritium/lume` tries it, and the flake has the package. You can also build it from its source, with [Rust](https://rustup.rs) and a C compiler:
 
 ```sh
 git clone https://github.com/ceritium/lume && cd lume
