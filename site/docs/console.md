@@ -2,7 +2,7 @@
 
 `lume` without arguments opens a console with the same compiler as your programs. It colors the code, and Tab completes names, also inside of a function that is not finished.
 
-```text
+```console
 > prices = [12, 5, 30]
 => [12, 5, 30]
 > prices.sum
@@ -10,6 +10,7 @@
 > def double(n: Int) -> Int
 .   n * 2
 . end
+=> double(n: Int) -> Int
 > double(prices[0])
 => 24
 ```

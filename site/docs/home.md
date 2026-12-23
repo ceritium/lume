@@ -60,7 +60,7 @@ puts roots.sum.to_i
 
 The console uses the same compiler as your programs. Open it with your own code loaded, look at real data and call your functions, with colors and completion.
 
-```text
+```console
 $ lume console src/console.lume
 > recent = orders(db, limit: 3)
 > recent.map(&.customer)

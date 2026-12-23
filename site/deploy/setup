@@ -1,0 +1,32 @@
+#!/bin/bash
+# Prepares a server for the site, or updates it. Run it as root, from a clone of this
+# repository, on a machine with NOTHING else: Debian 12 or Ubuntu 24.04, or newer.
+#   site/deploy/setup lume.example.com
+set -euo pipefail
+domain=${1:?the domain of the site}
+cd "$(dirname "$0")/../.."
+
+apt-get update -q
+apt-get install -qy ca-certificates curl gnupg caddy
+command -v docker > /dev/null || apt-get install -qy docker.io docker-buildx || apt-get install -qy docker.io
+curl -fsSL https://gvisor.dev/archive.key | gpg --dearmor --yes -o /usr/share/keyrings/gvisor.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor.gpg] https://storage.googleapis.com/gvisor/releases release main" > /etc/apt/sources.list.d/gvisor.list
+apt-get update -q
+apt-get install -qy runsc
+runsc install
+systemctl restart docker
+
+docker build -f site/deploy/Dockerfile --target sandbox -t lume-sandbox .
+docker build -f site/deploy/Dockerfile --target site -t lume-site-build .
+id lume-site > /dev/null 2>&1 || useradd --system --groups docker --shell /usr/sbin/nologin lume-site
+copy=$(docker create lume-site-build)
+docker cp "$copy:/lume/site/build/site" /usr/local/bin/lume-site.new
+docker rm "$copy" > /dev/null
+mv /usr/local/bin/lume-site.new /usr/local/bin/lume-site
+install -m 755 site/deploy/sandbox /usr/local/bin/lume-sandbox
+install -m 644 site/deploy/lume-site.service /etc/systemd/system/lume-site.service
+printf '%s {\n\tencode gzip\n\treverse_proxy 127.0.0.1:3000\n}\n' "$domain" > /etc/caddy/Caddyfile
+
+systemctl daemon-reload
+systemctl enable -q lume-site caddy
+systemctl restart lume-site caddy

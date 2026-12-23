@@ -36,7 +36,7 @@ http.serve(3000) { |req| handle(req) }
 
 `hello.html.elume` is HTML with Lume inside, and becomes a function of the program:
 
-```html
+```elume
 <%# locals: (name: String, tags: [String] = []) %>
 <h1>Hello <%= name %></h1>
 <% tags.each do |tag| %>
@@ -58,6 +58,8 @@ The compiler follows the HTML. A tag without its end, a local that is missing an
 assets = http.embed("../public")
 assets.file(req.path) || http.not_found
 ```
+
+The path of a request cannot leave that folder. Everything in it is public, except for the files that start with a dot, so do not keep secrets there.
 
 ## JSON
 

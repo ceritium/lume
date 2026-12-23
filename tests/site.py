@@ -1,4 +1,5 @@
-"""Every example of the documentation compiles and gives the output that it shows."""
+"""Every example of the documentation compiles and gives the output that it shows, and so
+does the session of the console."""
 import concurrent.futures, glob, os, re, subprocess, sys, tempfile
 lume = os.path.abspath("../target/release/lume")
 tmp = tempfile.mkdtemp(prefix="lume-site-")
@@ -25,6 +26,13 @@ for path in sorted(glob.glob("../site/docs/*.md")):
     with open(path) as f:
         for code, _, want in re.findall(r"```lume[^\n]*\n(.*?)```(\n\n```output\n(.*?)```)?", f.read(), re.S):
             examples.append((os.path.basename(path), code, want if _ else None))
+with open("../site/docs/console.md") as f:
+    session = re.search(r"```console\n(.*?)```", f.read(), re.S)[1]
+typed = "".join(line[2:] for line in session.splitlines(True) if line[:2] in ("> ", ". "))
+shown = "".join(line for line in session.splitlines(True) if line[:2] not in ("> ", ". "))
+r = subprocess.run([lume], input=typed, capture_output=True, text=True, timeout=60)
+if r.stdout.split("\n", 1)[1] != shown:
+    sys.exit(f"console.md: the console gives:\n{r.stdout}")
 for path in glob.glob("../site/samples/*.lume"):
     with open(path) as f:
         examples.append((os.path.basename(path), f.read(), None))

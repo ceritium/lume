@@ -1,0 +1,21 @@
+name: Playground
+on:
+  pull_request:
+    paths: ["site/**", "tests/playground.py", ".github/workflows/playground.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare a server as the real one
+        run: sudo site/deploy/setup http://localhost
+      - run: curl -sS --retry 10 --retry-connrefused -o /dev/null http://localhost/
+      - run: python3 tests/playground.py http://localhost
+      - name: No container is left
+        run: sleep 2; test -z "$(sudo docker ps -aq --filter name=lume-play)"
+      - if: failure()
+        run: sudo journalctl -u lume-site -u docker -u caddy --no-pager | tail -100
