@@ -1,12 +1,14 @@
 """Writes the site as files, for a server that cannot run programs, such as GitHub Pages.
 It has no playground.  python3 site/pages.py FOLDER [BASE], where BASE is a path as /lume"""
-import os, re, shutil, subprocess, sys, time, urllib.error, urllib.request
+import os, re, shutil, socket, subprocess, sys, time, urllib.error, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
 lume = os.path.join(here, "../target/release/lume")
 out = os.path.abspath(sys.argv[1])
 base = sys.argv[2].rstrip("/") if len(sys.argv) > 2 else ""
-port = os.environ.get("PORT", "4877")
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    port = str(s.getsockname()[1])
 
 
 def get(path):
