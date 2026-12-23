@@ -1784,11 +1784,25 @@ impl<'a> Checker<'a> {
             let v = has_value(v);
             return Ok(if op == "!=" { v } else { t(Ty::Bool, line, TKind::Not(bx(v))) });
         }
-        let (mut a, mut b) = (self.expr(a, None)?, self.expr(b, None)?);
+        let mut a = self.expr(a, None)?;
+        let equal = matches!(op, "==" | "!=");
+        let like = Some(a.ty.clone()).filter(|_| equal);
+        let mut b = self.expr(b, like.as_ref())?;
         if a.ty == Ty::Int && b.ty == Ty::Float {
             a = to_float(a);
         } else if a.ty == Ty::Float && b.ty == Ty::Int {
             b = to_float(b);
+        }
+        if equal && !a.ty.no_value() {
+            // An optional can be compared with a value that is there.
+            if let Ok(same) = self.coerce(b.clone(), &a.ty) {
+                b = same;
+            } else if let Ok(same) = self.coerce(a.clone(), &b.ty) {
+                a = same;
+            }
+            if a.ty == b.ty && !a.ty.no_value() {
+                return Ok(t(Ty::Bool, line, TKind::Bin(op, bx(detach(a, [&b])), bx(b))));
+            }
         }
         not_nil(&a.ty, line)?;
         not_nil(&b.ty, line)?;
@@ -1803,7 +1817,6 @@ impl<'a> Checker<'a> {
         let fine = a.ty == b.ty
             && match a.ty {
                 Ty::Int | Ty::Float => true,
-                Ty::Bool => matches!(op, "==" | "!="),
                 Ty::Str => compares || op == "+",
                 _ => false,
             };

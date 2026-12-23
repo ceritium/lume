@@ -153,3 +153,7 @@ interface Priced\ndef price -> Float\nend\ninterface B\ndef name -> String\nend\
 interface Priced\ndef price -> Float\nend\ndef f(a: Priced, b: Priced)\nend\nstruct A\nprice: Float\nend\nstruct B\nprice: Float\nend\nf(A.new(1.0), B.new(1.0))~expected A, found B
 interface Priced\ndef price -> Float\nend\ndef f -> Priced\nnil\nend~no parameter of 'f' says what Priced is
 interface A\ndef x(o: Nope) -> Int\nend~line 2: unknown type Nope
+puts [1] == ["a"]~expected Int, found String
+puts "a" == 1~cannot use '==' with String and Int
+puts [1] < [2]~cannot use '<' with [Int] and [Int]
+puts nil == nil~this is never nil

@@ -85,6 +85,8 @@ needs a type: `ages: {String => Int} = {}`. They keep the order of insertion.
 
 ## Strings and arrays
 
+`==` compares the whole value, also of arrays, hashes, structs and enums.
+
     page = <<~HTML
       <h1>#{title.escape_html}</h1>
     HTML

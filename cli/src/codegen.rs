@@ -26,6 +26,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_harvest", &[PTR, PTR, PTR, PTR], &[]),
     ("rt_copy", &[PTR, PTR, PTR], &[]),
     ("rt_buf_value", &[PTR, PTR, PTR, I64], &[]),
+    ("rt_equal", &[PTR, PTR, PTR], &[I64]),
     ("rt_array_new", &[PTR, I64, I64], &[PTR]),
     ("rt_array_grow", &[PTR, PTR, I64], &[]),
     ("rt_array_copy", &[PTR, PTR, I64], &[PTR]),
@@ -1111,8 +1112,40 @@ impl<M: Module> Gen<'_, '_, M> {
             }
         }
     }
+    /// Are two values equal, with everything inside of them?
+    fn same(&mut self, ty: &Ty, x: &[Value], y: &[Value]) -> Value {
+        let v = match ty {
+            Ty::Int | Ty::Bool => self.b.ins().icmp(IntCC::Equal, x[0], y[0]),
+            Ty::Float => self.b.ins().fcmp(FloatCC::Equal, x[0], y[0]),
+            Ty::Str => return self.rt("rt_str_eq", &[x[0], y[0]]).unwrap(),
+            Ty::Struct(_, fields) | Ty::Tuple(fields) => {
+                let mut all = self.int(1);
+                let mut at = 0;
+                for (_, ty) in fields {
+                    let to = at + ty.slots();
+                    let same = self.same(ty, &x[at..to], &y[at..to]);
+                    all = self.b.ins().band(all, same);
+                    at = to;
+                }
+                return all;
+            }
+            _ => {
+                let shape = self.str_lit(&describe(ty));
+                let (p, q) = (self.slot(8 * x.len() as u32), self.slot(8 * y.len() as u32));
+                self.store_all(x, p, 0);
+                self.store_all(y, q, 0);
+                return self.rt("rt_equal", &[shape, p, q]).unwrap();
+            }
+        };
+        self.bool(v)
+    }
     fn binary(&mut self, op: &str, a: &TExpr, b: &TExpr, line: u32) -> Value {
         let safe_div = matches!(b.kind, TKind::Int(n) if n != 0 && n != -1);
+        if !matches!(a.ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+            let (x, y) = (self.expr(a), self.expr(b));
+            let same = self.same(&a.ty, &x, &y);
+            return if op == "==" { same } else { self.b.ins().bxor_imm_s(same, 1) };
+        }
         let (x, y) = (self.expr(a)[0], self.expr(b)[0]);
         let cc = match op {
             "==" => IntCC::Equal,

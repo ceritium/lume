@@ -13,8 +13,8 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 
 - The type is `{String => Int}` and the literal `{"a" => 1}`. `=>` tells them
   apart from tuples. `{}` is an empty hash and needs a declared type.
-- Keys are `Int` or `String`. Other types would need equality and hashing for
-  every type, which nothing asks for yet.
+- Keys are `Int` or `String`. Other types would need hashing for every type, which
+  nothing asks for yet.
 - `h[key]` is an optional. `h[key] = value` adds or replaces.
 - They keep the order of insertion, as in Ruby.
 - They are values: assigning one copies it.
@@ -166,12 +166,21 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   `http.logged(req) { with_user(req) { |user| ... } }`.
 - `raise` without a message, inside of a rescue, repeats the error with its line.
 
+## Equality
+
+- `==` compares the whole value, whatever its type: two arrays, structs, enums or
+  hashes are equal when everything inside of them is. The order of the keys of a
+  hash does not matter.
+- Only values of the same type can be compared, except an optional with a value
+  that is there: `xs.first == 3`.
+- A `T` has it too, because every value does. There is no way to change it.
+
 ## Types that each call decides
 
 - In the signature of a function, a capital letter that is not the name of a type
   stands for any type. The arguments decide it, and then what the block returns.
 - The function is checked once for any type, so a `T` can only be stored, passed,
-  returned and shown. It is compiled once for each type that calls it, which keeps
+  returned, compared with `==` and shown. It is compiled once for each type that calls it, which keeps
   values without boxes, at the price of more code.
 - A block without a value makes its `T` nothing, so `db.transaction { ... }` works
   with and without a result.

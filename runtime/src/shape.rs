@@ -1,6 +1,7 @@
 //! The shape of a type, which the compiler describes with a string. See `describe`
 //! in its codegen.rs.
-use crate::{str_ref, Array, Ctx};
+use crate::hash::rt_hash_find;
+use crate::{str_ref, Array, Ctx, Hash};
 use std::fmt::Write;
 
 /// How many values can be inside of others when they are read, written or shown.
@@ -189,4 +190,68 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
 pub unsafe extern "C" fn rt_buf_value(ctx: &mut Ctx, shape: *const usize, value: *const u64, limit: i64) {
     let all = Shapes::new(shape);
     show(&all, &all.main, value, limit as usize, 0, ctx.buf());
+}
+
+/// Lists that are very deep wait in `later` instead of using more stack.
+unsafe fn equal<'s, 'a>(all: &'s Shapes<'a>, shape: &'s Shape<'a>, mut a: *const u64, mut b: *const u64, depth: usize, later: &mut Vec<(&'s Shape<'a>, u64, u64)>) -> bool {
+    let shape = all.get(shape);
+    match shape {
+        Shape::Int | Shape::Bool => *a == *b,
+        Shape::Float => f64::from_bits(*a) == f64::from_bits(*b),
+        Shape::Str => str_ref(*a as *const usize) == str_ref(*b as *const usize),
+        Shape::Range => *a == *b && *a.add(1) == *b.add(1),
+        Shape::Opt(t) => *a == *b && (*a == 0 || equal(all, t, a.add(1), b.add(1), depth, later)),
+        Shape::Array(_) | Shape::Hash(..) if depth > DEEPEST => {
+            later.push((shape, *a, *b));
+            true
+        }
+        Shape::Array(t) => {
+            let (x, y, slots) = (&*(*a as *const Array), &*(*b as *const Array), t.slots());
+            x.len == y.len && (0..x.len).all(|i| equal(all, t, x.data.add(i * slots), y.data.add(i * slots), depth + 1, later))
+        }
+        // The order of the keys does not matter.
+        Shape::Hash(text, t) => {
+            let (x, y, slots) = (&*(*a as *const Array), &*(*b as *const Hash), 1 + t.slots());
+            x.len == (*(*b as *const Array)).len
+                && (0..x.len).all(|i| {
+                    let e = x.data.add(i * slots);
+                    let found = rt_hash_find(y, *e, *text as i64, slots as i64);
+                    !found.is_null() && equal(all, t, e.add(1), found.add(1), depth + 1, later)
+                })
+        }
+        Shape::Enum(_, _, variants) => {
+            *a == *b && {
+                let ((_, fields, x), (_, _, y)) = (variant(variants, a), variant(variants, b));
+                let mut at = 0;
+                fields.iter().all(|(_, t)| {
+                    at += t.slots();
+                    let from = at - t.slots();
+                    equal(all, t, x.as_ptr().add(from), y.as_ptr().add(from), depth, later)
+                })
+            }
+        }
+        Shape::Fields(..) | Shape::Tuple(_) => {
+            let types: Vec<&Shape> = match shape {
+                Shape::Fields(_, fields) => fields.iter().map(|f| &f.1).collect(),
+                Shape::Tuple(items) => items.iter().collect(),
+                _ => vec![],
+            };
+            types.into_iter().all(|t| {
+                let same = equal(all, t, a, b, depth, later);
+                (a, b) = (a.add(t.slots()), b.add(t.slots()));
+                same
+            })
+        }
+        Shape::Rec(..) => unreachable!(),
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_equal(shape: *const usize, a: *const u64, b: *const u64) -> i64 {
+    let all = Shapes::new(shape);
+    let mut later = vec![];
+    let mut same = equal(&all, &all.main, a, b, 0, &mut later);
+    while let (true, Some((shape, a, b))) = (same, later.pop()) {
+        same = equal(&all, shape, &a, &b, 0, &mut later);
+    }
+    same as i64
 }
