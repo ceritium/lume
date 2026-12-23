@@ -1,0 +1,125 @@
+# The basics
+
+## Values
+
+There are `Int`, `Float`, `String`, `Bool` and `nil`. A variable gets its type from its first value and keeps it.
+
+```lume
+count = 3
+price = 2.5
+puts count * 2
+puts 7 / 2
+puts price * count.to_f
+puts 1_000_000
+puts count > 2 && price < 3.0
+```
+
+```output
+6
+3
+7.5
+1000000
+true
+```
+
+## Strings
+
+They are immutable: methods return a new one. `#{ }` puts a value inside.
+
+```lume
+city = "  Santiago  ".strip
+puts "#{city} has #{city.size} letters"
+puts city.upcase
+puts city[0..2]
+puts "a,b,c".split(",")
+puts "42".to_i || 0
+puts <<~TEXT
+  A longer text,
+    with its lines.
+TEXT
+```
+
+```output
+Santiago has 8 letters
+SANTIAGO
+San
+["a", "b", "c"]
+42
+A longer text,
+  with its lines.
+
+```
+
+`to_i` and `to_f` return `nil` for a text that is not a number, so you have to say what happens then.
+
+## Functions
+
+The last expression is the result. Parameters can have a value for when nobody gives one, and arguments go in order or by name.
+
+```lume
+def greet(name: String, greeting: String = "Hello") -> String
+  "#{greeting}, #{name}"
+end
+
+puts greet("Ana")
+puts greet("Ana", greeting: "Good morning")
+```
+
+```output
+Hello, Ana
+Good morning, Ana
+```
+
+Parameters are read-only.
+
+## Conditions
+
+`if` and `case` are expressions: they have a value.
+
+```lume
+def about(code: Int) -> String
+  case code
+  when 200, 201 then "ok"
+  when 400..499 then "client error"
+  else "other"
+  end
+end
+
+puts about(404)
+size = 12
+kind = if size > 10 then "large" else "small" end
+puts kind
+puts "even" if size % 2 == 0
+```
+
+```output
+client error
+large
+even
+```
+
+## Loops
+
+```lume
+3.times { |i| puts i }
+n = 100
+while n > 10
+  n = n / 2
+end
+puts n
+(1..10).each do |i|
+  next if i % 2 == 0
+  break if i > 5
+  puts "odd #{i}"
+end
+```
+
+```output
+0
+1
+2
+6
+odd 1
+odd 3
+odd 5
+```

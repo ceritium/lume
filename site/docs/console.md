@@ -1,0 +1,33 @@
+# The console
+
+`lume` without arguments opens a console with the same compiler as your programs. It colors the code, and Tab completes names, also inside of a function that is not finished.
+
+```text
+> prices = [12, 5, 30]
+=> [12, 5, 30]
+> prices.sum
+=> 47
+> def double(n: Int) -> Int
+.   n * 2
+. end
+> double(prices[0])
+=> 24
+```
+
+Errors never close it, and Ctrl+C stops the code that is running. `:help` lists its commands.
+
+## With your program
+
+```sh
+lume console src/console.lume
+```
+
+It runs the file and leaves you with its variables, functions and types. Put there what you need to look at your data:
+
+```ruby
+require "./model"
+import sql
+db = sql.open("sqlite:shop.db")
+```
+
+This also works in production, next to a program that is running. For SQLite, `db.exec("pragma query_only = on")` in a connection keeps you from changing anything by accident.

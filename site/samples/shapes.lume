@@ -1,0 +1,15 @@
+enum Shape
+  Circle(radius: Float)
+  Square(side: Float)
+
+  def area -> Float
+    case self
+    when Circle(r) then 3.14 * r * r
+    when Square(s) then s * s
+    end
+  end
+end
+
+shapes = [Shape.Circle(1.0), Shape.Square(3.0)]
+areas = shapes.par_map(&.area)
+puts "Total: #{areas.sum}"

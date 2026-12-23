@@ -1,0 +1,8 @@
+<%# locals: (sample: String) %>
+<%= render "layout", title: "Lume playground", kind: "play" do %>
+<main>
+  <h1>Playground</h1>
+  <p>Change the program and press Run, or Ctrl+Enter. It has 5 seconds, and no access to the network.</p>
+  <%= render "editor", code: sample %>
+</main>
+<% end %>

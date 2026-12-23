@@ -1,0 +1,16 @@
+<%# locals: (page: Page, pages: [Page], body: String, after: Page?) %>
+<%= render "layout", title: "#{page.title} - Lume", kind: "docs" do %>
+<div class="shelf">
+  <nav class="index" aria-label="Documentation">
+    <% pages.each do |p| %>
+      <a class="<% if p.slug == page.slug %>here<% end %>" href="/docs/<%= p.slug %>"><%= p.title %></a>
+    <% end %>
+  </nav>
+  <main>
+    <%== body %>
+    <% if after %>
+      <p class="after">Next: <a href="/docs/<%= after.slug %>"><%= after.title %></a></p>
+    <% end %>
+  </main>
+</div>
+<% end %>

@@ -1,0 +1,34 @@
+"""Every example of the documentation compiles and gives the output that it shows."""
+import concurrent.futures, glob, os, re, subprocess, sys, tempfile
+lume = os.path.abspath("../target/release/lume")
+tmp = tempfile.mkdtemp(prefix="lume-site-")
+
+
+def check(example):
+    name, code, want = example
+    folder = tempfile.mkdtemp(dir=tmp)
+    file = f"{folder}/main.lume"
+    with open(file, "w") as f:
+        f.write(code)
+    command = [lume, "build", file, "-o", f"{folder}/main"] if want is None else [lume, "run", "main.lume"]
+    r = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+    if want is None:
+        return None if r.returncode == 0 else f"{name}: {code}{r.stdout}"
+    style = subprocess.run([lume, "fmt", "-"], input=code, capture_output=True, text=True).stdout
+    if style != code:
+        return f"{name}: is not in the style of lume fmt, which is:\n{style}"
+    return None if r.stdout == want else f"{name}: {code}--- got:\n{r.stdout}--- want:\n{want}"
+
+
+examples = []
+for path in sorted(glob.glob("../site/docs/*.md")):
+    with open(path) as f:
+        for code, _, want in re.findall(r"```lume[^\n]*\n(.*?)```(\n\n```output\n(.*?)```)?", f.read(), re.S):
+            examples.append((os.path.basename(path), code, want if _ else None))
+for path in glob.glob("../site/samples/*.lume"):
+    with open(path) as f:
+        examples.append((os.path.basename(path), f.read(), None))
+with concurrent.futures.ThreadPoolExecutor(4) as pool:
+    bad = [b for b in pool.map(check, examples) if b]
+print("\n".join(bad))
+sys.exit(bool(bad) or len(examples) < 20)

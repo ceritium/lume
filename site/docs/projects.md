@@ -1,0 +1,46 @@
+# Projects and packages
+
+```sh
+lume new shop && cd shop
+lume run
+lume test
+lume build        # creates build/shop
+```
+
+`lume.toml` says which packages a project uses, and `lume.lock` the exact commit of each one.
+
+## Several files
+
+`require "./orders"` adds another file, from the folder of the one that asks for it. It is as if its code were there.
+
+## Tests
+
+`lume test` runs the files of the folder `tests`:
+
+```ruby
+require "../src/orders"
+
+test "adds the prices" do
+  assert total(orders) == 12.5
+end
+```
+
+When a comparison fails, it shows both values.
+
+## Packages
+
+A package is a git repository with a `src/lib.lume`.
+
+```sh
+lume add greet --git https://github.com/you/greet
+lume new words --lib       # to write yours
+lume publish               # pushes a tag with its version
+```
+
+`import greet` then gives you `greet.name`. Names of packages never mix with yours, and versions that are not compatible can live in the same program.
+
+`lume add words`, only with the name, looks in an index that is still empty.
+
+## One style
+
+`lume fmt` writes all your files in the only style there is. It has no options, so there is nothing to discuss. `lume fmt --check` is for continuous integration.
