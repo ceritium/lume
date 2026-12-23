@@ -53,6 +53,9 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_error_line", &[PTR], &[I64]),
     ("rt_buf_depth", &[PTR], &[I64]),
     ("rt_rescue", &[PTR, I64], &[PTR]),
+    ("rt_to_json", &[PTR, PTR, PTR, I64, PTR], &[I64]),
+    ("rt_from_json", &[PTR, PTR, PTR, I64, PTR], &[I64]),
+    ("rt_from_rows", &[PTR, PTR, PTR, I64, PTR], &[I64]),
     ("rt_serve", &[PTR, I64, PTR, I64, PTR, PTR], &[I64]),
     ("rt_parallel", &[PTR, I64, PTR, PTR, I64, I64], &[I64]),
 ];
@@ -121,6 +124,35 @@ fn layout(ty: &Ty) -> String {
         Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(layout).collect::<String>()),
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
         _ => ".".repeat(ty.slots()),
+    }
+}
+
+/// The type for the functions that convert JSON and rows. See `Shape` in the
+/// runtime's json.rs.
+fn describe(ty: &Ty) -> String {
+    let fields = |f: &[(Option<String>, Ty)]| {
+        let all: String = f.iter().map(|(n, t)| format!("{}:{}", n.as_deref().unwrap_or(""), describe(t))).collect();
+        format!("({all})")
+    };
+    match ty {
+        Ty::Int => "i".into(),
+        Ty::Float => "f".into(),
+        Ty::Bool => "b".into(),
+        Ty::Str => "s".into(),
+        Ty::Opt(t) => format!("?{}", describe(t)),
+        Ty::Array(t) => format!("[{}", describe(t)),
+        Ty::Hash(k, v) => format!("{{{}{}", describe(k), describe(v)),
+        Ty::Tuple(t) if t.iter().any(|t| t.0.is_none()) => format!("<{}>", t.iter().map(|t| describe(&t.1)).collect::<String>()),
+        Ty::Tuple(t) | Ty::Struct(_, t) => fields(t),
+        Ty::Enum(_, variants) => {
+            let places = payload(variants).1;
+            let one = |((name, f), at): (&(String, Vec<(Option<String>, Ty)>), &Vec<usize>)| {
+                let at: Vec<String> = at.iter().map(usize::to_string).collect();
+                format!("{name}@{};{}", at.join(","), fields(f))
+            };
+            format!("|{};{}|", ty.slots(), variants.iter().zip(&places).map(one).collect::<String>())
+        }
+        _ => unreachable!("{ty}"),
     }
 }
 
@@ -1180,6 +1212,23 @@ impl<M: Module> Gen<'_, '_, M> {
                 let (is_str, slots) = self.hash_shape(&p.ty);
                 self.rt("rt_hash_remove", &[h, entry, is_str, slots]);
                 old
+            }
+            TKind::Convert(symbol, a) => {
+                let vals = self.expr(a);
+                let to_json = *symbol == "rt_to_json";
+                let shape = describe(if to_json { &a.ty } else { &e.ty });
+                let (shape, out) = (self.str_lit(&shape), self.slot(8 * e.ty.slots().max(1) as u32));
+                let value = if to_json {
+                    let p = self.slot(8 * vals.len().max(1) as u32);
+                    self.store_all(&vals, p, 0);
+                    p
+                } else {
+                    vals[0]
+                };
+                let line = self.int(e.line as i64);
+                let status = self.rt_ctx(symbol, &[shape, value, line, out]).unwrap();
+                self.check_status(status);
+                self.load_all(&e.ty, out, 0)
             }
             TKind::Native(symbol, args) => {
                 let args = self.all(args);

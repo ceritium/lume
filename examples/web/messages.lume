@@ -14,7 +14,5 @@ def add_message(db: sql.Db, m: Message)
   db.exec("insert into messages (name, text, at) values ($1, $2, $3)", m.name, m.text, m.at)
 end
 def load_messages(db: sql.Db) -> [Message]
-  db.query("select * from messages order by at desc limit 100").map { |row|
-    Message.new(row["name"] || "", row["text"] || "", row["at"] || "")
-  }
+  [Message].from_rows(db.query("select * from messages order by at desc limit 100"))
 end

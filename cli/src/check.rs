@@ -251,6 +251,8 @@ pub enum TKind {
     HashDelete(Place, Box<TExpr>),
     /// A function of the runtime from `natives.rs`.
     Native(&'static str, Vec<TExpr>),
+    /// To or from JSON, or from the rows of a query.
+    Convert(&'static str, Box<TExpr>),
     /// A function of the runtime that makes an array from the elements of others.
     NewArray(&'static str, Vec<TExpr>),
     /// Structs and tuples: the fields one after another.
@@ -1734,6 +1736,13 @@ impl<'a> Checker<'a> {
                 return self.call_def(line, full, args, block);
             }
         }
+        if let ("from_json" | "from_rows" | "from_row", Some(ty), [(None, e)], None) = (name, type_named(recv), args, block) {
+            let ty = self.ty(&ty, line)?;
+            let defined = matches!(&recv.kind, Kind::Const(n) if self.prog.defs.contains_key(&format!("{}.{name}", self.full(n, line))));
+            if !defined {
+                return self.convert(line, name, ty, e);
+            }
+        }
         if let Kind::Const(n) = &recv.kind {
             let short = n;
             let n = &self.full(n, line);
@@ -1803,6 +1812,12 @@ impl<'a> Checker<'a> {
                 let (ret, key, all) = self.call_with(line, &key, name, vec![r], None, args, block)?;
                 return ok(ret, TKind::Call(key, detach_all(all)));
             }
+        }
+        if name == "to_json" && args.is_empty() && block.is_none() {
+            if let Some(bad) = no_json(&r.ty) {
+                return err(line, format!("{bad} cannot be written as JSON"));
+            }
+            return ok(Ty::Str, TKind::Convert("rt_to_json", bx(r)));
         }
         if name == "to_s" && args.is_empty() && !matches!(r.ty, Ty::Nil | Ty::Never) {
             return ok(Ty::Str, TKind::ToStr(bx(r)));
@@ -1903,6 +1918,20 @@ impl<'a> Checker<'a> {
         let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
         all.extend(self.args(line, n.name, &params, args, false, &mut Types::new())?);
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
+    }
+    fn convert(&mut self, line: u32, name: &str, ty: Ty, from: &Expr) -> Res<TExpr> {
+        if let Some(bad) = no_json(&ty) {
+            return err(line, format!("{bad} cannot be read with {name}"));
+        }
+        let row = Ty::Hash(bx2(Ty::Str), bx2(Ty::Str));
+        let (symbol, want) = match (name, &ty) {
+            ("from_json", _) => ("rt_from_json", Ty::Str),
+            ("from_row", Ty::Struct(..)) => ("rt_from_rows", row),
+            ("from_rows", Ty::Array(t)) if matches!(**t, Ty::Struct(..)) => ("rt_from_rows", Ty::Array(bx2(row))),
+            _ => return err(line, "rows become structs: use Order.from_row(row) or [Order].from_rows(rows)"),
+        };
+        let from = self.want(from, &want)?;
+        Ok(t(ty, line, TKind::Convert(symbol, bx(from))))
     }
     fn sort(&self, first: TExpr, a: TExpr, keys: TExpr) -> Res<TExpr> {
         let (ty, line) = (a.ty.clone(), a.line);
@@ -2075,6 +2104,30 @@ fn unwrap(e: TExpr) -> TExpr {
         _ => e,
     }
 }
+fn bx2(t: Ty) -> Box<Ty> {
+    Box::new(t)
+}
+/// `Order`, `[Order]` or `{String => Order}` in the place of a value.
+fn type_named(e: &Expr) -> Option<TypeAst> {
+    Some(match &e.kind {
+        Kind::Const(n) => TypeAst::Name(n.clone()),
+        Kind::Array(items) if items.len() == 1 => TypeAst::Array(Box::new(type_named(&items[0])?)),
+        Kind::Hash(items) if items.len() == 1 => TypeAst::Hash(Box::new(type_named(&items[0].0)?), Box::new(type_named(&items[0].1)?)),
+        _ => return None,
+    })
+}
+/// The part of a type that JSON does not have.
+fn no_json(ty: &Ty) -> Option<&Ty> {
+    match ty {
+        Ty::Int | Ty::Float | Ty::Bool | Ty::Str => None,
+        Ty::Array(t) | Ty::Opt(t) | Ty::Hash(_, t) => no_json(t),
+        Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().find_map(|t| no_json(&t.1)),
+        // The name of the variant takes that place.
+        Ty::Enum(_, v) if v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty),
+        Ty::Enum(_, v) => v.iter().flat_map(|v| &v.1).find_map(|t| no_json(&t.1)),
+        _ => Some(ty),
+    }
+}
 fn has_value(e: TExpr) -> TExpr {
     t(Ty::Bool, e.line, TKind::Field(bx(e), 0))
 }
@@ -2178,7 +2231,7 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
             allocs = true;
             escapes.insert(*v);
         }
-        TKind::Hash(_) | TKind::HashDelete(..) | TKind::NewArray(..) => allocs = true,
+        TKind::Hash(_) | TKind::HashDelete(..) | TKind::NewArray(..) | TKind::Convert(..) => allocs = true,
         TKind::Native(..) => allocs |= x.ty.heap(),
         TKind::Parallel(..) => allocs = true,
         TKind::Str(parts) => allocs |= parts.iter().any(|p| matches!(p, TStr::Code(_))),
@@ -2344,7 +2397,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(r, f);
         }
         TKind::Field(a, _) | TKind::Slots(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
-        TKind::Raise(a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
+        TKind::Raise(a) | TKind::Convert(_, a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Size(a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
         TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Local(_) | TKind::Clock => {}
     }

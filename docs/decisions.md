@@ -116,8 +116,8 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   opens a database. Nothing is added to the runtime or to other programs, but the
   machine that runs the binary needs the library.
 - Rows are `{String => String}`, as text. A column that is null is not in its
-  row, because the values of a hash cannot be optional. Reading rows into structs
-  is left for when JSON needs the same.
+  row, because the values of a hash cannot be optional. `[Order].from_rows(rows)` makes
+  structs of them, and reads columns with JSON when a field is not a simple value.
 - A `Db` holds a number, so copying it is not aliasing: the connections are
   outside of the memory of the language, as files are. Up to 10 are shared by all
   the tasks, and a query waits 5 seconds for a free one.
@@ -165,3 +165,17 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   with and without a result.
 - Only functions have them. Structs need more design, together with interfaces,
   which could be a `T` that must have some methods.
+
+## JSON
+
+- Every value has `to_json`, and types have `from_json`: `Order.from_json(text)`,
+  `[Order].from_json(text)`. There is nothing to import or to declare, because the
+  compiler knows the fields.
+- Reading checks everything: a missing field, another type or an `Int` that does
+  not fit are errors that say where, such as `items[1].price`. Only optional
+  fields can be missing. Fields that the struct does not have are ignored.
+- A variant with fields is an object with its name in `type`, and one without
+  them is its name as a string.
+- `<` is written as `\u003c`, so JSON can go inside of a page.
+- JSON of unknown shape needs types that contain themselves, which Lume does not
+  have yet.

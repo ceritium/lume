@@ -1,0 +1,13 @@
+# Values that are read from JSON, one of which stays.
+struct Job
+  id: Int
+  tags: [String]
+end
+last = Job.new(0, ["none"])
+i = 0
+while i < 200_000
+  job = Job.from_json("{\"id\": #{i}, \"tags\": [\"a#{i}\", \"b\"]}")
+  last = job if i % 3 == 0
+  i += job.to_json.size - job.to_json.size + 1
+end
+puts last.tags.size
