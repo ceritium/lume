@@ -41,9 +41,12 @@ pub enum StrTok {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
-    tok: Tok,
+    pub tok: Tok,
     line: u32,
-    space: bool,
+    pub space: bool,
+    /// Its characters in the source, for `lume fmt`.
+    pub start: usize,
+    pub end: usize,
 }
 
 const OPS: &[&str] = &[
@@ -143,7 +146,8 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             }
         }
         let ch = c[i];
-        let mut push = |tok, line, space| out.push(Token { tok, line, space });
+        let from = i;
+        let mut push = |tok, line, space, end| out.push(Token { tok, line, space, start: from, end });
         if ch == '\n' {
             // A line that starts with `.name` continues the previous one.
             let mut j = i;
@@ -151,7 +155,7 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
                 j += 1;
             }
             if !(at(j) == '.' && at(j + 1) != '.') {
-                push(Tok::Newline, line, space);
+                push(Tok::Newline, line, space, i);
             }
             line += 1;
             i += 1;
@@ -189,7 +193,7 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             } else {
                 Tok::Int(text.parse().or_else(|_| err(line, format!("{text} does not fit in Int")))?)
             };
-            push(tok, line, space);
+            push(tok, line, space, i);
             space = false;
         } else if ch.is_alphabetic() || ch == '_' {
             let start = i;
@@ -200,7 +204,7 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
                 i += 1;
             }
             let text: String = c[start..i].iter().collect();
-            push(if ch.is_uppercase() { Tok::Const(text) } else { Tok::Ident(text) }, line, space);
+            push(if ch.is_uppercase() { Tok::Const(text) } else { Tok::Ident(text) }, line, space, i);
             space = false;
         } else if ch == '<' && at(i + 1) == '<' && at(i + 2) == '~' && at(i + 3).is_uppercase() {
             if after.is_some() {
@@ -215,18 +219,18 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             let next = (i..c.len()).find(|i| c[*i] == '\n').map_or(c.len(), |i| i + 1);
             let (body, end) = heredoc(&c, next, &name, line)?;
             after = Some((end, c[next - 1..end].iter().filter(|c| **c == '\n').count() as u32));
-            push(Tok::Str(text(&body, 0, &mut (line + 1), false)?.0), line, space);
+            push(Tok::Str(text(&body, 0, &mut (line + 1), false)?.0), line, space, i);
             space = false;
         } else if ch == '"' {
             let start_line = line;
             let (parts, end) = text(&c, i + 1, &mut line, true)?;
             i = end + 1;
-            push(Tok::Str(parts), start_line, space);
+            push(Tok::Str(parts), start_line, space, i);
             space = false;
         } else {
             for op in OPS {
                 if op.chars().enumerate().all(|(k, o)| at(i + k) == o) {
-                    push(if *op == ";" { Tok::Newline } else { Tok::Op(op) }, line, space);
+                    push(if *op == ";" { Tok::Newline } else { Tok::Op(op) }, line, space, i + op.len());
                     i += op.len();
                     space = false;
                     continue 'next;
@@ -235,8 +239,8 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             return err(line, format!("unexpected character '{ch}'"));
         }
     }
-    out.push(Token { tok: Tok::Newline, line, space: true });
-    out.push(Token { tok: Tok::Eof, line, space: true });
+    out.push(Token { tok: Tok::Newline, line, space: true, start: i, end: i });
+    out.push(Token { tok: Tok::Eof, line, space: true, start: i, end: i });
     Ok(out)
 }
 
@@ -389,10 +393,12 @@ pub struct Parser {
     pos: usize,
     /// The functions that give the values of parameters and fields without one.
     defaults: Vec<Def>,
+    /// In `test name do`, the block is for `test`.
+    command: bool,
 }
 
 pub fn parse(src: &str, file: u32) -> Res<File> {
-    let mut p = Parser { toks: lex(src, file << lume_runtime::LINE_BITS | 1)?, pos: 0, defaults: vec![] };
+    let mut p = Parser { toks: lex(src, file << lume_runtime::LINE_BITS | 1)?, pos: 0, defaults: vec![], command: false };
     let mut file = File::default();
     loop {
         p.newlines();
@@ -1005,6 +1011,12 @@ impl Parser {
         self.postfix()
     }
     fn args(&mut self, close: Option<&str>) -> Res<Vec<(Option<String>, Expr)>> {
+        let outside = std::mem::replace(&mut self.command, close.is_none());
+        let args = self.args_until(close);
+        self.command = outside;
+        args
+    }
+    fn args_until(&mut self, close: Option<&str>) -> Res<Vec<(Option<String>, Expr)>> {
         let mut args = vec![];
         loop {
             if let Some(c) = close {
@@ -1089,7 +1101,9 @@ impl Parser {
                 self.expect(",")?;
             }
         }
+        let outside = std::mem::replace(&mut self.command, false);
         let body = self.body(&[stop])?;
+        self.command = outside;
         self.next();
         Ok(Some(Block { params, body }))
     }
@@ -1172,7 +1186,7 @@ impl Parser {
                     out.push(match p {
                         StrTok::Lit(s) => StrPart::Lit(s),
                         StrTok::Code(toks) => {
-                            let mut p = Parser { toks, pos: 0, defaults: vec![] };
+                            let mut p = Parser { toks, pos: 0, defaults: vec![], command: false };
                             let e = p.expr()?;
                             p.end_of_statement()?;
                             StrPart::Code(e)
@@ -1256,7 +1270,7 @@ impl Parser {
                 }
                 _ => {
                     let name = self.ident("an expression")?;
-                    if self.is_op("(") && !self.space() || self.is_op("{") {
+                    if self.is_op("(") && !self.space() || self.is_op("{") || self.is_kw("do") && !self.command {
                         let (args, block) = self.call_rest()?;
                         return e(Kind::Call { recv: None, name, args, block });
                     }

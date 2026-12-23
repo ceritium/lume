@@ -100,10 +100,10 @@ if m
 end
 puts "#{m} #{other} #{taken}"
 puts size(m, if m then 1 else 0 end)
-puts size(m, (1..2).sum { |k|
+puts size(m, (1..2).sum do |k|
   m = nil
   k
-})
+end)
 puts m
 
 # a loop that replaces optionals and allocates more than 1 MB

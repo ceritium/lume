@@ -121,12 +121,12 @@ in `!`. `cli/src/natives.rs` lists those of strings.
 available, and its functions and types are used as `http.name`:
 
     import http
-    http.serve(3000) { |req|
+    http.serve(3000) do |req|
       case req.path
       when "/" then http.html("<h1>Hello #{(req.query["name"] || "you").escape_html}</h1>")
       else http.static("public", req.path) || http.not_found
       end
-    }
+    end
 
     import sql
     db = sql.open("sqlite:shop.db")     # or postgres://user@host/shop
@@ -156,9 +156,9 @@ Functions can take a block, which is also how to wrap requests:
       user = db.first("select * from users where token = $1", req.cookie("token"))
       if user then yield user else http.redirect("/login") end
     end
-    http.serve(3000) { |req|
+    http.serve(3000) do |req|
       http.logged(req) { with_user(req, db) { |user| home(user) } }
-    }
+    end
 
 The files of a form with `enctype="multipart/form-data"` are temporary until the
 program saves them:
@@ -242,10 +242,10 @@ for what can be the key of a hash: Int and String.
 `next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
 a `while` or an `each`:
 
-    prices = orders.map { |o|
+    prices = orders.map do |o|
       next 0 if o.free
       o.total
-    }
+    end
 
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database, and `examples/notes` has accounts with passwords (`import
@@ -277,6 +277,17 @@ new NAME --lib` and published with `lume publish`, which pushes a version tag.
 Versions that are not compatible can live in the same program: `lume add words
 --version 1.2 --as words_old` gives one of them another name.
 `packages/README.md` explains how to give a package a name in the index. The index is still empty.
+
+## One style
+
+    lume fmt              # writes every .lume file of this folder in the only style
+    lume fmt --check      # lists those that are not, for continuous integration
+    lume fmt - < a.lume   # for editors
+
+There are no options. As in gofmt, you decide where lines end, and the rest is
+decided: indentation, spaces, blank lines, comments side by side, `&&` instead of
+`and`, and blocks with braces in one line and `do ... end` in several. It compares
+the program before and after, and never writes a file that would do something else.
 
 ## Not there yet
 

@@ -15,10 +15,10 @@ puts people.max_by(&.age)
 puts people.min_by { |p| p.name.size * -1 }
 puts people.uniq_by(&.age).map(&.name)
 people.group_by(&.age).each { |age, group| puts "#{age}: #{group.map(&.name)}" }
-people.each_with_index { |p, i|
+people.each_with_index do |p, i|
   next if i == 1
   puts "#{i} #{p.name}"
-}
+end
 puts people.map_with_index { |p, i| "#{i}#{p.name}" }
 
 # nothing is shared with the original

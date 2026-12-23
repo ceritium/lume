@@ -20,7 +20,7 @@ data = parallel do
 end
 puts "#{data.name} spent #{data.orders.sum(&.total)}"
 
-sale = data.orders            # a copy: the original never changes
+sale = data.orders # a copy: the original never changes
 sale[0].discount!(0.5)
 puts "#{sale[0].total} instead of #{data.orders[0].total}"
 

@@ -28,10 +28,10 @@ puts items
 puts "#{part[0].tags} #{back[0].tags} #{sorted[0].tags} #{all[0].tags} #{all[3].tags}"
 empty: [Int] = []
 puts "#{empty.sort} #{empty.reverse} #{empty + empty} #{empty[0..1]} #{empty.include?(1)}"
-puts (xs.sort_by { |x|
+puts (xs.sort_by do |x|
   xs.push!(x)
   x
-})
+end)
 puts xs
 
 rows = [["a"], ["b", "c"]]

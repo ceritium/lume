@@ -13,36 +13,36 @@ end
 end
 
 # The value of a block.
-puts (1..6).map { |n|
+puts (1..6).map do |n|
   next "even" if n % 2 == 0
   next "three #{n}" unless n != 3
   "odd"
-}
-puts (1..6).select { |n|
+end
+puts (1..6).select do |n|
   next false if n == 2
   n % 2 == 0
-}
-puts (1..4).sum { |n|
+end
+puts (1..4).sum do |n|
   next 100 if n == 2
   n
-}
-puts [1.5].sum { |n|
+end
+puts [1.5].sum do |n|
   next n if n > 1.0
   2.0
-}
-puts (1..5).reduce(["start"]) { |acc, n|
+end
+puts (1..5).reduce(["start"]) do |acc, n|
   next acc if n % 2 == 0
   acc + ["n#{n}"]
-}
-puts (1..9).find { |n|
+end
+puts (1..9).find do |n|
   next false if n < 4
   n % 3 == 0
-}
+end
 puts (1..3).any? { |n| next n == 2 }
-puts (1..4).par_map { |n|
+puts (1..4).par_map do |n|
   next [0] if n == 2
   [n, n * n]
-}
+end
 
 # Loops inside of others: each one ends its own.
 (1..3).each do |a|
@@ -71,10 +71,10 @@ puts twice { |n|
   "other"
 }
 total = 0
-twice { |n|
+twice do |n|
   next if n == 1
   total += n
-}
+end
 puts total
 
 # From inside of a case, a rescue and a text.
@@ -92,13 +92,13 @@ puts total
   end
   puts "end #{n}"
 end
-puts (1..3).map { |n|
+puts (1..3).map do |n|
   "<#{if n == 2
     next "none"
   else
     n
   end}>"
-}
+end
 def first_big(xs: [Int]) -> String
   xs.each do |x|
     puts "seen #{if x > 9
