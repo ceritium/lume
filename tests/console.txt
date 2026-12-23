@@ -77,4 +77,31 @@ begin
 rescue => e
   e
 end
+def twice(&block: -> Nil)
+yield
+yield
+end
+def use(n: Int) -> Int
+total = n
+twice { total += 1 }
+total
+end
+use(5)
+def twice(&block: -> Nil)
+yield
+end
+use(5)
+z = 1
+twice { z += 1 }
+z
+def pick(x: T, &block: T -> T) -> T
+yield x
+end
+pick(3) { |x| x + z }
+pick("a") { |x| x + "b" }
+def pick(x: T, &block: T -> T) -> T
+yield yield x
+end
+pick(3) { |x| x + z }
+pick([1]) { |x| x + [z] }
 :quit

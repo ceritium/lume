@@ -41,3 +41,16 @@ error: line 5: division by zero
 => Int?
 => "<p>2</p>\n"
 => ["<p", "2</p", ""]
+=> twice(&block: -> Nil) -> Nil
+=> use(n: Int) -> Int
+=> 7
+=> twice(&block: -> Nil) -> Nil
+=> 6
+=> 1
+=> 2
+=> pick(x: T, &block: T -> T) -> T
+=> 5
+=> "ab"
+=> pick(x: T, &block: T -> T) -> T
+=> 7
+=> [1, 2, 2]

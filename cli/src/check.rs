@@ -25,7 +25,13 @@ pub enum Ty {
     Tuple(Vec<(Option<String>, Ty)>),
     Struct(String, Vec<(Option<String>, Ty)>),
     Enum(String, Variants),
+    /// What a block takes and gives. Only parameters have this type.
+    Block(Vec<Ty>, Box<Ty>),
+    /// A type that each call decides, such as T.
+    Var(String),
 }
+/// The types that a call decides.
+pub type Types = BTreeMap<String, Ty>;
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -34,7 +40,11 @@ impl fmt::Display for Ty {
             Ty::Hash(k, v) => write!(f, "{{{k} => {v}}}"),
             Ty::Opt(t) => write!(f, "{t}?"),
             Ty::Null => write!(f, "nil"),
-            Ty::Struct(n, _) | Ty::Enum(n, _) => write!(f, "{n}"),
+            Ty::Struct(n, _) | Ty::Enum(n, _) | Ty::Var(n) => write!(f, "{n}"),
+            Ty::Block(takes, gives) => {
+                let takes: String = takes.iter().map(|t| format!("{t}, ")).collect();
+                write!(f, "{}-> {gives}", takes.trim_end_matches(", ").to_string() + if takes.is_empty() { "" } else { " " })
+            }
             Ty::Tuple(items) => {
                 write!(f, "{{")?;
                 for (i, (n, t)) in items.iter().enumerate() {
@@ -51,11 +61,52 @@ impl fmt::Display for Ty {
     }
 }
 impl Ty {
+    /// The types that make this one, but not those inside of them.
+    fn parts(&self) -> Vec<&Ty> {
+        match self {
+            Ty::Array(t) | Ty::Opt(t) => vec![t],
+            Ty::Hash(k, v) => vec![k, v],
+            Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| &t.1).collect(),
+            Ty::Enum(_, v) => v.iter().flat_map(|v| &v.1).map(|t| &t.1).collect(),
+            Ty::Block(takes, gives) => takes.iter().chain([&**gives]).collect(),
+            _ => vec![],
+        }
+    }
+    /// A type inside of this one that a call has to decide and is not in `types`.
+    fn unknown(&self, types: &Types) -> Option<&str> {
+        match self {
+            Ty::Var(n) => Some(n.as_str()).filter(|n| !types.contains_key(*n)),
+            _ => self.parts().into_iter().find_map(|t| t.unknown(types)),
+        }
+    }
+    fn with(&self, types: &Types) -> Ty {
+        let one = |t: &Ty| Box::new(t.with(types));
+        match self {
+            Ty::Var(n) => types.get(n).unwrap_or(self).clone(),
+            Ty::Array(t) => Ty::Array(one(t)),
+            Ty::Opt(t) => Ty::Opt(one(t)),
+            Ty::Hash(k, v) => Ty::Hash(one(k), one(v)),
+            Ty::Tuple(t) => Ty::Tuple(t.iter().map(|(n, t)| (n.clone(), t.with(types))).collect()),
+            Ty::Block(takes, gives) => Ty::Block(takes.iter().map(|t| t.with(types)).collect(), one(gives)),
+            _ => self.clone(),
+        }
+    }
+    /// Decides the unknown types of this one so that it becomes `ty`.
+    fn learn(&self, ty: &Ty, types: &mut Types) {
+        match (self, ty) {
+            (_, Ty::Never) => {}
+            (Ty::Var(n), _) => _ = types.entry(n.clone()).or_insert_with(|| ty.clone()),
+            (Ty::Opt(a), b) if !matches!(b, Ty::Opt(_)) => a.learn(b, types),
+            _ => self.parts().into_iter().zip(ty.parts()).for_each(|(a, b)| a.learn(b, types)),
+        }
+    }
     /// Number of 64-bit slots. Structs and tuples are flattened.
     pub fn slots(&self) -> usize {
         match self {
             Ty::Nil | Ty::Null | Ty::Never => 0,
             Ty::Range => 2,
+            // Its code, the variables around it and their layout.
+            Ty::Block(..) => 3,
             Ty::Opt(t) => 1 + t.slots(),
             Ty::Enum(_, v) => 1 + payload(v).0.len(),
             Ty::Tuple(t) => t.iter().map(|t| t.1.slots()).sum(),
@@ -169,6 +220,13 @@ pub struct Task {
     pub body: TExpr,
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct BlockFn {
+    /// Variables below this one belong to the code around it.
+    pub base: Var,
+    pub params: Vec<Var>,
+    pub body: TExpr,
+}
+#[derive(Debug, Clone, PartialEq)]
 pub enum TKind {
     Int(i64),
     Float(f64),
@@ -218,8 +276,14 @@ pub enum TKind {
     While(Box<TExpr>, Box<TExpr>, Option<Vec<Var>>),
     Return(Box<TExpr>),
     Raise(Box<TExpr>),
-    /// Body, variable with the message and what to do after an error.
-    Rescue(Box<TExpr>, Var, Box<TExpr>),
+    /// The line and the message of an error that was rescued.
+    Reraise(Box<TExpr>, Box<TExpr>),
+    /// Body, variables with the message and the line, and what to do after an error.
+    Rescue(Box<TExpr>, [Var; 2], Box<TExpr>),
+    /// The last argument of some calls.
+    Block(Box<BlockFn>),
+    /// Runs the block that is in a variable.
+    Yield(Var, Vec<TExpr>),
     Call(String, Vec<TExpr>),
     CallBang(String, Place, Vec<TExpr>),
     Push(Place, Box<TExpr>),
@@ -257,8 +321,16 @@ pub struct Sig {
     pub ret: Ty,
     pub bang_self: bool,
 }
+impl Sig {
+    /// Without the types of a call there is nothing to compile.
+    pub fn open(&self) -> bool {
+        self.params.iter().map(|p| &p.1).chain([&self.ret]).any(|t| t.unknown(&Types::new()).is_some())
+    }
+}
 #[derive(Debug, Clone)]
 pub struct TFunc {
+    /// The function of the program that it comes from.
+    pub def: String,
     pub sig: Sig,
     pub vars: Vec<VarInfo>,
     pub body: TExpr,
@@ -286,6 +358,8 @@ pub struct Checker<'a> {
     structs: HashMap<String, Ty>,
     pub funcs: BTreeMap<String, TFunc>,
     in_progress: HashSet<String>,
+    /// Those of the function being checked.
+    types: Types,
     f: Frame,
 }
 #[derive(Default)]
@@ -300,8 +374,12 @@ struct Frame {
     console: bool,
     /// Optional variables that cannot be nil at this point.
     known: BTreeSet<Var>,
+    /// The message and the line of the error, inside of a rescue.
+    rescued: Option<[Var; 2]>,
+    /// The parameter with the block of the function.
+    block: Option<Var>,
+    in_block: bool,
 }
-
 fn t(ty: Ty, line: u32, kind: TKind) -> TExpr {
     TExpr { ty, line, kind }
 }
@@ -309,18 +387,23 @@ fn bx(e: TExpr) -> Box<TExpr> {
     Box::new(e)
 }
 
-pub fn check_all(prog: &Program) -> Res<BTreeMap<String, TFunc>> {
+/// Checks every function, and then `main` with the variables of the console.
+/// Those that are open are only there for their signature.
+pub fn check(prog: &Program, main: &Body, globals: &[(String, Ty)], console: bool) -> Res<(BTreeMap<String, TFunc>, TFunc)> {
     let mut c = Checker::new(prog)?;
-    for key in prog.defs.keys() {
-        c.func(key, 0)?;
+    for (key, d) in &prog.defs {
+        // With types that nothing is known about, it is right for any other.
+        let types = c.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+        c.func(key, &types, 0)?;
     }
-    Ok(c.funcs)
+    let main = c.main(main, globals, console)?;
+    Ok((c.funcs, main))
 }
 
 impl<'a> Checker<'a> {
     pub fn new(prog: &'a Program) -> Res<Self> {
         let mut c =
-            Checker { prog, structs: HashMap::new(), funcs: BTreeMap::new(), in_progress: HashSet::new(), f: Frame::default() };
+            Checker { prog, structs: HashMap::new(), funcs: BTreeMap::new(), in_progress: HashSet::new(), types: Types::new(), f: Frame::default() };
         for (name, s) in &prog.structs {
             c.struct_ty(name, s.line)?;
         }
@@ -354,7 +437,7 @@ impl<'a> Checker<'a> {
         let base = if console { top_level } else { 0 };
         let body = region(t(Ty::Nil, 0, TKind::Seq(items)), base);
         let f = std::mem::take(&mut self.f);
-        Ok(TFunc { sig: Sig { params: vec![], ret: Ty::Nil, bang_self: false }, vars: f.vars, body, globals: globals.len() })
+        Ok(TFunc { def: String::new(), sig: Sig { params: vec![], ret: Ty::Nil, bang_self: false }, vars: f.vars, body, globals: globals.len() })
     }
     /// Top-level variables created by the last `main` call are found by name.
     pub fn top_level_names(f: &TFunc) -> Vec<(String, Var)> {
@@ -410,6 +493,7 @@ impl<'a> Checker<'a> {
                 "String" => Ty::Str,
                 "Nil" => Ty::Nil,
                 "Range" => Ty::Range,
+                _ if self.types.contains_key(n) => self.types[n].clone(),
                 _ => {
                     let full = self.full(n, line);
                     self.struct_ty(&full, line)?
@@ -427,6 +511,10 @@ impl<'a> Checker<'a> {
                 k => return err(line, format!("the keys of a hash have to be Int or String, not {k}")),
             },
             TypeAst::Array(t) => Ty::Array(Box::new(self.ty(t, line)?)),
+            TypeAst::Block(takes, gives) => {
+                let takes: Res<Vec<Ty>> = takes.iter().map(|t| self.ty(t, line)).collect();
+                Ty::Block(takes?, Box::new(self.ty(gives, line)?))
+            }
             TypeAst::Tuple(items) => {
                 let mut out = vec![];
                 for (n, t) in items {
@@ -437,35 +525,78 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// Returns the signature, checking the body first if nobody has yet.
-    fn func(&mut self, key: &str, line: u32) -> Res<Sig> {
-        if let Some(f) = self.funcs.get(key) {
-            return Ok(f.sig.clone());
-        }
-        let d = &self.prog.defs[key];
+    fn params(&mut self, d: &Def) -> Res<Vec<(String, Ty)>> {
         let mut params = vec![];
         if let Some(o) = d.owner.as_ref().filter(|_| !d.on_type) {
             params.push(("self".to_string(), self.struct_ty(o, d.line)?));
         }
         for (n, ty) in &d.params {
-            if params.iter().any(|(p, _)| p == n.trim_start_matches('*')) {
+            if params.iter().any(|(p, _)| p == bare(n)) {
                 return err(d.line, format!("duplicate parameter '{n}'"));
             }
             params.push((n.clone(), self.ty(ty, d.line)?));
         }
+        Ok(params)
+    }
+    /// The names in the signature that stand for any type: a capital letter that
+    /// is not the name of a type.
+    fn type_vars(&self, d: &Def) -> Res<Vec<String>> {
+        fn names(t: &TypeAst, out: &mut Vec<String>) {
+            match t {
+                TypeAst::Name(n) => out.push(n.clone()),
+                TypeAst::Array(t) | TypeAst::Opt(t) => names(t, out),
+                TypeAst::Hash(k, v) => [k, v].into_iter().for_each(|t| names(t, out)),
+                TypeAst::Tuple(items) => items.iter().for_each(|t| names(&t.1, out)),
+                TypeAst::Block(takes, gives) => takes.iter().chain([&**gives]).for_each(|t| names(t, out)),
+            }
+        }
+        let known = |n: &String| n.len() == 1 && !self.prog.structs.contains_key(&self.full(n, d.line));
+        let (mut out, mut ret) = (vec![], vec![]);
+        d.params.iter().for_each(|p| names(&p.1, &mut out));
+        d.ret.iter().for_each(|t| names(t, &mut ret));
+        out.retain(known);
+        if let Some(n) = ret.into_iter().find(|n| known(n) && !out.contains(n)) {
+            return err(d.line, format!("no parameter of '{}' says what {n} is", d.name));
+        }
+        Ok(out)
+    }
+    /// Returns the signature, checking the body first if nobody has yet.
+    fn func(&mut self, key: &str, types: &Types, line: u32) -> Res<Sig> {
+        let name = version(key, types);
+        if let Some(f) = self.funcs.get(&name) {
+            return Ok(f.sig.clone());
+        }
+        let d = &self.prog.defs[key];
+        let outside = std::mem::replace(&mut self.types, types.clone());
+        let saved = std::mem::take(&mut self.f);
+        let sig = self.func_body(key, &name, d, line);
+        self.f = saved;
+        self.types = outside;
+        sig.map_err(|mut e| {
+            let made = types.iter().filter(|(n, t)| **t != Ty::Var(n.to_string()));
+            made.for_each(|(n, t)| e.msg += &format!(" (where {n} is {t})"));
+            e
+        })
+    }
+    fn func_body(&mut self, key: &str, name: &str, d: &Def, line: u32) -> Res<Sig> {
+        let params = self.params(d)?;
         let declared = d.ret.as_ref().map(|r| self.ty(r, d.line)).transpose()?;
         let bang_self = d.owner.is_some() && !d.on_type && d.name.ends_with('!');
-        if !self.in_progress.insert(key.into()) {
+        let versions = format!("{key}<");
+        if self.in_progress.iter().filter(|k| k.starts_with(&versions)).count() > 20 {
+            return err(line, format!("'{}' calls itself with other types without end", d.name));
+        }
+        if !self.in_progress.insert(name.into()) {
             return match declared {
                 Some(ret) => Ok(Sig { params, ret, bang_self }),
                 None => err(line, format!("'{}' is recursive, so it needs a return type", d.name)),
             };
         }
-        let frame = Frame { scopes: vec![HashMap::new()], ret: declared.clone(), ..Default::default() };
-        let saved = std::mem::replace(&mut self.f, frame);
+        self.f = Frame { scopes: vec![HashMap::new()], ret: declared.clone(), ..Default::default() };
         for (n, ty) in &params {
             let kind = if n == "self" && bang_self { VarKind::Local } else { VarKind::Param };
-            self.new_var(n.trim_start_matches('*'), ty.clone(), kind);
+            let v = self.new_var(if n.starts_with('&') { "(block)" } else { bare(n) }, ty.clone(), kind);
+            self.f.block = Some(v).filter(|_| n.starts_with('&'));
         }
         let mut body = self.body(&d.body, declared.as_ref())?;
         let ret = match declared {
@@ -488,14 +619,121 @@ impl<'a> Checker<'a> {
         let moved = matches!(tail(&body), TKind::Local(v) if self.f.vars[*v].kind == VarKind::Local && !bang_self);
         let mut body = if moved { body } else { consume(body) };
         let self_escapes = bang_self && params[0].1.heap();
-        if !ret.heap() && !self_escapes {
+        // A block can keep what it makes in variables around it.
+        if !ret.heap() && !self_escapes && self.f.block.is_none() {
             body = region(body, 0);
         }
-        let f = std::mem::replace(&mut self.f, saved);
+        let vars = std::mem::take(&mut self.f.vars);
         let sig = Sig { params, ret, bang_self };
-        self.funcs.insert(key.into(), TFunc { sig: sig.clone(), vars: f.vars, body, globals: 0 });
-        self.in_progress.remove(key);
+        self.funcs.insert(name.into(), TFunc { def: key.into(), sig: sig.clone(), vars, body, globals: 0 });
+        self.in_progress.remove(name);
         Ok(sig)
+    }
+    /// Checks a call to a function of the program. Returns the type of its value,
+    /// the version that the types of the call need, and its arguments after
+    /// `all`. `changes` is the variable that a method modifies.
+    #[allow(clippy::too_many_arguments)]
+    fn call_with(&mut self, line: u32, key: &str, name: &str, mut all: Vec<TExpr>, changes: Option<Var>, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<(Ty, String, Vec<TExpr>)> {
+        let d = &self.prog.defs[key];
+        let vars = self.type_vars(d)?;
+        let open = vars.iter().map(|n| (n.clone(), Ty::Var(n.clone()))).collect();
+        let outside = std::mem::replace(&mut self.types, open);
+        let params = self.params(d);
+        self.types = outside;
+        let mut params = params?.split_off(usize::from(d.owner.is_some() && !d.on_type));
+        let wanted = params.pop_if(|p| matches!(p.1, Ty::Block(..)));
+
+        let mut types = Types::new();
+        all.extend(self.args(line, name, &params, args, changes.is_some(), &mut types)?);
+        match (wanted, block) {
+            (Some((_, Ty::Block(takes, gives))), Some(b)) => {
+                let b = self.block(line, name, (&takes, &gives), b, &mut types)?;
+                if changes.is_some_and(|v| uses(&b).contains_key(&v)) {
+                    return err(line, format!("the block cannot use '{}', because {name} is changing it", self.f.vars[changes.unwrap()].name));
+                }
+                all.push(b);
+            }
+            (Some(_), _) => return err(line, format!("{name} needs a block")),
+            (None, Some(_)) => return err(line, format!("'{name}' does not take a block")),
+            (None, None) => {}
+        }
+        if let Some(n) = vars.iter().find(|n| !types.contains_key(*n)) {
+            return err(line, format!("nothing in this call to {name} says what {n} is"));
+        }
+        let sig = self.func(key, &types, line)?;
+        Ok((sig.ret, version(key, &types), all))
+    }
+    fn want_with(&mut self, e: &Expr, ty: &Ty, types: &mut Types) -> Res<TExpr> {
+        if ty.unknown(types).is_none() {
+            return self.want(e, &ty.with(types));
+        }
+        let v = self.expr(e, None)?;
+        if v.ty == Ty::Null {
+            return err(e.line, "nil needs a type here");
+        }
+        if v.ty == Ty::Nil {
+            return err(e.line, "this expression has no value");
+        }
+        ty.learn(&v.ty, types);
+        self.coerce(v, &ty.with(types))
+    }
+    /// The code of a block becomes a function that shares the variables around it.
+    fn block(&mut self, line: u32, name: &str, (takes, gives): (&[Ty], &Ty), b: &Block, types: &mut Types) -> Res<TExpr> {
+        if b.params.len() > takes.len() {
+            return err(line, format!("the block of '{name}' takes {} values, and it only gets {}", b.params.len(), takes.len()));
+        }
+        if let Some(n) = takes.iter().find_map(|t| t.unknown(types)) {
+            return err(line, format!("nothing before the block of {name} says what {n} is"));
+        }
+        let takes: Vec<Ty> = takes.iter().map(|t| t.with(types)).collect();
+        // It may run many times.
+        self.forget_assigned(&b.body);
+        let known = self.f.known.clone();
+        let base = self.f.vars.len();
+        let spawns = self.f.spawns.take();
+        let in_block = std::mem::replace(&mut self.f.in_block, true);
+        self.f.scopes.push(HashMap::new());
+        let params = b.params.iter().zip(&takes).map(|(n, ty)| self.new_var(n, ty.clone(), VarKind::Param)).collect();
+        let want = Some(gives.with(types)).filter(|_| gives.unknown(types).is_none());
+        let body = self.statements(&b.body, want.as_ref());
+        self.f.scopes.pop();
+        self.f.in_block = in_block;
+        self.f.spawns = spawns;
+        self.f.known = known;
+
+        let mut body = body?;
+        let want = match (want, &body.ty) {
+            (Some(want), _) => want,
+            (None, Ty::Null) => return err(body.line, "nil needs a type here"),
+            (None, ty) => {
+                gives.learn(if *ty == Ty::Never { &Ty::Nil } else { ty }, types);
+                gives.with(types)
+            }
+        };
+        if want == Ty::Nil {
+            body = discard(body);
+        } else {
+            body = consume(self.coerce(body, &want)?);
+        }
+        let body = region_if_plain(body, base);
+        Ok(t(Ty::Block(takes, Box::new(want)), line, TKind::Block(Box::new(BlockFn { base, params, body }))))
+    }
+    fn yields(&mut self, line: u32, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
+        let Some(v) = self.f.block else {
+            return err(line, "yield needs a function with a block, for example def twice(&block: Int -> String)");
+        };
+        if self.f.task_base.is_some_and(|b| v < b) {
+            return err(line, "a task cannot use the block of its function, because blocks can change variables");
+        }
+        let Ty::Block(takes, gives) = self.f.vars[v].ty.clone() else { unreachable!() };
+        if args.len() != takes.len() || args.iter().any(|a| a.0.is_some()) {
+            return err(line, format!("this block takes {} values without names, found {}", takes.len(), args.len()));
+        }
+        let mut values = vec![];
+        for ((_, e), ty) in args.iter().zip(&takes) {
+            values.push(self.want(e, ty)?);
+        }
+        Ok(t(*gives, line, TKind::Yield(v, detach_all(values))))
     }
 
     fn new_var(&mut self, name: &str, ty: Ty, kind: VarKind) -> Var {
@@ -665,6 +903,10 @@ impl<'a> Checker<'a> {
             Some(ty) => self.want(e, ty)?,
             None => self.expr(e, None)?,
         };
+        if v.ty == Ty::Nil && self.types.values().any(|t| *t == Ty::Nil) {
+            // Functions keep a T without knowing that in this call it is nothing.
+            return Ok(v);
+        }
         if v.ty == Ty::Null {
             return err(e.line, "nil needs a type here, for example x: Int? = nil");
         }
@@ -923,8 +1165,10 @@ impl<'a> Checker<'a> {
                 let after = std::mem::replace(&mut self.f.known, before);
                 self.forget_assigned(body);
                 self.f.scopes.push(HashMap::new());
-                let message = self.new_var(name, Ty::Str, VarKind::Param);
+                let vars = [self.new_var(name, Ty::Str, VarKind::Param), self.new_var("(line)", Ty::Int, VarKind::Param)];
+                let outer = self.f.rescued.replace(vars);
                 let b = self.statements(other, expected);
+                self.f.rescued = outer;
                 self.f.scopes.pop();
                 let b = b?;
                 if b.ty == Ty::Never {
@@ -935,7 +1179,7 @@ impl<'a> Checker<'a> {
                 // The branches have to agree like those of an `if`.
                 let both = self.join(line, t(Ty::Bool, line, TKind::Bool(true)), a, b, expected)?;
                 let TKind::If(_, a, b) = both.kind else { unreachable!() };
-                ok(both.ty, TKind::Rescue(a, message, b))
+                ok(both.ty, TKind::Rescue(a, vars, b))
             }
             Kind::While(c, body) => {
                 let base = self.f.vars.len();
@@ -986,6 +1230,9 @@ impl<'a> Checker<'a> {
                 ok(Ty::Nil, TKind::Seq(out))
             }
             Kind::Return(v) => {
+                if self.f.in_block {
+                    return err(line, "a block cannot return from the function it is in: its value is that of its last expression");
+                }
                 if self.f.task_base.is_some() {
                     return err(line, "a task cannot return from the function that started it");
                 }
@@ -1369,24 +1616,33 @@ impl<'a> Checker<'a> {
             None => err(line, format!("{want} cannot be made from {}", v.ty)),
         }
     }
-    fn args(&mut self, line: u32, what: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool) -> Res<Vec<TExpr>> {
+    fn args(&mut self, line: u32, what: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool, types: &mut Types) -> Res<Vec<TExpr>> {
         // With `*names: String` at the end, that parameter takes the rest.
         if let Some(((rest, ty), first)) = params.split_last().filter(|p| p.0 .0.starts_with('*')) {
             let is_rest = |i: usize, name: Option<&str>| name == Some("*") || name.is_none() && i >= first.len();
             let (others, own_args): (Vec<_>, Vec<_>) = args.iter().cloned().enumerate().partition(|(i, a)| is_rest(*i, a.0.as_deref()));
             let own_args: Vec<_> = own_args.into_iter().map(|a| a.1).collect();
-            let mut out = self.args(line, what, first, &own_args, own)?;
+            let mut out = self.args(line, what, first, &own_args, own, types)?;
             let whole = others.iter().find(|(_, a)| a.0.is_some());
             out.push(match (whole, &others[..]) {
                 (Some(_), [(_, (_, e))]) => {
-                    let v = self.want(e, ty)?;
+                    let v = self.want_with(e, ty, types)?;
                     if own { consume(v) } else { v }
                 }
                 (Some(_), _) => return err(line, format!("{what} takes either {rest} or separate values")),
                 (None, _) => {
                     let elem = ty.elem().unwrap();
-                    let items = others.iter().map(|(_, (_, e))| self.expr(e, Some(&elem)).and_then(|v| self.wrap(v, &elem)));
-                    t(ty.clone(), line, TKind::Array(items.collect::<Res<_>>()?))
+                    let mut items = vec![];
+                    for (_, (_, e)) in &others {
+                        items.push(if elem.unknown(types).is_some() {
+                            consume(self.want_with(e, &elem, types)?)
+                        } else {
+                            let elem = elem.with(types);
+                            let v = self.expr(e, Some(&elem))?;
+                            self.wrap(v, &elem)?
+                        });
+                    }
+                    t(ty.with(types), line, TKind::Array(items))
                 }
             });
             return Ok(out);
@@ -1406,7 +1662,7 @@ impl<'a> Checker<'a> {
             if out[at].is_some() {
                 return err(line, format!("'{}' is given twice", params[at].0));
             }
-            let v = self.want(e, &params[at].1)?;
+            let v = self.want_with(e, &params[at].1, types)?;
             out[at] = Some(if own { consume(v) } else { v });
         }
         for (v, (n, ty)) in out.iter().zip(params) {
@@ -1420,8 +1676,8 @@ impl<'a> Checker<'a> {
     fn call(&mut self, line: u32, recv: Option<&Expr>, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
         let ok = |ty, kind| Ok(t(ty, line, kind));
         let Some(recv) = recv else {
-            if block.is_some() {
-                return err(line, "functions that take a block are not supported yet");
+            if name == "yield" {
+                return self.yields(line, args);
             }
             if let Some(s) = self.lookup("self") {
                 let ty = self.f.vars[s].ty.clone();
@@ -1435,7 +1691,10 @@ impl<'a> Checker<'a> {
             }
             let full = self.full(name, line);
             if self.prog.defs.contains_key(&full) {
-                return self.call_def(line, full, args);
+                return self.call_def(line, full, args, block);
+            }
+            if block.is_some() {
+                return err(line, format!("'{name}' does not take a block"));
             }
             return match (name, args) {
                 ("puts", [(None, e)]) => {
@@ -1447,6 +1706,13 @@ impl<'a> Checker<'a> {
                 }
                 ("puts", []) => ok(Ty::Nil, TKind::Puts(bx(t(Ty::Str, line, TKind::Str(vec![]))))),
                 ("clock", []) => ok(Ty::Float, TKind::Clock),
+                ("raise", []) => {
+                    let base = self.f.task_base.unwrap_or(0);
+                    let Some([message, at]) = self.f.rescued.filter(|r| r[0] >= base) else {
+                        return err(line, "raise needs a message outside of a rescue");
+                    };
+                    ok(Ty::Never, TKind::Reraise(bx(self.local(at, line)), bx(self.local(message, line))))
+                }
                 ("raise", [(None, e)]) => {
                     let v = self.want(e, &Ty::Str)?;
                     ok(Ty::Never, TKind::Raise(bx(v)))
@@ -1465,10 +1731,7 @@ impl<'a> Checker<'a> {
                 if !self.prog.defs.contains_key(&full) {
                     return err(line, format!("the package {alias} has no function '{name}'"));
                 }
-                if block.is_some() {
-                    return err(line, format!("{full} does not take a block"));
-                }
-                return self.call_def(line, full, args);
+                return self.call_def(line, full, args, block);
             }
         }
         if let Kind::Const(n) = &recv.kind {
@@ -1490,14 +1753,14 @@ impl<'a> Checker<'a> {
             let ty = self.struct_ty(n, line)?;
             let key = format!("{n}.{name}");
             if self.prog.defs.contains_key(&key) {
-                return self.call_def(line, key, args);
+                return self.call_def(line, key, args, block);
             }
             if let Ty::Enum(_, variants) = &ty {
                 let Some(tag) = variants.iter().position(|v| v.0 == name) else {
                     return err(line, format!("{n} has no variant '{name}'"));
                 };
                 let fields: Vec<_> = variants[tag].1.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-                let args = self.args(line, &format!("{n}.{name}"), &fields, args, true)?;
+                let args = self.args(line, &format!("{n}.{name}"), &fields, args, true, &mut Types::new())?;
                 return ok(ty, TKind::Variant(tag, args));
             }
             let Ty::Struct(_, fields) = &ty else { unreachable!() };
@@ -1505,7 +1768,7 @@ impl<'a> Checker<'a> {
                 return err(line, format!("{n} has no function '{name}'"));
             }
             let fields: Vec<_> = fields.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-            let args = self.args(line, &format!("{n}.new"), &fields, args, true)?;
+            let args = self.args(line, &format!("{n}.new"), &fields, args, true, &mut Types::new())?;
             return ok(ty, TKind::Group(args));
         }
         if name.ends_with('!') {
@@ -1523,9 +1786,8 @@ impl<'a> Checker<'a> {
                 (Ty::Array(elem), "pop!", []) => ok((**elem).clone(), TKind::Pop(p)),
                 (Ty::Struct(s, _) | Ty::Enum(s, _), _, _) if self.prog.defs.contains_key(&format!("{s}#{name}")) => {
                     let key = format!("{s}#{name}");
-                    let sig = self.func(&key, line)?;
-                    let args = self.args(line, name, &sig.params[1..], args, true)?;
-                    ok(sig.ret, TKind::CallBang(key, p, args))
+                    let (ret, key, args) = self.call_with(line, &key, name, vec![], Some(p.root), args, block)?;
+                    ok(ret, TKind::CallBang(key, p, args))
                 }
                 (ty, _, _) => err(line, format!("{ty} has no method '{name}'")),
             };
@@ -1538,10 +1800,8 @@ impl<'a> Checker<'a> {
         if let Ty::Struct(s, _) | Ty::Enum(s, _) = &r.ty {
             let key = format!("{s}#{name}");
             if self.prog.defs.contains_key(&key) {
-                let sig = self.func(&key, line)?;
-                let mut all = vec![r];
-                all.extend(self.args(line, name, &sig.params[1..], args, false)?);
-                return ok(sig.ret, TKind::Call(key, detach_all(all)));
+                let (ret, key, all) = self.call_with(line, &key, name, vec![r], None, args, block)?;
+                return ok(ret, TKind::Call(key, detach_all(all)));
             }
         }
         if name == "to_s" && args.is_empty() && !matches!(r.ty, Ty::Nil | Ty::Never) {
@@ -1619,7 +1879,7 @@ impl<'a> Checker<'a> {
             args.push((Some("host".into()), host));
         }
         let params = [("port".to_string(), Ty::Int), ("host".to_string(), Ty::Str)];
-        let mut args = self.args(line, "http.serve", &params, &args, false)?;
+        let mut args = self.args(line, "http.serve", &params, &args, false, &mut Types::new())?;
         let Some(block) = block.as_ref().filter(|b| b.params.len() == 1) else {
             return err(line, "http.serve needs a block, for example http.serve(3000) { |request| http.text(request.path) }");
         };
@@ -1635,14 +1895,13 @@ impl<'a> Checker<'a> {
         let (host, port) = (args.pop().unwrap(), args.pop().unwrap());
         Ok(t(Ty::Nil, line, TKind::Serve(bx(port), bx(host), Box::new(task))))
     }
-    fn call_def(&mut self, line: u32, name: String, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
-        let sig = self.func(&name, line)?;
-        let args = self.args(line, &name, &sig.params, args, false)?;
-        Ok(t(sig.ret, line, TKind::Call(name, detach_all(args))))
+    fn call_def(&mut self, line: u32, name: String, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
+        let (ret, key, args) = self.call_with(line, &name, &name, vec![], None, args, block)?;
+        Ok(t(ret, line, TKind::Call(key, detach_all(args))))
     }
     fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
         let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
-        all.extend(self.args(line, n.name, &params, args, false)?);
+        all.extend(self.args(line, n.name, &params, args, false, &mut Types::new())?);
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
     }
     fn sort(&self, first: TExpr, a: TExpr, keys: TExpr) -> Res<TExpr> {
@@ -1800,6 +2059,15 @@ fn not_nil(ty: &Ty, line: u32) -> Res<()> {
         _ => Ok(()),
     }
 }
+/// The name of a parameter without the mark of those that are special.
+fn bare(name: &str) -> &str {
+    name.trim_start_matches(['*', '&'])
+}
+/// The version of a function for some types.
+fn version(key: &str, types: &Types) -> String {
+    let types: Vec<String> = types.values().map(Ty::to_string).collect();
+    if types.is_empty() { key.into() } else { format!("{key}<{}>", types.join(", ")) }
+}
 /// Only valid where an optional is known to have a value.
 fn unwrap(e: TExpr) -> TExpr {
     match e.ty.clone() {
@@ -1904,7 +2172,12 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     scan(e, &mut |x| match &x.kind {
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
         // The body may leave regions open, and the message is a new string.
-        TKind::Rescue(..) => allocs = true,
+        TKind::Rescue(..) | TKind::Block(_) => allocs = true,
+        // It may change variables that this function does not see.
+        TKind::Yield(v, _) => {
+            allocs = true;
+            escapes.insert(*v);
+        }
         TKind::Hash(_) | TKind::HashDelete(..) | TKind::NewArray(..) => allocs = true,
         TKind::Native(..) => allocs |= x.ty.heap(),
         TKind::Parallel(..) => allocs = true,
@@ -1929,6 +2202,21 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     });
     escapes.retain(|v| *v < base);
     (allocs, escapes)
+}
+
+/// The variables around a block that it uses, and whether it changes them.
+pub fn uses(block: &TExpr) -> BTreeMap<Var, bool> {
+    let TKind::Block(b) = &block.kind else { unreachable!() };
+    let mut out = BTreeMap::new();
+    scan(&b.body, &mut |x| match &x.kind {
+        TKind::Local(v) | TKind::Yield(v, _) => _ = out.entry(*v).or_insert(false),
+        TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::CallBang(_, p, _) | TKind::HashSet(p, ..) | TKind::HashDelete(p, _) => _ = out.insert(p.root, true),
+        TKind::ParMap(_, task) | TKind::Serve(_, _, task) => task.captures.iter().for_each(|v| _ = out.entry(*v).or_insert(false)),
+        TKind::Parallel(tasks, _) => tasks.iter().flat_map(|t| &t.1.captures).for_each(|v| _ = out.entry(*v).or_insert(false)),
+        _ => {}
+    });
+    out.retain(|v, _| *v < b.base);
+    out
 }
 
 /// The slots of variables that the value of `e` still points into.
@@ -2004,14 +2292,14 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
                 scan(e, f)
             }
         }),
-        TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) | TKind::Variant(_, v) | TKind::Native(_, v) | TKind::NewArray(_, v) => {
+        TKind::Seq(v) | TKind::Array(v) | TKind::Group(v) | TKind::Call(_, v) | TKind::Variant(_, v) | TKind::Native(_, v) | TKind::NewArray(_, v) | TKind::Yield(_, v) => {
             v.iter().for_each(|e| scan(e, f))
         }
         TKind::Hash(v) => v.iter().for_each(|(a, b)| {
             scan(a, f);
             scan(b, f);
         }),
-        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) | TKind::Rescue(a, _, b) => {
+        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) | TKind::Rescue(a, _, b) | TKind::Reraise(a, b) => {
             scan(a, f);
             scan(b, f);
         }
@@ -2030,6 +2318,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             place(p, f);
         }
         TKind::Pop(p) => place(p, f),
+        TKind::Block(b) => scan(&b.body, f),
         TKind::CallBang(_, p, v) => {
             place(p, f);
             v.iter().for_each(|e| scan(e, f));

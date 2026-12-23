@@ -96,9 +96,31 @@ x: http.Request? = nil~unknown type http.Request
 def f(*a: Int, b: Int)\n1\nend~expected ')'
 def f(*a: Int)\n1\nend\nf("x")~expected Int, found String
 def f(*a: Int)\n1\nend\nf(1, *[2])~takes either
-enum E\nA(*n: Int)\nend~only functions can take any number
+enum E\nA(*n: Int)\nend~only functions can take blocks or any number
 import sql\nsql.open("x")~starts with sqlite:
 import sql\ndb = sql.open("sqlite::memory:")\ndb.query("select ?", [1])~sql.Value cannot be made from [Int]
 import sql\ndb = sql.open("sqlite::memory:")\n\ndb.query("nope")~line 4: sql: near "nope"
 Runtime.sql_close(1)~unknown type Runtime
 import sql\nsql.open("sqlite:/nope/x.db")~unable to open database file
+raise~raise needs a message
+def f(&block: Int -> Nil)\nyield 1\nend\nf~f needs a block
+def f(&block: Int -> Nil)\nyield 1\nend\nf { |a, b| a }~takes 2 values, and it only gets 1
+yield 1~yield needs a function with a block
+def f\nyield 1\nend~yield needs a function with a block
+def f(&block)\nend~the block needs a type
+def f(&block: Int -> Nil)\nyield\nend~this block takes 1 values without names, found 0
+def g(n: Int) -> Int\n1\nend\ng(1) { 2 }~'g' does not take a block
+def f(&block: -> Nil)\nyield\nend\ndef g -> Int\nf { return 1 }\n2\nend~a block cannot return
+def f(&block: -> Int) -> Int\nyield\nend\nputs f { "a" }~line 4: expected Int, found String
+def f(x: [Int], &block: [Int] -> Nil)\nyield x\nend\nf([1]) { |x| x.push!(1) }~parameters are read-only
+def f(n: Int, &block: Int -> Int) -> [Int]\n(1..n).par_map { |i| yield i }\nend~a task cannot use the block
+def f(&block: -> Nil)\nyield\nend\nx = 0\n[1].par_map { |i| f { x += 1 }\ni }~'x' is shared with other tasks
+struct S\nn: Int\ndef f!(&block: -> Nil)\nyield\nend\nend\ns = S.new(1)\ns.f! { puts s.n }~the block cannot use 's', because f! is changing it
+def f(x: T) -> Int\nx.size\nend~line 2: T has no method 'size'
+def f(x: T) -> T\n1\nend~expected T, found Int
+def f -> T\n1\nend~no parameter of 'f' says what T is
+def f(a: T, b: T)\nend\nf(1, "a")~expected Int, found String
+def f(a: T?)\nend\nf(nil)~nil needs a type here
+def f(x: T, n: Int) -> Int\nif n == 0 then 0 else f([x], n - 1) end\nend\nf(1, 2)~calls itself with other types without end
+def f(&block: -> T) -> T\nx = yield\nputs x\nx\nend\nf { }~(where T is Nil)
+enum E\nA(&b: Int -> Int)\nend~only functions can take blocks

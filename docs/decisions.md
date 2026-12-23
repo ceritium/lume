@@ -121,8 +121,8 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - A `Db` holds a number, so copying it is not aliasing: the connections are
   outside of the memory of the language, as files are. Up to 10 are shared by all
   the tasks, and a query waits 5 seconds for a free one.
-- `db.connection` reserves one for a transaction, and `release` undoes what was
-  not committed.
+- `db.transaction { |c| ... }` runs its block with a connection of its own, and an
+  error undoes the changes. `db.connection` and `release` are the pieces of it.
 - SQLite uses a write-ahead log and checks foreign keys.
 
 ## Any number of arguments
@@ -133,3 +133,35 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   of its type, and `nil` the one without fields. This only happens here, so that
   `db.query(text, 1, "a", nil)` works without conversions anywhere else.
 - Errors in packages that come with the compiler show the line that called them.
+
+## Functions with blocks
+
+- A block is the last parameter of a function and has a type, like any other:
+  `&block: Int, String -> Bool`. `yield` runs it. It cannot be kept in a variable.
+- An earlier design copied the function in the place of each call. It needed no
+  types, but these functions could not call themselves, were not checked unless
+  somebody called them, and could return something different in each call. Now
+  they are compiled once, and `yield` costs 0.2 ns more than the turn of an `each`.
+- A block can change the variables around it. They travel with it, come back
+  after the call, also after an error, and loops that free memory update them.
+- So a task cannot use `yield`: two could change a variable at the same time.
+  `par_map` and `http.serve` are still part of the compiler for that reason.
+- `return` inside of a block is an error for now. It would skip the end of the
+  function around it, such as the commit of a transaction.
+- The block of a method that ends in `!` cannot use the variable that the method
+  is changing, because it would see it half done.
+- They are the middleware of a web server. There is no list of layers as in Rack:
+  `http.logged(req) { with_user(req) { |user| ... } }`.
+- `raise` without a message, inside of a rescue, repeats the error with its line.
+
+## Types that each call decides
+
+- In the signature of a function, a capital letter that is not the name of a type
+  stands for any type. The arguments decide it, and then what the block returns.
+- The function is checked once for any type, so a `T` can only be stored, passed,
+  returned and shown. It is compiled once for each type that calls it, which keeps
+  values without boxes, at the price of more code.
+- A block without a value makes its `T` nothing, so `db.transaction { ... }` works
+  with and without a result.
+- Only functions have them. Structs need more design, together with interfaces,
+  which could be a `T` that must have some methods.

@@ -408,8 +408,16 @@ pub unsafe extern "C" fn rt_raise(ctx: &mut Ctx, line: i64, msg: *const usize) {
 #[no_mangle]
 pub extern "C" fn rt_blame(ctx: &mut Ctx, line: i64) {
     if let Some(e) = &mut ctx.error {
-        e.line = line;
+        // Not those of a block that the program gave to the package.
+        let file = (e.line >> LINE_BITS) as usize;
+        if FILES.lock().unwrap().get(file).is_some_and(|n| n.ends_with(" package")) {
+            e.line = line;
+        }
     }
+}
+#[no_mangle]
+pub extern "C" fn rt_error_line(ctx: &Ctx) -> i64 {
+    ctx.error.as_ref().map_or(0, |e| e.line)
 }
 #[no_mangle]
 pub extern "C" fn rt_buf_depth(ctx: &Ctx) -> usize {

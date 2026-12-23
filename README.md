@@ -127,6 +127,25 @@ available, and its functions and types are used as `http.name`:
     db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
     db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
 
+Functions can take a block, which is also how to wrap requests:
+
+    def with_user(req: http.Request, db: sql.Db, &block: {String => String} -> http.Response) -> http.Response
+      user = db.first("select * from users where token = $1", req.cookie("token"))
+      if user then yield user else http.redirect("/login") end
+    end
+    http.serve(3000) { |req|
+      http.logged(req) { with_user(req, db) { |user| home(user) } }
+    }
+
+A capital letter in the parameters is a type that each call decides:
+
+    def convert(list: [T], &block: T -> U) -> [U]
+      out: [U] = []
+      list.each { |x| out.push!(yield x) }
+      out
+    end
+    convert(["a", "bcd"], &.size)      # => [1, 3]
+
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. There is no TLS:
 to be on the internet it needs a proxy in front.
@@ -148,7 +167,7 @@ Versions that are not compatible can live in the same program: `lume add words
 
 ## Not there yet
 
-- `break`, user-defined functions with blocks, generics, channels.
+- `break`, structs whose types each use decides, channels.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - A `map` whose block returns strings or arrays keeps the temporary values of

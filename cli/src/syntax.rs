@@ -47,7 +47,7 @@ pub struct Token {
 }
 
 const OPS: &[&str] = &[
-    "...", "&&", "||", "=>", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "+", "-", "*",
+    "...", "&&", "||", "=>", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "&", "+", "-", "*",
     "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";", "?",
 ];
 
@@ -247,6 +247,8 @@ pub enum TypeAst {
     Opt(Box<TypeAst>),
     Hash(Box<TypeAst>, Box<TypeAst>),
     Tuple(Vec<(Option<String>, TypeAst)>),
+    /// What a block takes and gives.
+    Block(Vec<TypeAst>, Box<TypeAst>),
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
@@ -503,8 +505,8 @@ impl Parser {
                 return err(self.line(), format!("duplicate variant '{v}'"));
             }
             let fields = if self.op("(") { self.params()? } else { vec![] };
-            if fields.last().is_some_and(|f| f.0.starts_with('*')) {
-                return err(self.line(), "only functions can take any number of values");
+            if fields.last().is_some_and(|f| f.0.starts_with(['*', '&'])) {
+                return err(self.line(), "only functions can take blocks or any number of values");
             }
             for (i, (n, _)) in fields.iter().enumerate() {
                 if fields[..i].iter().any(|(m, _)| m == n) {
@@ -592,6 +594,23 @@ impl Parser {
         let mut params = vec![];
         self.newlines();
         while !self.op(")") {
+            if self.op("&") {
+                let p = self.ident("a name for the block")?;
+                if !self.op(":") {
+                    return err(line, format!("the block needs a type, for example &{p}: Int -> String"));
+                }
+                let mut takes = vec![];
+                while !self.op("->") {
+                    takes.push(self.type_ast()?);
+                    if !self.is_op("->") {
+                        self.expect(",")?;
+                    }
+                }
+                params.push((format!("&{p}"), TypeAst::Block(takes, Box::new(self.type_ast()?))));
+                self.newlines();
+                self.expect(")")?;
+                return Ok(params);
+            }
             let all = self.op("*");
             let p = self.ident("a parameter")?;
             if !self.op(":") {
@@ -865,7 +884,7 @@ impl Parser {
         loop {
             if let Some(c) = close {
                 self.newlines();
-                if self.op(c) {
+                if self.op(c) || c == ")" && self.is_op("&.") {
                     return Ok(args);
                 }
             }
@@ -986,6 +1005,7 @@ impl Parser {
         let mut args = vec![];
         if self.is_op("(") && !self.space() {
             self.next();
+            args = self.args(Some(")"))?;
             if self.op("&.") {
                 // xs.map(&.total) is short for xs.map { |it| it.total }
                 let line = self.line();
@@ -993,15 +1013,20 @@ impl Parser {
                 self.expect(")")?;
                 let it = Expr { line, kind: Kind::Name("it".into()) };
                 let call = Kind::Call { recv: Some(Box::new(it)), name, args: vec![], block: None };
-                return Ok((vec![], Some(Block { params: vec!["it".into()], body: vec![Expr { line, kind: call }] })));
+                return Ok((args, Some(Block { params: vec!["it".into()], body: vec![Expr { line, kind: call }] })));
             }
-            args = self.args(Some(")"))?;
         }
         Ok((args, self.block()?))
     }
     fn primary(&mut self) -> Res<Expr> {
         let line = self.line();
         let e = |kind| Ok(Expr { line, kind });
+        // `x = yield y` works without parentheses, as in Ruby.
+        if self.peek() == &Tok::Ident("yield".into()) && self.peek2() != &Tok::Op("(") {
+            self.next();
+            let args = if self.starts_expr() { self.args(None)? } else { vec![] };
+            return e(Kind::Call { recv: None, name: "yield".into(), args, block: None });
+        }
         match self.peek().clone() {
             Tok::Int(n) => {
                 self.next();
@@ -1102,7 +1127,7 @@ impl Parser {
                 }
                 _ => {
                     let name = self.ident("an expression")?;
-                    if self.is_op("(") && !self.space() {
+                    if self.is_op("(") && !self.space() || self.is_op("{") {
                         let (args, block) = self.call_rest()?;
                         return e(Kind::Call { recv: None, name, args, block });
                     }

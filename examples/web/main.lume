@@ -34,4 +34,6 @@ end
 db = sql.open(env("DATABASE_URL") || "sqlite:guestbook.db")
 db.migrate(migrations)
 port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
-http.serve(port, host: env("HOST") || "127.0.0.1") { |req| handle(req, db) }
+http.serve(port, host: env("HOST") || "127.0.0.1") { |req|
+  http.logged(req) { handle(req, db) }
+}
