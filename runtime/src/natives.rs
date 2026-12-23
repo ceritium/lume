@@ -385,6 +385,15 @@ natives! {
         let s = crate::crypto::unbase64(c.str(0)).and_then(|b| String::from_utf8(b).ok());
         c.ret_opt_str(s.as_deref())
     }
+    rt_n_png_write(c) {
+        let pixels = &*(*c.args.add(2) as *const crate::Array);
+        let pixels = if pixels.len == 0 { &[] } else { std::slice::from_raw_parts(pixels.data, pixels.len) };
+        let path = c.str(0);
+        match crate::png::encode(c.int(1), pixels) {
+            Ok(image) => { let r = std::fs::write(path, image); c.io(path, r).err().unwrap_or(0) }
+            Err(e) => c.fail(e),
+        }
+    }
     rt_n_process_stopping(c) { c.set(0, crate::stopping() as u64) }
     rt_n_process_run(c) {
         let command = c.strs(0);

@@ -82,6 +82,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "base64_encode", &["String", "Bool"], "String", "rt_n_base64_encode"),
     n("Runtime", "base64_from_hex", &["String", "Bool"], "String", "rt_n_base64_from_hex"),
     n("Runtime", "base64_decode", &["String"], "String?", "rt_n_base64_decode"),
+    n("Runtime", "png_write", &["String", "Int", "[Int]"], "Nil", "rt_n_png_write"),
     n("Runtime", "process_stopping", &[], "Bool", "rt_n_process_stopping"),
     n("Runtime", "process_run", &["[String]", "String", "String", "Float"], "[String]", "rt_n_process_run"),
     n("Runtime", "http_request", &["String", "String", "String", "[String]", "Float", "String", "String", "Int"], "[String]", "rt_n_http_request"),
