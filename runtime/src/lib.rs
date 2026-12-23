@@ -79,6 +79,8 @@ pub struct Ctx {
     spare: Vec<Chunk>,
     buffers: Vec<String>,
     pub error: Option<Failure>,
+    /// The line of the last error that was rescued.
+    rescued: i64,
 }
 pub struct Failure {
     line: i64,
@@ -156,6 +158,7 @@ impl Ctx {
             spare: vec![],
             buffers: vec![],
             error: None,
+            rescued: 0,
         }
     }
     #[inline]
@@ -433,6 +436,7 @@ pub extern "C" fn rt_buf_depth(ctx: &Ctx) -> usize {
 #[no_mangle]
 pub unsafe extern "C" fn rt_rescue(ctx: &mut Ctx, depth: usize) -> *mut usize {
     ctx.buffers.truncate(depth);
+    ctx.rescued = ctx.error.as_ref().map_or(0, |e| e.line);
     let msg = ctx.error.take().map_or(String::new(), |e| e.msg);
     new_str(ctx, &[&msg])
 }
@@ -530,7 +534,7 @@ pub fn run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
             eprintln!("error: {}", ctx.error.map_or("unknown".into(), |e| e.to_string()));
             return 1;
         }
-        0
+        natives::test_summary()
     })
 }
 

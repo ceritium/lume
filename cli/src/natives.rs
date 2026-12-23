@@ -64,6 +64,8 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "sql_script", &["Int", "String"], "Nil", "rt_n_sql_script"),
     n("Runtime", "sql_query", &["Int", "String", "[String]"], "[{String => String}]", "rt_n_sql_query"),
     n("Runtime", "sql_exec", &["Int", "String", "[String]"], "Int", "rt_n_sql_exec"),
+    n("Runtime", "test_passed", &[], "Nil", "rt_n_test_passed"),
+    n("Runtime", "test_failed", &["String", "String"], "Nil", "rt_n_test_failed"),
     n("", "gets", &[], "String?", "rt_n_gets"),
     n("", "env", &["String"], "String?", "rt_n_env"),
     n("", "arguments", &[], "[String]", "rt_n_arguments"),

@@ -294,6 +294,7 @@ in a project, which has a lume.toml:
        lume new NAME [--lib]      create one, for a program or a library
        lume run [ARGS...]         run src/main.lume
        lume build                 create build/NAME
+       lume test [FILE]           run the tests in the folder tests
        lume check                 look for errors without running
        lume add NAME              use a package: [--version 1.2] [--as OTHER_NAME] [--git URL | --path DIR]
        lume remove NAME           stop using it
@@ -317,9 +318,10 @@ fn main() {
     // Code in a project can import its packages.
     let packages = |dir: &Path| package::packages_for(dir).unwrap_or_else(|e| fail(format!("error: {e}")));
     let folder = |file: &str| Path::new(file).parent().unwrap_or(Path::new("")).to_path_buf();
-    let run = |file: &str, rest: &[&str]| -> ! {
+    let run = |file: &str, rest: &[&str], testing: bool| -> ! {
         let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
         let mut files = Loader::new(packages(&folder(file)));
+        files.testing = testing;
         let mut be = jit();
         let id = compile_file(&mut be, Path::new(file), &read(file), &mut files)
             .unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
@@ -354,13 +356,27 @@ fn main() {
                 Console::new(files).run()
             });
         }
-        ["run", file, ref rest @ ..] if file.ends_with(".lume") => run(file, rest),
+        ["run", file, ref rest @ ..] if file.ends_with(".lume") => run(file, rest, false),
+        ["test", file] => run(file, &[], true),
+        ["test"] => {
+            let (dir, files) = package::tests().unwrap_or_else(|e| fail(format!("error: {e}")));
+            let mut failed = 0;
+            for file in &files {
+                println!("{file}");
+                // Each one is a program, so an error only ends its own tests.
+                let ran = std::env::current_exe().and_then(|lume| std::process::Command::new(lume).args(["test", file]).current_dir(&dir).status());
+                failed += usize::from(!ran.unwrap_or_else(|e| fail(format!("error: {e}"))).success());
+            }
+            if failed > 0 {
+                fail(format!("{failed} of {} files failed", files.len()));
+            }
+        }
         ["run", ref rest @ ..] => {
             let (_, file) = project();
             if !file.ends_with("src/main.lume") {
                 fail("error: this package is a library: use lume check, or lume run FILE".into());
             }
-            run(&file.display().to_string(), rest)
+            run(&file.display().to_string(), rest, false)
         }
         ["build"] => {
             let (m, file) = project();

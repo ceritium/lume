@@ -12,6 +12,7 @@ const STANDARD: &[(&str, &str)] = &[
     ("http", include_str!("../std/http.lume")),
     ("json", include_str!("../std/json.lume")),
     ("sql", include_str!("../std/sql.lume")),
+    ("test", include_str!("../std/test.lume")),
 ];
 
 const LOOSE: &str = "only the main file can have statements outside of a function";
@@ -29,6 +30,8 @@ pub struct Loader {
     loaded: HashMap<String, u32>,
     /// What the project can import, besides the standard packages.
     packages: Packages,
+    /// Whether the main file can have a `test`.
+    pub testing: bool,
 }
 
 impl Loader {
@@ -45,6 +48,9 @@ impl Loader {
         prog.added.clear();
         let file = parse(src, 0)?;
         self.requires(&file, dir, "", prog)?;
+        if self.testing {
+            self.package("test", 0, "", prog)?;
+        }
         let scope = prog.files.entry(0).or_default();
         scope.imports.extend(self.imports(&file, ""));
         self.add(&file, prog)?;

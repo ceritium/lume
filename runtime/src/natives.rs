@@ -2,6 +2,7 @@
 //! `natives.rs`. All take the slots of their arguments and write those of the
 //! result, and return a non-zero status after an error.
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
@@ -148,7 +149,30 @@ pub(crate) fn url_decode(s: &str, plus: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+static PASSED: AtomicUsize = AtomicUsize::new(0);
+static FAILED: AtomicUsize = AtomicUsize::new(0);
+/// The status that a program with tests ends with.
+pub(crate) fn test_summary() -> i32 {
+    let (passed, failed) = (PASSED.load(Ordering::Relaxed), FAILED.load(Ordering::Relaxed));
+    if failed > 0 {
+        println!("  {passed} passed, {failed} failed");
+    } else if passed > 0 {
+        println!("  {passed} passed");
+    }
+    i32::from(failed > 0)
+}
+
 natives! {
+    rt_n_test_passed(_c) {
+        PASSED.fetch_add(1, Ordering::Relaxed);
+        0
+    }
+    rt_n_test_failed(c) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
+        let why = crate::place(c.ctx.rescued, c.str(1), &crate::FILES.lock().unwrap());
+        println!("  FAIL  {}\n        {}", c.str(0), why.replace('\n', "\n        "));
+        0
+    }
     rt_n_empty(c) { let v = c.str(0).is_empty(); c.set(0, v as u64) }
     rt_n_upcase(c) { let s = c.str(0).to_uppercase(); c.ret_str(&s) }
     rt_n_downcase(c) { let s = c.str(0).to_lowercase(); c.ret_str(&s) }

@@ -506,7 +506,26 @@ fn name_packages(found: BTreeMap<Id, (Manifest, BTreeMap<String, Id>)>, top: &Id
 /// The packages that code in `dir` can import.
 pub fn packages_for(dir: &Path) -> Res<Packages> {
     let dir = if dir == Path::new("") { Path::new(".") } else { dir };
-    Manifest::find(dir)?.map_or(Ok(Packages::new()), |m| resolve(&m, None))
+    let Some(m) = Manifest::find(dir)? else { return Ok(Packages::new()) };
+    let mut packages = resolve(&m, None)?;
+    // The tests of a library import it by its name, like any other program.
+    let outside = dir.canonicalize().is_ok_and(|d| m.dir.canonicalize().is_ok_and(|top| d != top && !d.starts_with(top.join("src"))));
+    if outside && m.dir.join("src/lib.lume").is_file() && !packages.contains_key(&m.name) {
+        let top = packages.get_mut("").unwrap();
+        top.dependencies.insert(m.name.clone(), m.name.clone());
+        let me = Package { dir: m.dir.clone(), dependencies: top.dependencies.clone(), name: m.name.clone(), version: m.version, from: String::new() };
+        packages.insert(m.name, me);
+    }
+    Ok(packages)
+}
+/// The folder of the project and its files with tests.
+pub fn tests() -> Res<(PathBuf, Vec<String>)> {
+    let m = project()?;
+    let found = std::fs::read_dir(m.dir.join("tests")).map_err(|_| "there is no folder tests here".to_string())?;
+    let names = found.filter_map(|f| f.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(".lume"));
+    let mut files: Vec<String> = names.map(|n| format!("tests/{n}")).collect();
+    files.sort();
+    if files.is_empty() { Err("the folder tests has no files that end in .lume".into()) } else { Ok((m.dir, files)) }
 }
 
 // ---- commands ----
@@ -533,8 +552,12 @@ pub fn new(name: &str, lib: bool) -> Res<()> {
     };
     write(MANIFEST, &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n"))?;
     write(&format!("src/{file}"), code)?;
+    if lib {
+        let test = format!("import {name}\n\ntest \"says hello\" do\n  assert {name}.hello(\"Ana\") == \"Hello Ana\"\nend\n");
+        write(&format!("tests/{name}.lume"), &test)?;
+    }
     write(".gitignore", "/build\n")?;
-    println!("Created {name}. Next: cd {name} && {}", if lib { "lume check" } else { "lume run" });
+    println!("Created {name}. Next: cd {name} && {}", if lib { "lume test" } else { "lume run" });
     Ok(())
 }
 /// Changes the manifest, and puts it back if the dependencies no longer work.

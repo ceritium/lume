@@ -139,6 +139,57 @@ lume("add", "left", "--path", "../left", cwd="local")
 write("local/src/main.lume", "import left\nputs left.both\n")
 expect("cycle", lume("run", cwd="local"), "6\n")
 
+# Tests of a library, which import it by its name, and of a program.
+lume("new", "tested", "--lib", cwd=".")
+expect("first test", lume("test", cwd="tested"), "tests/tested.lume\n  1 passed\n")
+write("tested/tests/more.lume", """import tested
+def same(a: Int, b: Int)
+  assert a == b
+end
+test "in a function" do
+  same(1, 2)
+end
+test "text" do
+  assert tested.hello("Eva") == "Hello"
+end
+test "others" do
+  assert [1] == [1]
+  assert 1 > 2
+end
+test "optional" do
+  name: String? = tested.hello("x")
+  assert name
+  assert name.size == 7
+  assert name.size == 7 && name == "y"
+end
+test "error" do
+  puts [1][4]
+end
+""")
+write("tested/tests/stops.lume", 'test "fine" do\n  assert true\nend\nputs 1 / (1 - 1)\n')
+expect("failed tests", lume("test", cwd="tested", ok=False), """tests/more.lume
+  FAIL  in a function
+        line 3: expected 2, found 1
+  FAIL  text
+        line 9: expected "Hello", found "Hello Eva"
+  FAIL  others
+        line 13: 1 > 2 is false
+  FAIL  optional
+        line 19: the condition is false
+  FAIL  error
+        line 22: index 4 out of bounds for array of size 1
+  0 passed, 5 failed
+tests/stops.lume
+tests/tested.lume
+  1 passed
+error: line 4: division by zero
+2 of 3 files failed""")
+expect("no tests", lume("test", cwd="app", ok=False), "error: there is no folder tests here")
+lume("new", "adder", cwd=".")
+write("adder/src/sums.lume", "def add(a: Int, b: Int) -> Int\n  a + b\nend\n")
+write("adder/tests/sums.lume", 'require "../src/sums"\ntest "adds" do\n  assert add(1, 2) == 3\nend\n')
+expect("tests of a program", lume("test", cwd="adder/src"), "tests/sums.lume\n  1 passed\n")
+
 # Publishing is a tag.
 lume("new", "tools", "--lib", cwd=".")
 expect("check", lume("run", cwd="tools", ok=False), "this package is a library")

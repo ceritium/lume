@@ -116,6 +116,15 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   program, so private repositories work with its credentials.
 - `toml` is a new dependency of the compiler, not of the runtime.
 
+## Tests
+
+- `test "name" do ... end`, as Jose asked, and one `assert` for everything. It knows
+  comparisons, so there is no `assert_equal` to learn.
+- `assert` is part of the language because it needs to see both sides. `test` is a
+  function of `cli/std/test.lume` that only `lume test` adds.
+- An error ends its test and not the others. Each file is a program of its own.
+- After `assert x`, an optional is known to have a value, as after an `if`.
+
 ## Databases
 
 - `import sql` works with SQLite and PostgreSQL, and the address says which one.
