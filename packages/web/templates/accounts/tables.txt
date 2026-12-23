@@ -1,0 +1,15 @@
+    <<~SQL,
+      create table users (
+        id #{web.id(db)},
+        email text not null unique,
+        password text not null
+      )
+    SQL
+    <<~SQL,
+      create table sessions (
+        id #{web.id(db)},
+        user_id bigint not null references users (id) on delete cascade,
+        token text not null unique,
+        expires bigint not null
+      )
+    SQL

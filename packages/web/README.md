@@ -48,12 +48,28 @@ its rows, and a test:
 The types are `String`, `Text` for a long one, `Int`, `Float` and `Bool`. It creates
 `src/models/note.lume`, `src/routes/notes.lume`, `src/views/notes` and `tests/notes.lume`, and
 adds the table to `src/migrations.lume` and a line to `src/routes.lume`. From then on it is
-your code. **Anybody can use those pages** until a line before it says otherwise:
+your code.
+
+**Anybody can use those pages** until the site has accounts:
+
+    lume exec web generate accounts
+
+It adds pages to create an account, log in and log out, and asks for one in every resource,
+also in those that come later. In `src/routes.lume` it is a line, and what goes before it
+stays open to everybody:
 
 ```ruby
-return c.redirect("/login") if c.session["user"] == nil
+return account_routes(c) if c.under?("/account")
+user = current_user(c)
+# From here on, only for those who logged in.
+return c.redirect("/account/login") if user == nil
 return note_routes(c) if c.under?("/notes")
 ```
+
+Sessions are rows of a table, so logging out ends them also for who copied the cookie. Not
+there yet: a page for a forgotten password, a limit of attempts to log in, and rows that
+belong to a user. Everybody with an account shares them, and anybody can create one: without
+the two routes of `/account/new`, nobody can.
 
 ## The context
 

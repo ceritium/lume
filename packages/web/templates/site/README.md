@@ -20,6 +20,10 @@ This adds a table with pages to list, show, create, edit and delete its rows, an
 
     lume exec web generate note title:String text:Text
 
+And this adds users, and asks for an account to use the rest:
+
+    lume exec web generate accounts
+
 It reads these variables: `PORT`, `DATABASE_URL` (`sqlite:FILE` or `postgres://...`),
 `SECRET`, which signs the sessions and has to be long and random, and `HTTPS=1` when there
 is a proxy with a certificate in front. Without `SECRET`, sessions end when the program does.

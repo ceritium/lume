@@ -1,0 +1,35 @@
+require "../models/user"
+import http
+import web
+
+def account_routes(c: web.Context) -> http.Response
+  r = c.router
+  return account_page(c, c.form, false) if r.match!("GET /account/login")
+  return account_page(c, c.form, true) if r.match!("GET /account/new")
+  return enter(c, false) if r.match!("POST /account/login")
+  return enter(c, true) if r.match!("POST /account/new")
+  return leave(c) if r.match!("POST /account/logout")
+  c.not_found
+end
+
+def account_page(c: web.Context, form: web.Form, new: Bool, status: Int = 200) -> http.Response
+  c.html(render("../views/accounts/form", c: c, form: form, new: new), status)
+end
+
+# With a new account or with one that exists.
+def enter(c: web.Context, new: Bool) -> http.Response
+  form = c.form
+  email = form.text!("email")
+  form.wrong!("email", "is not an email") if !email.include?("@")
+  password = form.password!("password")
+  return account_page(c, form, new, 422) if !form.ok?
+  user = if new then sign_up(c.db, email, password) else log_in(c.db, email, password) end
+  return c.redirect("/", notice: "Hello, #{user.email}", session: start_session(c.db, user)) if user
+  form.wrong!("email", if new then "has an account" else "or password are wrong" end)
+  account_page(c, form, new, 422)
+end
+
+def leave(c: web.Context) -> http.Response
+  end_session(c)
+  c.redirect("/", session: {})
+end
