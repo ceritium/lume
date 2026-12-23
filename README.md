@@ -478,6 +478,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/std/markdown.lume`: Markdown to HTML
 - `cli/std/xml.lume`: reads XML
 - `runtime/src/sql.rs`, `cli/std/sql.lume`: SQLite and PostgreSQL
+- `client/src/net.rs`, `cli/std/net.lume`: connections with TCP and TLS
 - `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures
 - `runtime/src/evacuate.rs`: frees the garbage of long loops
 

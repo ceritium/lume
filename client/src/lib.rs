@@ -11,6 +11,8 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+pub mod net;
+
 struct Url {
     secure: bool,
     /// Without the brackets of an IPv6 address.
@@ -104,6 +106,22 @@ impl Stream {
         match self {
             Stream::Plain(w) => w,
             Stream::Secure(s) => &mut s.sock,
+        }
+    }
+    /// Agrees on the keys of TLS and checks the certificate, before any data.
+    fn shake(&mut self) -> std::io::Result<()> {
+        if let Stream::Secure(s) = self {
+            while s.conn.is_handshaking() {
+                s.conn.complete_io(&mut s.sock)?;
+            }
+        }
+        Ok(())
+    }
+    /// Says that nothing else will be sent.
+    fn bye(&mut self) {
+        if let Stream::Secure(s) = self {
+            s.conn.send_close_notify();
+            let _ = s.conn.complete_io(&mut s.sock);
         }
     }
     /// Whether the server has not closed it, nor sent what nobody asked for.
@@ -206,10 +224,10 @@ fn trusted() -> Result<Arc<ClientConfig>, String> {
     CONFIG.get_or_init(load).clone()
 }
 
-fn connect(url: &Url, until: Instant) -> Result<Stream, String> {
-    let config = if url.secure { Some(trusted()?) } else { None };
+fn dial(host: &str, port: u16, secure: bool, until: Instant) -> Result<Stream, String> {
+    let config = if secure { Some(trusted()?) } else { None };
     let mut last = "the host has no address".to_string();
-    for address in (url.host.as_str(), url.port).to_socket_addrs().map_err(|e| e.to_string())? {
+    for address in (host, port).to_socket_addrs().map_err(|e| e.to_string())? {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(why(ErrorKind::TimedOut.into()));
@@ -225,7 +243,7 @@ fn connect(url: &Url, until: Instant) -> Result<Stream, String> {
         ready.and_then(|_| stream.set_nodelay(true)).map_err(why)?;
         let wire = Wire { stream, until };
         let Some(config) = config else { return Ok(Stream::Plain(wire)) };
-        let name = ServerName::try_from(url.host.clone()).map_err(|e| e.to_string())?;
+        let name = ServerName::try_from(host.to_string()).map_err(|e| e.to_string())?;
         let tls = ClientConnection::new(config, name).map_err(|e| e.to_string())?;
         return Ok(Stream::Secure(Box::new(StreamOwned::new(tls, wire))));
     }
@@ -234,7 +252,7 @@ fn connect(url: &Url, until: Instant) -> Result<Stream, String> {
 fn why(e: Error) -> String {
     match e.kind() {
         ErrorKind::TimedOut => "it took too long".into(),
-        ErrorKind::UnexpectedEof => "the connection closed before the end of the response".into(),
+        ErrorKind::UnexpectedEof => "the connection closed before the end".into(),
         ErrorKind::ConnectionRefused => "connection refused".into(),
         _ => e.to_string(),
     }
@@ -417,7 +435,7 @@ fn request(r: Request) -> Result<Vec<String>, String> {
         let again = old.is_some();
         let mut stream = match old.take() {
             Some(s) => s,
-            None => connect(&url, until).map_err(place)?,
+            None => dial(&url.host, url.port, url.secure, until).map_err(place)?,
         };
         let mut send = || {
             stream.write_all(text.as_bytes())?;

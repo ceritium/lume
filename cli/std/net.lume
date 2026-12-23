@@ -1,0 +1,77 @@
+# Connections of the network, for protocols that Lume does not have. In client/src/net.rs.
+
+# A copy uses the same connection. Each operation has `timeout` seconds.
+struct Connection
+  id: Int
+  host: String
+  timeout: Float
+
+  def write(data: Bytes)
+    Runtime.net_write(id, data, timeout)
+  end
+
+  def write_text(text: String)
+    write(text.bytes)
+  end
+
+  # What has arrived, waiting if there is nothing. It is empty at the end.
+  def read(max: Int = 65536) -> Bytes
+    Runtime.net_read(id, max, timeout)
+  end
+
+  # Exactly that many.
+  def read_bytes(size: Int) -> Bytes
+    parts: [Bytes] = []
+    left = size
+    while left > 0
+      part = read(left)
+      raise "the connection closed before the end" if part.size == 0
+      parts.push!(part)
+      left -= part.size
+    end
+    parts.join
+  end
+
+  # Everything up to the end of the connection.
+  def read_all(max: Int = 100_000_000) -> Bytes
+    Runtime.net_read_until(id, "".bytes, max, timeout)
+  end
+
+  # Without its end. Nothing if the connection has ended.
+  def read_line(max: Int = 65536) -> String?
+    line = Runtime.net_read_until(id, "\n".bytes, max, timeout)
+    return nil if line.size == 0
+    raise "the connection closed before the end" if line[-1] != 10
+    line = line[0...-1]
+    line = line[0...-1] if line.size > 0 && line[-1] == 13
+    text = line.text
+    raise "this line is not text" unless text
+    text
+  end
+
+  # Goes on with TLS, for protocols that ask for it after they start.
+  def secure
+    Runtime.net_secure(id, host, timeout)
+  end
+
+  def close
+    Runtime.net_close(id)
+  end
+end
+
+def connect(host: String, port: Int, tls: Bool = false, timeout: Float = 30.0) -> Connection
+  Connection.new(Runtime.net_open(host, port, tls, timeout), host, timeout)
+end
+
+# Closes it at the end, also after an error.
+def open(host: String, port: Int, tls: Bool = false, timeout: Float = 30.0, &block: Connection -> T) -> T
+  c = connect(host, port, tls, timeout)
+  begin
+    result = yield c
+    c.close
+    result
+  rescue => e
+    c.close
+    raise
+  end
+end

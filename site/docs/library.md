@@ -12,6 +12,7 @@ Each package needs its `import`.
 | `markdown` | Markdown to safe HTML |
 | `xml` | Reads XML with data, such as feeds |
 | `process` | Runs other programs |
+| `net` | Connections with TCP and TLS |
 | `base64` | Base64 and hexadecimal |
 | `cache` | Counts that all the requests share, in memory |
 | `png` | Writes images |
@@ -73,3 +74,18 @@ puts res.output if res.ok?
 ```
 
 No shell reads the arguments, so text from anywhere is safe there.
+
+## Other protocols
+
+`net` connects with a server to speak a protocol that Lume does not have. The block closes the connection at the end, also after an error.
+
+```lume
+import net
+
+net.open("example.com", 443, tls: true, timeout: 10.0) do |c|
+  c.write_text("HEAD / HTTP/1.0\r\nHost: example.com\r\n\r\n")
+  puts c.read_line || "nothing"
+end
+```
+
+There are also `write`, `read`, `read_bytes(size)` and `read_all`, with `Bytes`. `secure` goes on with TLS, for protocols that ask for it later. `packages/mail` in the repository is an example: it sends emails.

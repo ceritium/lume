@@ -1,0 +1,213 @@
+# Writes emails and gives them to a server, with SMTP.
+import base64
+import crypto
+import net
+import time
+
+struct Attachment
+  name: String
+  content: Bytes
+  type: String = "application/octet-stream"
+end
+
+# Addresses are "ana@example.com" or "Ana <ana@example.com>".
+struct Message
+  from: String
+  to: [String]
+  subject: String
+  text: String = ""
+  html: String? = nil
+  cc: [String] = []
+  # They receive it, and nobody else sees them.
+  bcc: [String] = []
+  reply_to: String? = nil
+  attachments: [Attachment] = []
+  headers: {String => String} = {}
+
+  # As it travels. Only `bcc` is not there.
+  def encode -> String
+    domain = address(from).split("@").last || "localhost"
+    out = [
+      header("From", mailbox(from)),
+      header("To", mailboxes(to)),
+      header("Subject", words(subject)),
+      header("Date", time.now.format("%a, %d %b %Y %H:%M:%S +0000")),
+      header("Message-ID", "<#{crypto.token[0...32]}@#{domain}>"),
+      header("MIME-Version", "1.0"),
+    ]
+    out.push!(header("Cc", mailboxes(cc))) unless cc.empty?
+    other = reply_to
+    out.push!(header("Reply-To", mailbox(other))) if other
+    headers.each { |name, value| out.push!(header(name, words(value))) }
+    out.join("") + content(self)
+  end
+end
+
+# With `tls` the connection is secure from the start, as port 465 wants. If not, it has to
+# be before saying anything else, except with `insecure`, for a server in this machine.
+struct Server
+  host: String
+  port: Int = 587
+  user: String = ""
+  password: String = ""
+  tls: Bool = false
+  insecure: Bool = false
+  timeout: Float = 30.0
+
+  # All of them with the same connection. An error leaves the rest without sending.
+  def deliver(*messages: Message)
+    net.open(host, port, tls: tls || port == 465, timeout: timeout) do |c|
+      reply(c, 220)
+      offers = hello(c)
+      if !insecure && !tls && port != 465
+        raise "#{host} does not offer TLS" unless offers.include?("STARTTLS")
+        ask(c, "STARTTLS", 220)
+        c.secure
+        offers = hello(c)
+      end
+      if !user.empty?
+        zero = [0].to_bytes
+        ask(c, "AUTH PLAIN #{base64.encode_bytes([zero, user.bytes, zero, password.bytes].join)}", 235)
+      end
+      messages.each { |m| send(c, m) }
+      ask(c, "QUIT", 221)
+    end
+  end
+end
+
+def hello(c: net.Connection) -> [String]
+  ask(c, "EHLO localhost", 250).map(&.upcase)
+end
+
+def send(c: net.Connection, message: Message)
+  people = (message.to + message.cc + message.bcc).map { |a| address(a) }.uniq
+  raise "this message is for nobody" if people.empty?
+  data = message.encode
+  data += "\r\n" unless data.ends_with?("\r\n")
+  ask(c, "MAIL FROM:<#{address(message.from)}>", 250)
+  people.each { |a| ask(c, "RCPT TO:<#{a}>", 250) }
+  ask(c, "DATA", 354)
+  # A line with only a dot is the end.
+  c.write_text(("\r\n" + data).replace("\r\n.", "\r\n..")[2..-1])
+  ask(c, ".", 250)
+end
+
+def ask(c: net.Connection, command: String, want: Int) -> [String]
+  c.write_text(command + "\r\n")
+  reply(c, want)
+end
+
+# The lines of an answer, without their code.
+def reply(c: net.Connection, want: Int) -> [String]
+  out: [String] = []
+  while true
+    line = c.read_line || ""
+    out.push!(line[4..-1])
+    if line[3...4] != "-"
+      raise "the mail server said: #{line}" if line[0...3] != want.to_s
+      return out
+    end
+    raise "the mail server does not stop" if out.size > 100
+  end
+  out
+end
+
+# ---- the message ----
+
+def content(m: Message) -> String
+  html = m.html
+  body = part("text/plain; charset=utf-8", "", m.text)
+  if html
+    page = part("text/html; charset=utf-8", "", html)
+    body = if m.text.empty? then page else several("alternative", [body, page]) end
+  end
+  return body if m.attachments.empty?
+  files = m.attachments.map do |a|
+    name = "filename*=UTF-8''#{escape(a.name)}"
+    "#{header("Content-Type", a.type)}#{header("Content-Disposition", "attachment; #{name}")}#{encoded(a.content)}"
+  end
+  several("mixed", [body] + files)
+end
+
+def several(kind: String, parts: [String]) -> String
+  mark = "=_#{crypto.token[0...32]}"
+  inside = parts.map { |p| "--#{mark}\r\n#{p}\r\n" }.join("")
+  "#{header("Content-Type", "multipart/#{kind}; boundary=\"#{mark}\"")}\r\n#{inside}--#{mark}--\r\n"
+end
+
+def part(type: String, more: String, text: String) -> String
+  # Mail has its own ends of line.
+  body = text.replace("\r\n", "\n").replace("\n", "\r\n")
+  start = header("Content-Type", type) + more
+  return start + encoded(body.bytes) unless plain?(body) && body.lines.all? { |l| l.size < 900 }
+  "#{start}\r\n#{body}"
+end
+
+def encoded(data: Bytes) -> String
+  text = base64.encode_bytes(data)
+  lines: [String] = []
+  bytes = text.bytes
+  at = 0
+  while at < bytes.size
+    lines.push!(bytes[at...at + 76].text || "")
+    at += 76
+  end
+  "Content-Transfer-Encoding: base64\r\n\r\n#{lines.join("\r\n")}\r\n"
+end
+
+def header(name: String, value: String) -> String
+  # Or a text from outside could add headers, and people.
+  raise "a header cannot have several lines: #{name}" if [name, value.replace("\r\n ", "")].any? { |s| s.include?("\r") || s.include?("\n") }
+  "#{name}: #{value}\r\n"
+end
+
+def plain?(text: String) -> Bool
+  text.bytes.size == text.size && !text.include?("\0")
+end
+
+# Letters that are not of ASCII travel in groups of up to 75 characters.
+def words(text: String) -> String
+  return text if plain?(text)
+  raise "a header cannot have several lines" if text.include?("\n") || text.include?("\r")
+  groups: [String] = []
+  now = ""
+  size = 0
+  text.chars.each do |c|
+    if size + c.bytes.size > 45
+      groups.push!(now)
+      now = ""
+      size = 0
+    end
+    now += c
+    size += c.bytes.size
+  end
+  groups.push!(now)
+  groups.map { |g| "=?UTF-8?B?#{base64.encode(g)}?=" }.join("\r\n ")
+end
+
+def mailboxes(all: [String]) -> String
+  all.map { |a| mailbox(a) }.join(",\r\n ")
+end
+
+def mailbox(text: String) -> String
+  at = text.index("<")
+  return address(text) unless at
+  name = text[0...at].strip
+  return "<#{address(text)}>" if name.empty?
+  name = if plain?(name) then "\"#{name.replace("\"", "").replace("\\", "")}\"" else words(name) end
+  "#{name} <#{address(text)}>"
+end
+
+# Only the address: "ana@example.com".
+def address(text: String) -> String
+  at = text.index("<")
+  found = if at && text.ends_with?(">") then text[at + 1...text.size - 1] else text.strip end
+  bad = found.split("@").size != 2 || found.starts_with?("@") || found.ends_with?("@") || !plain?(found)
+  bad = bad || [" ", "<", ">", ",", "\r", "\n", "\t"].any? { |c| found.include?(c) }
+  raise "this is not an address: #{text}" if bad
+  found
+end
+
+def escape(name: String) -> String
+  name.url_encode.replace("+", "%20").replace("*", "%2A").replace("'", "%27")
+end
