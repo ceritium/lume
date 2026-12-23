@@ -1,0 +1,20 @@
+# Lume
+
+> Lume is an experimental compiled language that reads like Ruby. It makes native code, has no garbage collector, runs tasks in parallel without data races and has a live console.
+
+Lume is not Ruby. What works in Ruby and does not here, or is different:
+
+- Parameters always have a type, and so does a result: `def total(orders: [Order]) -> Float`. The types of variables are inferred.
+- There are no classes, modules, symbols or `method_missing`. `struct` has fields and methods, and `enum` has variants.
+- Values are copied. After `b = a`, changing `b` does not change `a`.
+- Parameters are read-only. Only methods that end in `!` change `self`, and they write `self.name = value`.
+- `String?` may be `nil`, and the compiler asks for a check: `if name`, `name || "none"` or `name&.size`.
+- `xs[i]` ends in an error if there is no such position. `xs.first`, `xs.find` and `hash[key]` give an optional.
+- An empty list or hash needs a type: `names: [String] = []`, `counts: {String => Int} = {}`.
+- There are no anonymous functions: a block goes with a call.
+- `7 / 2` is `3`, as in Ruby, and `7 / 2.0` is `3.5`.
+- `import json` brings a standard package, and `require "./orders"` a file of the project.
+- `lume run FILE` runs a program, `lume fmt` formats, and in a project `lume check` only looks for errors and `lume test` runs the tests.
+
+## Documentation
+

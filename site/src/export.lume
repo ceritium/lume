@@ -32,12 +32,13 @@ end
 def export(site: Site, folder: String, base: String)
   files = File.list("public")
   docs = pages.map { |p| "/docs/#{p.slug}" }
-  to = Export.new(folder, base, ["/", "/play"] + docs + files.map { |f| "/#{f}" })
+  to = Export.new(folder, base, ["/", "/play"] + docs + site.plain.map(&.path) + files.map { |f| "/#{f}" })
   File.mkdir("#{folder}/docs")
   files.each { |f| File.copy("public/#{f}", "#{folder}/#{f}") }
   File.write("#{folder}/site.css", File.read("public/site.css").replace("url(/", "url(#{base}/"))
   to.save("index", site.home)
   to.save("play", site.play)
   to.save("404", site.missing)
+  site.plain.each { |f| File.write("#{folder}#{f.path}", f.text) }
   pages.each { |p| to.save("docs/#{p.slug}", site.doc(p.slug)) }
 end

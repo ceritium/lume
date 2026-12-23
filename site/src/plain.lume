@@ -1,0 +1,24 @@
+# The documentation for language models, as https://llmstxt.org says: plain Markdown.
+struct Plain
+  path: String
+  text: String
+end
+
+def address -> String
+  "https://ceritium.github.io/lume"
+end
+
+# Whoever reads one of these files may not know where it comes from.
+def with_addresses(text: String) -> String
+  parts = text.split("](/docs/")
+  linked = parts[1..-1].map do |rest|
+    slug = rest.split(")").first || ""
+    "#{slug}.md" + rest[slug.size..-1]
+  end
+  ([parts[0]] + linked).join("](#{address}/docs/").replace("](/", "](#{address}/")
+end
+
+def summary(intro: String, pages: [Page]) -> String
+  links = pages.map { |p| "- [#{p.title}](#{address}/docs/#{p.slug}.md): #{p.about}" }
+  (intro + links.join("\n") + "\n").replace("](/", "](#{address}/")
+end

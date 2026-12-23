@@ -2,6 +2,7 @@
 # `lume run`. The playground needs public/lume.wasm, which `./wasm` builds.
 # `lume run export FOLDER [BASE]` saves the pages instead of serving them.
 require "./export"
+require "./plain"
 import base64
 import http
 import markdown
@@ -9,23 +10,24 @@ import markdown
 struct Page
   slug: String
   title: String
+  about: String
 end
 
 def pages -> [Page]
   [
-    Page.new("start", "Get started"),
-    Page.new("basics", "The basics"),
-    Page.new("collections", "Lists and hashes"),
-    Page.new("types", "Types of your own"),
-    Page.new("errors", "Nothing and errors"),
-    Page.new("memory", "Memory and parallel work"),
-    Page.new("web", "Web"),
-    Page.new("databases", "Databases"),
-    Page.new("library", "Standard library"),
-    Page.new("console", "The console"),
-    Page.new("projects", "Projects and packages"),
-    Page.new("design", "Why it is like this"),
-    Page.new("limits", "What is missing"),
+    Page.new("start", "Get started", "how to install it, a first program and the commands"),
+    Page.new("basics", "The basics", "values, text, functions, conditions and loops"),
+    Page.new("collections", "Lists and hashes", "lists, hashes, ranges and blocks"),
+    Page.new("types", "Types of your own", "structs, enums, `case`, interfaces and generics"),
+    Page.new("errors", "Nothing and errors", "optionals, `&.`, `raise` and `rescue`"),
+    Page.new("memory", "Memory and parallel work", "regions, copies and parallel work"),
+    Page.new("web", "Web", "server, router, templates, forms, sessions and the HTTP client"),
+    Page.new("databases", "Databases", "SQLite and PostgreSQL"),
+    Page.new("library", "Standard library", "the standard packages and the methods of the basic types"),
+    Page.new("console", "The console", "how to explore a program while it runs"),
+    Page.new("projects", "Projects and packages", "packages, dependencies, tests and assets"),
+    Page.new("design", "Why it is like this", "the reasons of the design, and what each one costs"),
+    Page.new("limits", "What is missing", "what the language does not have yet"),
   ]
 end
 
@@ -74,6 +76,13 @@ struct Site
     http.html(render("views/doc", page: pages[at], pages: pages, body: markdown.html(self.text(slug)), after: after))
   end
 
+  # The versions for language models.
+  def plain -> [Plain]
+    texts = pages.map { |p| Plain.new("/docs/#{p.slug}.md", with_addresses(self.text(p.slug))) }
+    all = texts.map(&.text).join("\n")
+    texts + [Plain.new("/llms.txt", summary(self.text("llms"), pages)), Plain.new("/llms-full.txt", "#{summary(self.text("llms"), pages)}\n#{all}")]
+  end
+
   def missing -> http.Response
     page = http.html(render("views/missing"))
     page.status = 404
@@ -90,6 +99,8 @@ struct Site
     return self.play if r.match!("GET /play")
     return http.redirect("/docs/start") if r.match!("GET /docs")
     return self.doc(r.param("slug")) if r.match!("GET /docs/:slug")
+    plain = if req.verb == "GET" then self.plain.find { |f| f.path == req.path } else nil end
+    return http.text(plain.text) if plain
     file = if req.verb == "GET" then assets.file(req.path) else nil end
     file || self.missing
   end
