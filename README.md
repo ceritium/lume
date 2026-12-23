@@ -5,8 +5,46 @@
 > parallelism. The syntax will change, large parts of the language are missing
 > and there are known memory problems. Do not use it for anything real.
 
-An experiment: a Ruby-flavoured language with native code, a live console, one
-memory arena per task and parallelism without data races.
+**Written by agents, readable by you.** Lume is a compiled language that reads like Ruby:
+native code, no garbage collector, parallel work without data races, and a console to look
+inside while it runs.
+
+```ruby
+enum Shape
+  Circle(radius: Float)
+  Square(side: Float)
+
+  def area -> Float
+    case self
+    when Circle(r) then 3.14 * r * r
+    when Square(s) then s * s
+    end
+  end
+end
+
+shapes = [Shape.Circle(1.0), Shape.Square(3.0)]
+areas = shapes.par_map(&.area)      # on all the cores
+puts "Total: #{areas.sum}"          # Total: 12.14
+```
+
+- **Close to the speed of Go, with less memory.** Each task has its own memory, which goes
+  away at once when it ends.
+- **A live console, also in production.** It uses the same compiler as the programs, and
+  opens with your own code loaded: `lume console FILE`.
+- **Mistakes appear before it runs.** What can be `nil` has to be checked, a `case` has to
+  cover every variant, and two tasks cannot modify the same variable.
+- **A web is a single binary.** HTTP, SQLite, PostgreSQL, JSON and templates that know HTML
+  come with it, and pages and images go inside.
+
+| Program | Lume | Go | Ruby |
+| --- | ---: | ---: | ---: |
+| `fib`: calls | 0.25 s, 1.9 MB | 0.13 s, 3.6 MB | 3.44 s, 17.4 MB |
+| `orders`: large arrays | 0.06 s, 270 MB | 0.05 s, 367 MB | 1.10 s, 312 MB |
+| `requests`: 50,000 tasks that build HTML | 0.54 s, 3.2 MB | 0.43 s, 15.8 MB | 6.06 s, 18.0 MB |
+
+Time and peak memory on an Apple M1, best of three runs, one for Ruby. In `requests`, Lume
+and Go use every core and Ruby one. They are small programs written for this comparison, in
+`bench`. The documentation is in [`site/docs`](site/docs/start.md).
 
 ## Build and use
 
