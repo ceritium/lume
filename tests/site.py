@@ -46,5 +46,12 @@ else:
         home = f.read()
     if 'href="/base/docs/start"' not in home or 'href="/base/play"' not in home or not os.path.exists(f"{tmp}/pages/docs/design.html"):
         bad.append("export: the files are not right")
+    with open(f"{tmp}/pages/llms-full.txt") as f:
+        plain = f.read()
+    for name in re.findall(r"\]\(https://ceritium.github.io/lume/([^)#]*)", plain):
+        if not any(os.path.isfile(f"{tmp}/pages/{name}{end}") for end in ("", ".html", "index.html")):
+            bad.append(f"llms-full.txt: there is no {name}")
+    if "](/" in plain or plain.count("\n# ") < 13:
+        bad.append("llms-full.txt: something is missing")
 print("\n".join(bad))
 sys.exit(bool(bad) or len(examples) < 20)

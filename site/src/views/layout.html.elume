@@ -22,7 +22,7 @@
 <%= yield %>
   <footer class="bottom">
     <p>Lume means fire in Galician. It is an experiment, so do not use it for anything that matters.</p>
-    <p>This site is a program written in Lume. <a href="https://github.com/ceritium/lume/tree/main/site">Look at its code</a>.</p>
+    <p>This site is a program written in Lume. <a href="https://github.com/ceritium/lume/tree/main/site">Look at its code</a>. For language models there is <a href="/llms.txt">llms.txt</a>, and <a href="/llms-full.txt">everything in one file</a>.</p>
   </footer>
 </body>
 </html>

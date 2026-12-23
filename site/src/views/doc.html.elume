@@ -8,6 +8,7 @@
   </nav>
   <main>
     <%== body %>
+    <p class="plain"><a href="/docs/<%= page.slug %>.md" rel="alternate" type="text/markdown">This page in Markdown</a></p>
     <% if after %>
       <p class="after">Next: <a href="/docs/<%= after.slug %>"><%= after.title %></a></p>
     <% end %>
