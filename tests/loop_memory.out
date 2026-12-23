@@ -32,3 +32,11 @@ true
 60000
 200020 20004100380 21 19 2097172
 Idle ["job 59997", "job 59998"]
+[["the", "job", "0", "is", "one", "of", "many", "jobs"], ["3"]]
+[["the", "job", "5", "is", "one", "of", "many", "jobs"], ["the", "job", "5", "is", "one", "of", "many", "jobs"]]
+[["the", "job", "8000", "is", "one", "of", "many", "jobs"], ["the", "job", "8000", "is", "one", "of", "many", "jobs"]]
+6601463
+{"7999" => ["the", "job", "7999", "is", "one", "of", "many", "jobs"]}
+["jobs", "many", "of", "one", "is", "12000", "job", "the"]
+last 8000 1 8000
+["8000", "stop 7000", "8000"]

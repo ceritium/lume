@@ -13,6 +13,10 @@ pub struct Loop {
     ptr: usize,
     /// Generated code calls `rt_evacuate` once `Ctx::bytes` reaches this.
     limit: usize,
+    /// How many results of a `map` have moved out, and the free memory where the
+    /// next ones go.
+    done: usize,
+    free: (usize, usize),
 }
 
 struct Evacuation<'a> {
@@ -213,6 +217,14 @@ pub unsafe extern "C" fn rt_copy(ctx: &mut Ctx, value: *mut u64, layout: *const 
 }
 
 impl Ctx {
+    fn recycle(&mut self, tail: Range<usize>, freed: Vec<(Chunk, bool)>) {
+        poison(tail);
+        // Two are enough for the next round to work without malloc.
+        self.spare.extend(freed.into_iter().map(|(c, _)| c).filter(|c| c.size <= MAX_CHUNK));
+        self.spare.sort_unstable_by_key(|c| std::cmp::Reverse(c.size));
+        self.spare.truncate(2);
+        self.spare.iter().for_each(|c| poison(c.range()));
+    }
     fn loop_limit(&self) -> usize {
         if debug() { 0 } else { self.bytes + self.quota }
     }
@@ -220,7 +232,7 @@ impl Ctx {
 #[no_mangle]
 pub unsafe extern "C" fn rt_loop(ctx: &mut Ctx, out: *mut Loop) {
     let (chunks, ptr) = ctx.mark();
-    out.write(Loop { chunks, ptr, limit: ctx.loop_limit() });
+    out.write(Loop { chunks, ptr, limit: ctx.loop_limit(), done: 0, free: (0, 0) });
 }
 /// `roots` holds every value through which the program can still reach memory
 /// that the loop allocated. They are updated in place.
@@ -243,7 +255,6 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     let (stay, freed): (Vec<_>, Vec<_>) = from.into_iter().partition(|(_, stays)| *stays);
     let stay: Vec<Chunk> = stay.into_iter().map(|(c, _)| c).collect();
     ctx.bytes += stay.iter().map(|c| c.size).sum::<usize>();
-    poison(tail.clone());
     if ctx.chunks.len() > l.chunks {
         l.ptr = tail.end;
     } else if let Some(last) = stay.last() {
@@ -254,11 +265,40 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     }
     // The last chunk has to be the one in use.
     ctx.chunks.splice(l.chunks..l.chunks, stay);
-    // Two are enough for the next round to work without malloc.
-    ctx.spare.extend(freed.into_iter().map(|(c, _)| c).filter(|c| c.size <= MAX_CHUNK));
-    ctx.spare.sort_unstable_by_key(|c| std::cmp::Reverse(c.size));
-    ctx.spare.truncate(2);
-    ctx.spare.iter().for_each(|c| poison(c.range()));
+    ctx.recycle(tail, freed);
     ctx.quota = live.max(if debug() { FIRST_CHUNK } else { MIN_QUOTA });
     l.limit = ctx.loop_limit();
+}
+/// The results of a `map` live until it ends, so each one moves only once, out of
+/// the memory that every turn fills again.
+#[no_mangle]
+pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array, layout: *const usize) {
+    let mut from: Vec<_> = ctx.chunks.drain(l.chunks..).map(|c| (c, false)).collect();
+    from.sort_unstable_by_key(|(c, _)| c.base);
+    ctx.bytes -= from.iter().map(|(c, _)| c.size).sum::<usize>();
+    let tail = l.ptr..ctx.chunks.last().map_or(0, |c| c.range().end);
+    (ctx.ptr, ctx.end) = l.free;
+    ctx.next_size = MIN_QUOTA.min(max_chunk());
+
+    let slots = { let layout = Layout::new(layout); layout.list(layout.main).slots };
+    // Without a capacity, its elements stay where they are.
+    let mut new = Array { len: results.len - l.done, cap: 0, data: results.data.add(l.done * slots) };
+    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0 };
+    Layout::visit(&mut (&raw mut new as u64), layout, |p, list| match list {
+        None => e.string(p),
+        Some(l) => e.array(p, l),
+    });
+    let Evacuation { ctx, from, .. } = e;
+
+    l.done = results.len;
+    l.free = (ctx.ptr, ctx.end);
+    let (stay, freed): (Vec<_>, Vec<_>) = from.into_iter().partition(|(_, stays)| *stays);
+    ctx.bytes += stay.iter().map(|(c, _)| c.size).sum::<usize>();
+    ctx.chunks.extend(stay.into_iter().map(|(c, _)| c));
+    ctx.recycle(tail, freed);
+    // What comes next starts in a new chunk.
+    ctx.end = ctx.chunks.last().map_or(0, |c| c.range().end);
+    ctx.ptr = ctx.end;
+    ctx.quota = if debug() { FIRST_CHUNK } else { MIN_QUOTA };
+    (l.chunks, l.ptr, l.limit) = (ctx.chunks.len(), ctx.ptr, ctx.loop_limit());
 }

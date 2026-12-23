@@ -2199,7 +2199,7 @@ impl<'a> Checker<'a> {
             }
         };
         let mut keep = survivors(&[&body], base);
-        if op == IterOp::Reduce && ty.heap() && effects(&body, base).0 {
+        if op == IterOp::Reduce && ty.heap() && effects(&body, base).0 || op == IterOp::Map && body.ty.heap() && !tidy(&body) {
             keep.get_or_insert_default();
         }
         let over = detach(over, init.iter().chain([&body]));
@@ -2412,6 +2412,22 @@ fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     (allocs, escapes)
 }
 
+/// Is everything that `e` allocates part of its value?
+fn tidy(e: &TExpr) -> bool {
+    let plain = |e: &TExpr| !effects(e, 0).0;
+    match &e.kind {
+        TKind::Str(parts) => parts.iter().all(|p| if let TStr::Code(e) = p { plain(e) } else { true }),
+        TKind::Array(items) | TKind::Group(items) | TKind::Variant(_, items) => items.iter().all(tidy),
+        TKind::Copy(a) => plain(a),
+        TKind::Some(a) | TKind::Turn(a) | TKind::Next(a) => tidy(a),
+        TKind::Seq(items) => {
+            let (last, others) = items.split_last().unwrap();
+            tidy(last) && others.iter().all(plain)
+        }
+        TKind::If(c, a, b) => plain(c) && tidy(a) && tidy(b),
+        _ => plain(e),
+    }
+}
 /// The variables around a block that it uses, and whether it changes them.
 pub fn uses(block: &TExpr) -> BTreeMap<Var, bool> {
     let TKind::Block(b) = &block.kind else { unreachable!() };
