@@ -38,6 +38,12 @@ impl<'a> Call<'a> {
         *self.out.add(slot) = v;
         0
     }
+    unsafe fn ret_int(&mut self, r: Result<i64, String>) -> i64 {
+        match r {
+            Ok(n) => self.set(0, n as u64),
+            Err(e) => self.fail(e),
+        }
+    }
     pub unsafe fn ret_str(&mut self, s: &str) -> i64 {
         let s = new_str(self.ctx, &[s]);
         self.set(0, s as u64)
@@ -82,17 +88,13 @@ pub static ARGUMENTS: OnceLock<Vec<String>> = OnceLock::new();
 
 /// A date and time in UTC, such as 2026-12-23T10:30:00Z.
 pub(crate) fn iso(seconds: u64) -> String {
-    let (days, s) = ((seconds / 86400) as i64, seconds % 86400);
-    // Howard Hinnant's algorithm: years start in March, so leap days go last.
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z.rem_euclid(146097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    let year = yoe + era * 400 + (month <= 2) as i64;
+    let (year, month, day) = crate::time::date_of((seconds / 86400) as i64);
+    let s = seconds % 86400;
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
+}
+
+fn seconds_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// The file of a folder that a stranger asks for. Hidden files, links that lead
@@ -377,8 +379,21 @@ natives! {
         c.set(0, (u128::from_le_bytes(bytes) % n as u128) as u64)
     }
     rt_n_now(c) {
-        let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let s = seconds_now();
         c.ret_str(&iso(s))
+    }
+    rt_n_time_now(c) { c.set(0, seconds_now()) }
+    rt_n_time_part(c) { let r = crate::time::part(c.int(0), c.str(1), c.int(2)); c.ret_int(r) }
+    rt_n_time_make(c) { let r = crate::time::make([0, 1, 2, 3, 4, 5].map(|i| c.int(i)), c.str(6)); c.ret_int(r) }
+    rt_n_time_add(c) { let r = crate::time::add(c.int(0), c.str(1), c.int(2), c.int(3), c.int(4)); c.ret_int(r) }
+    rt_n_time_format(c) {
+        match crate::time::format(c.int(0), c.str(1), c.str(2)) { Ok(s) => c.ret_str(&s), Err(e) => c.fail(e) }
+    }
+    rt_n_time_parse(c) {
+        match crate::time::parse(c.str(0), c.str(1), c.str(2)) { Ok(v) => c.ret_opt(v.map(|n| n as u64)), Err(e) => c.fail(e) }
+    }
+    rt_n_time_parse_iso(c) {
+        match crate::time::iso(c.str(0), c.str(1)) { Ok(v) => c.ret_opt(v.map(|n| n as u64)), Err(e) => c.fail(e) }
     }
     rt_n_join(c) { let s = c.strs(0).join(c.str(1)); c.ret_str(&s) }
 }

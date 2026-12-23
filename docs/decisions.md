@@ -283,3 +283,18 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - Copying these values and freeing the memory of loops use a list of what is left
   instead of recursion, so a very deep value cannot fill the stack.
 - JSON has a limit of 100 lists inside of others. Text shows `...` from there.
+
+## Dates
+
+- `import time` has one type, `time.Time`: seconds since 1970 and the zone that its
+  parts are in. Fractions of a second are read and forgotten.
+- The rules of the zones are read from `/usr/share/zoneinfo`, so the system updates
+  them. A container without `tzdata` only has UTC, and the error says so.
+- Nothing uses the zone of the machine: a program that needs one names it.
+- `add` works with the calendar for years, months and days, and with real time for the
+  rest: a day later is the same hour, also when the clocks change.
+- An hour that happens twice is the first one, and one that does not exist moves as
+  much as the clocks.
+- Formats are those of `strftime`, with names in English.
+- A date that does not exist is an error in `date`, and nil in `parse`, whose text can
+  come from anywhere.
