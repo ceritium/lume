@@ -1,0 +1,21 @@
+import json
+
+struct Item
+  name: String
+  price: Float
+end
+
+struct Order
+  id: Int
+  items: [Item]
+
+  def total -> Float
+    items.sum(&.price)
+  end
+end
+
+text = "{\"id\": 7, \"items\": [{\"name\": \"book\", \"price\": 12.5}, {\"name\": \"lamp\", \"price\": 30}]}"
+order = Order.from_json(text)
+puts "Order #{order.id}: #{order.total}"
+puts order.items.max_by(&.price)
+puts order.to_json

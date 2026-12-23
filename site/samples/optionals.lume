@@ -1,0 +1,23 @@
+struct Order
+  customer: String
+  total: Float
+  note: String?
+end
+
+orders = [
+  Order.new("Ana", 12.5, "fragile"),
+  Order.new("Brais", 40.0, nil),
+]
+
+# `find` may find nothing, so the compiler asks for a check.
+found = orders.find { |o| o.customer == "Brais" }
+if found
+  puts "#{found.customer} spent #{found.total}"
+end
+
+# `&.` only calls the method if there is a value, and `||` gives another one.
+orders.each do |o|
+  puts "#{o.customer}: #{o.note&.upcase || "no note"}"
+end
+
+# Take the `if found` out and run it again.

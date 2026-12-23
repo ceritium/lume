@@ -2,6 +2,7 @@
 # `lume run`. The playground needs public/lume.wasm, which `./wasm` builds.
 # `lume run export FOLDER [BASE]` saves the pages instead of serving them.
 require "./export"
+import base64
 import http
 import markdown
 
@@ -28,6 +29,17 @@ def pages -> [Page]
   ]
 end
 
+# A program for the playground, in the folder samples.
+struct Sample
+  title: String
+  code: String
+
+  # What "Copy link" gives for it.
+  def link -> String
+    "#" + base64.encode_url(code)
+  end
+end
+
 struct Site
   docs: http.Assets
   samples: http.Assets
@@ -35,6 +47,19 @@ struct Site
 
   def text(name: String) -> String
     docs.read("#{name}.md") || raise("there is no #{name}.md")
+  end
+
+  def samples_to_try -> [Sample]
+    [
+      ["Greetings", "greetings"],
+      ["Enums", "shapes"],
+      ["Optionals", "optionals"],
+      ["Errors", "errors"],
+      ["Hashes", "words"],
+      ["JSON", "json"],
+      ["Parallel work", "parallel"],
+      ["A drawing", "mandelbrot"],
+    ].map { |s| Sample.new(s[0], samples.read("#{s[1]}.lume") || raise("there is no #{s[1]}.lume")) }
   end
 
   def home -> http.Response
@@ -56,7 +81,7 @@ struct Site
   end
 
   def play -> http.Response
-    http.html(render("views/play", sample: samples.read("greetings.lume") || ""))
+    http.html(render("views/play", samples: self.samples_to_try))
   end
 
   def answer(req: http.Request) -> http.Response

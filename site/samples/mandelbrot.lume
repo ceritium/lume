@@ -1,0 +1,20 @@
+def steps(x: Float, y: Float) -> Int
+  a = 0.0
+  b = 0.0
+  n = 0
+  while n < 60 && a * a + b * b < 4.0
+    next_a = a * a - b * b + x
+    b = 2.0 * a * b + y
+    a = next_a
+    n += 1
+  end
+  n
+end
+
+shades = " .:-=+*%@#".chars
+(-12..12).each do |row|
+  line = (-46..22).map do |column|
+    shades[steps(column.to_f / 23.0, row.to_f / 10.0) * 9 / 60]
+  end
+  puts line.join("")
+end

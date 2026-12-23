@@ -1,0 +1,19 @@
+def prime?(n: Int) -> Bool
+  return false if n < 2
+  i = 2
+  while i * i <= n
+    return false if n % i == 0
+    i += 1
+  end
+  true
+end
+
+# In a program of your own, `par_map` uses every core. In this page, tasks take turns.
+checked = (1..20_000).par_map { |n| if prime?(n) then n else 0 end }
+primes = checked.select { |n| n > 0 }
+puts "#{primes.size} primes, and the last one is #{primes[-1]}"
+
+# Tasks cannot change what is outside. Take the # out and run it again.
+total = 0
+# (1..10).par_map { |n| total += n }
+puts total
