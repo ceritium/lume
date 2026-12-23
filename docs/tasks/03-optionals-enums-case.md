@@ -91,7 +91,7 @@ Settled by Jose on 2026-12-22.
 5. **Optionals are returned** by the new `first`, `last` and `find`. `xs[i]` and
    `pop!` keep failing with a runtime error, so that loops do not have to unwrap
    every element.
-6. **`order&.total`** is left for later.
+6. **`order&.total`** is left for later. (Done in 61.)
 
 ## Order of work
 

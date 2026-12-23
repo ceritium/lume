@@ -22,6 +22,25 @@ no nickname
 
 If you forget the check, the program does not compile. Take the `if name` out and look at the message.
 
+`&.` calls a method only if there is a value. If not, the result is `nil`, and the arguments are not evaluated.
+
+```lume
+struct Order
+  customer: String
+  note: String?
+end
+
+orders = [Order.new("Ana", "fragile"), Order.new("Brais", nil)]
+found = orders.find { |o| o.customer == "Ana" }
+puts found&.note&.upcase
+puts orders.find { |o| o.customer == "Uxía" }&.customer || "nobody"
+```
+
+```output
+FRAGILE
+nobody
+```
+
 ## Errors
 
 `raise` stops what is going on, and `rescue` catches it. It also catches what goes wrong on its own, such as a division by zero.
