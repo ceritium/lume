@@ -113,6 +113,13 @@ impl Loader {
             // The console can define it again with other methods.
             prog.defs.retain(|key, _| !key.starts_with(&format!("{name}#")));
         }
+        // A new definition may have other default values.
+        let keys = file.defs.iter().map(def_key).chain(file.structs.iter().flat_map(|s| {
+            let variants = s.variants.iter().map(|v| format!("{}.{}", s.name, v.0));
+            variants.chain([s.name.clone()])
+        }));
+        let again: Vec<String> = keys.map(|k| default_key(&k, "").trim_end_matches(')').into()).collect();
+        prog.defs.retain(|key, _| !again.iter().any(|k| key.starts_with(k.as_str())));
         for s in &file.structs {
             prog.structs.insert(s.name.clone(), s.clone());
         }

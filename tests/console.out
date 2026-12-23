@@ -57,3 +57,8 @@ error: line 5: division by zero
 => hi(x: Named) -> String
 => "hi Tom"
 error: line 1: Cat cannot be Named: Cat has no method 'age'
+=> step(by: Int) -> Int
+=> two() -> Int
+=> 2
+=> step(by: Int) -> Int
+=> 10

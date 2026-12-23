@@ -1,0 +1,76 @@
+# Parameters and fields can have a value for when nobody gives one.
+import http
+def area(width: Int, height: Int = 2, unit: String = "m") -> String
+  "#{width * height} #{unit}2"
+end
+puts area(3)
+puts area(3, 5)
+puts area(3, unit: "cm")
+puts area(unit: "km", width: 1)
+
+struct Options
+  color: String = "red" + "dish"
+  size: Int? = nil
+  tags: [String] = []
+  ratio: Float = 1
+  parent: [Options] = []
+  def with(color: String = "blue", more: [String] = ["a"]) -> Options
+    copy = self
+    copy.color = color
+    copy.tags = tags + more
+    copy
+  end
+  def grow!(by: Int = 1)
+    self.size = (size || 0) + by
+  end
+  def self.big(size: Int = 100) -> Options
+    Options.new(size: size)
+  end
+end
+puts Options.new
+puts Options.new(size: 3)
+o = Options.new("green").with
+o.grow!
+o.grow!(5)
+puts o
+puts Options.new.with(more: [])
+puts Options.big
+
+enum Shape
+  Dot
+  Square(side: Float = 1.5, label: String? = nil)
+end
+puts [Shape.Dot, Shape.Square, Shape.Square(2.0), Shape.Square(label: "x")]
+
+# It is evaluated in each call, and does not see the variables of the caller.
+def next_id(start: Int = random(1_000_000_000)) -> Int
+  start
+end
+puts next_id == next_id
+def fresh(list: [Int] = [1, 2]) -> [Int]
+  out = list
+  out.push!(3)
+  out
+end
+fresh
+puts fresh
+
+# With types that each call decides, and before a block.
+def pick(list: [T], other: T? = nil, at: Int = 0) -> T?
+  if at < list.size then list[at] else other end
+end
+puts pick([5, 6])
+puts pick([5, 6], at: 4)
+puts pick(["a"], "z", 1)
+def times(n: Int = 2, &block: Int -> Nil)
+  (1..n).each { |i| yield i }
+end
+times { |i| puts "turn #{i}" }
+def all(first: Int = 1, *rest: Int) -> [Int]
+  [first] + rest
+end
+puts "#{all} #{all(4, 5, 6)}"
+def fact(n: Int, acc: Int = 1) -> Int
+  if n < 2 then acc else fact(n - 1, acc * n) end
+end
+puts fact(10)

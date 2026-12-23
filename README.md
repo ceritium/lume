@@ -168,6 +168,17 @@ arrive. A server can change both:
 
     http.serve(3000, max_body: 100_000, max_upload: 2_000_000_000) { |req| ... }
 
+Arguments go in order or by name, and parameters and fields can have a value for when
+nobody gives one:
+
+    struct Options
+      color: String = "red"
+      size: Int? = nil
+    end
+    def list(page: Int = 1, per_page: Int = 20) -> [Order]
+    list(per_page: 50)
+    Options.new(size: 3)
+
 A capital letter in the parameters is a type that each call decides:
 
     def convert(list: [T], &block: T -> U) -> [U]

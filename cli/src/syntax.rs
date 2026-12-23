@@ -323,6 +323,12 @@ pub struct Def {
     /// The methods of an interface have none.
     pub body: Option<Body>,
 }
+impl Def {
+    /// Does it give the value of a parameter? See `default_key`.
+    pub fn is_default(&self) -> bool {
+        self.name.ends_with(')')
+    }
+}
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructDef {
     pub line: u32,
@@ -361,17 +367,31 @@ pub const KEYWORDS: &[&str] = &[
     "break", "next",
 ];
 
+/// The name of the function that gives the value of a parameter without one.
+pub fn default_key(of: &str, name: &str) -> String {
+    format!("{of}({name})")
+}
+pub fn method_key(owner: Option<&str>, on_type: bool, name: &str) -> String {
+    match owner {
+        Some(o) => format!("{o}{}{name}", if on_type { "." } else { "#" }),
+        None => name.into(),
+    }
+}
+
 pub struct Parser {
     toks: Vec<Token>,
     pos: usize,
+    /// The functions that give the values of parameters and fields without one.
+    defaults: Vec<Def>,
 }
 
 pub fn parse(src: &str, file: u32) -> Res<File> {
-    let mut p = Parser { toks: lex(src, file << lume_runtime::LINE_BITS | 1)?, pos: 0 };
+    let mut p = Parser { toks: lex(src, file << lume_runtime::LINE_BITS | 1)?, pos: 0, defaults: vec![] };
     let mut file = File::default();
     loop {
         p.newlines();
         if p.peek() == &Tok::Eof {
+            file.defs.append(&mut p.defaults);
             return Ok(file);
         }
         let line = p.line();
@@ -514,7 +534,7 @@ impl Parser {
             if variants.iter().any(|(n, _)| *n == v) {
                 return err(self.line(), format!("duplicate variant '{v}'"));
             }
-            let fields = if self.op("(") { self.params()? } else { vec![] };
+            let fields = if self.op("(") { self.params(&format!("{name}.{v}"))? } else { vec![] };
             if fields.last().is_some_and(|f| f.0.starts_with(['*', '&'])) {
                 return err(self.line(), "only functions can take blocks or any number of values");
             }
@@ -592,14 +612,26 @@ impl Parser {
             } else {
                 let field = self.ident("a field, a method or 'end'")?;
                 self.expect(":")?;
-                fields.push((field, self.type_ast()?));
+                let ty = self.type_ast()?;
+                self.default(&name, &field, &ty)?;
+                fields.push((field, ty));
             }
             self.end_of_statement()?;
         }
         file.structs.push(StructDef { line, name, fields, variants: vec![] });
         Ok(())
     }
-    fn params(&mut self) -> Res<Vec<(String, TypeAst)>> {
+    /// `= 3` after a parameter or a field of `of`.
+    fn default(&mut self, of: &str, name: &str, ty: &TypeAst) -> Res<()> {
+        let line = self.line();
+        if self.op("=") {
+            self.newlines();
+            let body = Some(vec![self.expr()?]);
+            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body });
+        }
+        Ok(())
+    }
+    fn params(&mut self, of: &str) -> Res<Vec<(String, TypeAst)>> {
         let line = self.line();
         let mut params = vec![];
         self.newlines();
@@ -636,6 +668,7 @@ impl Parser {
                 self.expect(")")?;
                 return Ok(params);
             }
+            self.default(of, &p, &ty)?;
             params.push((p, ty));
             if !self.is_op(")") {
                 self.expect(",")?;
@@ -657,7 +690,11 @@ impl Parser {
             if !self.kw("def") {
                 return self.unexpected("the first line of a method or 'end'");
             }
+            let known = self.defaults.len();
             let d = self.signature(Some(name.clone()))?;
+            if let Some(d) = self.defaults.get(known) {
+                return err(d.line, "the methods of an interface cannot have default values, because each type has its own");
+            }
             file.defs.push(d);
         }
         if file.defs.len() == before {
@@ -681,7 +718,8 @@ impl Parser {
             self.next();
         }
         let name = self.ident("a function name")?;
-        let params = if self.op("(") { self.params()? } else { vec![] };
+        let of = method_key(owner.as_deref(), on_type, &name);
+        let params = if self.op("(") { self.params(&of)? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
         Ok(Def { line, name, owner, on_type, params, ret, body: None })
     }
@@ -1088,7 +1126,7 @@ impl Parser {
                     out.push(match p {
                         StrTok::Lit(s) => StrPart::Lit(s),
                         StrTok::Code(toks) => {
-                            let mut p = Parser { toks, pos: 0 };
+                            let mut p = Parser { toks, pos: 0, defaults: vec![] };
                             let e = p.expr()?;
                             p.end_of_statement()?;
                             StrPart::Code(e)
