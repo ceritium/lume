@@ -1,6 +1,8 @@
 """Runs random programs normally and in the arena's debug mode, which frees
-memory as early as possible: any difference is a use of freed memory. A program
-that fails is kept, and its seed repeats it.
+memory as early as possible: any difference is a use of freed memory. Those that
+call functions with blocks also run with copies of the arguments: a difference
+there is a value that changed through another name. A program that fails is kept,
+and its seed repeats it.
 
 usage: fuzz.py [SECONDS [FIRST_SEED [WORKERS]]]"""
 import collections
@@ -87,6 +89,22 @@ class G:
                 b=g.stmts(vs+[(x,el,False)]+fields,depth+1,4); g.locked.pop()
                 show=x if el!=REC else x+'.tags'
                 return f'{o}.each {{ |{x}|\n{b}\nputs {show}\n}}'
+        if depth<3 and g.budget>0 and R.random()<.1:
+            # @( marks an argument that the second version of the program copies.
+            z=R.random(); x,y=g.id('x'),g.id('y')
+            me=g.pick(vs,REC,True)
+            if me and R.random()<.3:
+                # The block cannot use the variable that the method changes.
+                others=[v for v in vs if v[0].split('.')[0]!=me]+[(x,STR,False)]
+                return f'{me}.each_tag! {{ |{x}|\n{g.stmts(others,depth+1,3)}\n{g.s(others)}\n}}'
+            if z<.5:
+                e=g.a(vs,1); g.locked.append(e.split('.')[0].split('[')[0]); i2=vs+[(x,ARR,False),(y,STR,False)]
+                b=g.stmts(i2,depth+1,3); last=g.a(i2,1); g.locked.pop(); v=g.pick(vs,ARR,True)
+                return f'{v+" = " if v else "ig2 = "}keep(@({e}), {R.randint(1,4)}) {{ |{x}, {y}|\n{b}\n{last}\n}}'
+            if z<.8:
+                e=g.q(vs); g.locked.append(e.split('.')[0].split('[')[0]); b=g.stmts(vs+[(x,ARR,False)],depth+1,3); g.locked.pop()
+                return f'walk(@@({e})) {{ |{x}|\n{b}\n}}'
+            return f'begin\nguard({g.s(vs)}) {{ |{x}|\n{g.stmts(vs+[(x,STR,False)],depth+1,3)}\nputs at([{x}], 0)[99] if {g.int(vs)} % 2 == 0\n{g.s(vs)}\n}}\nrescue => e\nputs e\nend'
         if depth<3 and g.budget>0 and r<.36:
             fail=R.choice(['raise '+g.s(vs),f'puts at([{g.s(vs)}, {g.s(vs)}], 0)[99]',f'puts {g.int(vs)} / 0'])
             return f'begin\n{g.stmts(vs,depth+1,3)}\n{fail} if {g.int(vs)} % 2 == 0\n{g.stmts(vs,depth+1,2)}\nrescue => e\nputs e\n{g.stmts(vs+[("e",STR,False)],depth+1,3)}\nend'
@@ -181,6 +199,14 @@ struct Rec
 name: String
 tags: [String]
 rows: [[String]]
+def each_tag!(&block: String -> String)
+i = 0
+while i < tags.size
+self.tags[i] = yield tags[i]
+i += 1
+end
+self.name = "#{{name}}."[0..20]
+end
 {body}
 end
 def at(xs: [String], i: Int) -> String
@@ -192,6 +218,41 @@ end
 def both(a: [String], b: [String]) -> String
 "#{{a}} #{{b}}"
 end
+def dup(xs: [String]) -> [String]
+xs
+end
+def dup2(xs: [[String]]) -> [[String]]
+xs
+end
+def keep(xs: [String], n: Int, &block: [String], String -> [String]) -> [String]
+best = xs
+i = 0
+while i < n
+t = yield xs, at(xs, i)
+return t + ["early"] if t.size > 2 && i > 1
+best = t if t.size >= best.size
+i += 1
+end
+puts xs
+best
+end
+def walk(r: [T], &block: T -> Nil)
+first = r[0]
+r.each {{ |x| yield x }}
+puts first
+yield first
+puts r
+end
+def guard(s: String, &block: String -> String) -> String
+begin
+out = yield s + "g"
+out + s
+rescue => e
+puts "guard #{{e}} #{{s}}"
+raise
+end
+end
+ig2 = ["i#{{1}}"]
 e1 = E.No
 e2 = E.Many(["e#{{1}}"], "f#{{1}}")
 ig = E.No
@@ -225,7 +286,7 @@ puts cs1
 '''
 
 def run(file, env):
-    p = subprocess.run([LUME, 'run', file], capture_output=True, timeout=20, env=env)
+    p = subprocess.run([LUME, 'run', file], capture_output=True, timeout=5, env=env)
     return p.returncode, p.stdout + p.stderr
 
 
@@ -234,9 +295,14 @@ stats, bad = collections.Counter(), []
 
 def one(seed):
     file = DIR / f'{seed}.lume'
-    file.write_text(G(seed, seed % 3 != 0).program())
+    source = G(seed, seed % 3 != 0).program()
+    file.write_text(source.replace('@', ''))
     try:
         normal, debug = run(file, {}), run(file, {'LUME_ARENA_DEBUG': '1'})
+        if '@' in source and normal == debug:
+            file.write_text(source.replace('@@(', 'dup2(').replace('@(', 'dup('))
+            debug = run(file, {})
+            stats['with blocks'] += 1
     except subprocess.TimeoutExpired:
         stats['too slow'] += 1
         file.unlink()

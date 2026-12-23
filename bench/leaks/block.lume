@@ -1,0 +1,17 @@
+# Garbage of a function with a block, also when it ends in the middle of a loop.
+def pick(words: [String], &block: String -> String) -> String
+  i = 0
+  while i < words.size
+    out = yield words[i]
+    return out + "!" if out.size > 5
+    i += 1
+  end
+  "none"
+end
+i = 0
+size = 0
+while i < 300_000
+  size += pick(["a#{i}", "b#{i}"]) { |w| w + w }.size
+  i += 1
+end
+puts size

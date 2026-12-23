@@ -37,6 +37,20 @@ struct Db
   def connection -> Db
     Db.new(Runtime.sql_pin(id), postgres)
   end
+  # Runs a block with a connection of its own. An error undoes its changes.
+  def transaction(&block: Db -> T) -> T
+    c = connection
+    begin
+      c.script(if postgres then "begin" else "begin immediate" end)
+      result = yield c
+      c.script("commit")
+      c.release
+      result
+    rescue => e
+      c.release
+      raise
+    end
+  end
   def release
     Runtime.sql_close(id)
   end

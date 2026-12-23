@@ -33,6 +33,14 @@ puts c.first("select count(*) as n from visits")
 c.release
 puts db.first("select count(*) as n from visits")
 begin
+  db.transaction { |c|
+    c.exec("delete from visits")
+    raise "changed my mind"
+  }
+rescue => e
+  puts "#{e} #{db.first("select count(*) as n from visits")}"
+end
+begin
   c.query("select 1")
 rescue => e
   puts e
@@ -40,10 +48,12 @@ end
 # More tasks than connections.
 puts (1..40).par_map { |i| (db.first("select $1 as n", i.to_s) || {"n" => "0"})["n"] || "0" }.join(" ")
 def visit(db: sql.Db, id: Int) -> http.Response
-  db.exec("insert into visits (id, name) values ($1, $2)", id, "visitor")
-  db.exec("update total set n = n + 1")
-  row = db.first("select n from total")
-  http.text(if row then row["n"] || "" else "" end)
+  db.transaction { |c|
+    c.exec("insert into visits (id, name) values ($1, $2)", id, "visitor")
+    c.exec("update total set n = n + 1")
+    row = c.first("select n from total")
+    http.text(if row then row["n"] || "" else "" end)
+  }
 end
 http.serve(0) { |req| visit(db, (req.path[1..-1]).to_i || 0) }
 ''')
@@ -57,7 +67,7 @@ def check(command, address):
     else:
         sys.exit(f"{command} ended: {''.join(lines)}{server.stderr.read()}")
     row = '''{"id" => "0", "name" => "ñ'; drop table visits; --", "big" => "9007199254740993", "again" => "ñ'; drop table visits; --"}'''
-    expected = ["refused", "1", f"[{row}]", '{"swapped" => "ba"}', "true", '{"n" => "0"}', '{"n" => "1"}', "sql: the database is closed", " ".join(map(str, range(1, 41)))]
+    expected = ["refused", "1", f"[{row}]", '{"swapped" => "ba"}', "true", '{"n" => "0"}', '{"n" => "1"}', 'changed my mind {"n" => "1"}', "sql: the database is closed", " ".join(map(str, range(1, 41)))]
     got = "".join(lines).splitlines()
     if got != expected:
         sys.exit(f"{command} {address}\nexpected {expected}\nfound    {got}")

@@ -50,6 +50,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_error", &[PTR, I64, I64, I64, I64], &[]),
     ("rt_raise", &[PTR, I64, PTR], &[]),
     ("rt_blame", &[PTR, I64], &[]),
+    ("rt_error_line", &[PTR], &[I64]),
     ("rt_buf_depth", &[PTR], &[I64]),
     ("rt_rescue", &[PTR, I64], &[PTR]),
     ("rt_serve", &[PTR, I64, PTR, I64, PTR, PTR], &[I64]),
@@ -81,6 +82,8 @@ enum OutlinedKind {
     ParMap { over: Ty, task: Box<Task> },
     Spawns(Vec<(Var, Task)>),
     Serve(Box<Task>),
+    /// A block, its type and the places where it leaves the variables it changes.
+    Block(Box<BlockFn>, Ty, Vec<(Var, i32)>, Vec<(Var, i32)>),
 }
 
 pub struct Backend<M: Module> {
@@ -102,6 +105,7 @@ fn types_of(ty: &Ty) -> Vec<Type> {
         Ty::Enum(_, v) => [vec![I64], payload(v).0.iter().flat_map(types_of).collect()].concat(),
         Ty::Float => vec![F64],
         Ty::Range => vec![I64, I64],
+        Ty::Block(..) => vec![I64; 3],
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().flat_map(|t| types_of(&t.1)).collect(),
         _ => vec![I64],
     }
@@ -113,6 +117,7 @@ fn layout(ty: &Ty) -> String {
         Ty::Array(t) => format!("[{}]", layout(t)),
         Ty::Hash(k, v) => format!("{{{}{}}}", layout(k), layout(v)),
         Ty::Opt(t) => format!(".{}", layout(t)),
+        Ty::Block(..) => ".&.".into(),
         Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(layout).collect::<String>()),
         Ty::Tuple(t) | Ty::Struct(_, t) => t.iter().map(|t| layout(&t.1)).collect(),
         _ => ".".repeat(ty.slots()),
@@ -159,6 +164,12 @@ impl<M: Module> Backend<M> {
         }
         sig.returns.push(AbiParam::new(I64));
         sig
+    }
+    /// Like a function whose first parameter is where its variables are.
+    fn block_signature(&self, ty: &Ty) -> Signature {
+        let Ty::Block(takes, gives) = ty else { unreachable!() };
+        let params = [&Ty::Int].into_iter().chain(takes).map(|t| (String::new(), t.clone())).collect();
+        self.signature(&Sig { params, ret: (**gives).clone(), bang_self: false })
     }
     pub fn declare(&mut self, name: &str, sig: &Sig) -> FuncId {
         self.counter += 1;
@@ -215,16 +226,19 @@ impl<M: Module> Backend<M> {
             vars: vec![None; vars.len()],
             ctx: params[0],
             fail,
+            shared: vec![],
+            before: vec![],
+            block: None,
             sig: None,
             self_ptr: None,
             out_ptr: None,
             region: None,
-            cells: vec![],
             line: 0,
         };
         f(&mut g, params);
         // The shared exit for runtime errors: return a non-zero status.
         g.b.switch_to_block(fail);
+        g.share();
         let mut rets: Vals = vec![];
         let types: Vec<Type> = g.b.func.signature.returns.iter().map(|p| p.value_type).collect();
         for (i, ty) in types.iter().enumerate() {
@@ -249,12 +263,18 @@ struct Gen<'a, 'b, M: Module> {
     vars: Vec<Option<Vec<Variable>>>,
     ctx: Value,
     fail: Block,
+    /// The variables that a block changes, which the code around it reads there.
+    shared: Vec<(Var, Value, i32)>,
+    /// Memory with the value from before of some variables. After an error the
+    /// caller or the console go on with it, but its arrays may have changed.
+    before: Vec<(Var, Value, i32)>,
+    /// The block that the next call takes: where its variables are, and which
+    /// of them it changes.
+    block: Option<(Value, Vec<(Var, i32)>)>,
     sig: Option<Sig>,
     self_ptr: Option<Value>,
     out_ptr: Option<Value>,
     region: Option<StackSlot>,
-    /// Console variables and the memory that keeps their value if the line fails.
-    cells: Vec<(Var, usize)>,
     /// Source line of the expression being compiled.
     line: u32,
 }
@@ -386,6 +406,7 @@ impl<M: Module> Gen<'_, '_, M> {
         for (i, (_, ty)) in f.sig.params.iter().enumerate() {
             if i == 0 && f.sig.bang_self {
                 self.self_ptr = Some(params[at]);
+                self.before.push((i, params[at], 0));
                 let vals = self.load_all(ty, params[at], 0);
                 self.set_var(i, &vals);
                 at += 1;
@@ -397,14 +418,14 @@ impl<M: Module> Gen<'_, '_, M> {
         if f.sig.ret.slots() > 1 {
             self.out_ptr = Some(params[at]);
         }
-        self.cells = cells.iter().filter(|c| c.0 < f.globals).copied().collect();
-        for (v, addr) in self.cells.clone() {
+        for (v, addr) in cells.iter().filter(|c| c.0 < f.globals).copied() {
             let p = self.int(addr as i64);
+            self.before.push((v, p, 0));
             let vals = self.load_all(&f.vars[v].ty, p, 0);
             self.set_var(v, &vals);
         }
         let mut calls = false;
-        scan(&f.body, &mut |e| calls |= matches!(e.kind, TKind::Call(..) | TKind::CallBang(..)));
+        scan(&f.body, &mut |e| calls |= matches!(e.kind, TKind::Call(..) | TKind::CallBang(..) | TKind::Yield(..)));
         if calls {
             let sp = self.b.ins().get_stack_pointer(PTR);
             let limit = self.load(PTR, self.ctx, 0);
@@ -460,14 +481,8 @@ impl<M: Module> Gen<'_, '_, M> {
         let mut roots = vec![(acc.0.clone(), Loc::Vars(acc.1.to_vec()))];
         for v in keep {
             let ty = self.infos[*v].ty.clone();
-            // After an error the caller or the console go on with the value from
-            // before, whose arrays may have been modified in place.
-            if let (0, Some(p)) = (*v, self.self_ptr) {
-                roots.push((ty.clone(), Loc::Mem(p, 0)));
-            }
-            if let Some((_, addr)) = self.cells.iter().find(|c| c.0 == *v) {
-                let p = self.b.ins().iconst(PTR, *addr as i64);
-                roots.push((ty.clone(), Loc::Mem(p, 0)));
+            for (_, p, off) in self.before.iter().filter(|b| b.0 == *v) {
+                roots.push((ty.clone(), Loc::Mem(*p, *off)));
             }
             roots.push((ty, Loc::Vars(self.var(*v))));
         }
@@ -510,15 +525,80 @@ impl<M: Module> Gen<'_, '_, M> {
             self.b.ins().return_(&rets);
         }
     }
+    fn share(&mut self) {
+        for (v, p, off) in self.shared.clone() {
+            let vals = self.get_var(v);
+            self.store_all(&vals, p, off);
+        }
+    }
+    /// Compiles a block apart. Its value is its code, the variables around it that
+    /// it uses and their layout for the runtime.
+    fn make_block(&mut self, e: &TExpr) -> Vals {
+        let TKind::Block(f) = &e.kind else { unreachable!() };
+        let uses = uses(e);
+        let (mut vals, mut text, mut changes, mut before): (Vals, _, _, _) = (vec![], String::new(), vec![], vec![]);
+        for (v, changed) in &uses {
+            let ty = &self.infos[*v].ty;
+            if *changed {
+                changes.push((*v, 8 * vals.len() as i32));
+            }
+            // Nothing else can point to memory from after the call.
+            let points = *changed || matches!(ty, Ty::Block(..));
+            text += &if points { layout(ty) } else { ".".repeat(ty.slots()) };
+            vals.extend(self.get_var(*v));
+        }
+        for (v, p, off) in self.before.clone() {
+            if uses.get(&v) == Some(&true) {
+                let ty = &self.infos[v].ty;
+                before.push((v, 8 * vals.len() as i32));
+                text += &layout(ty);
+                vals.extend(self.load_all(ty, p, off));
+            }
+        }
+        let env = self.slot(8 * vals.len() as u32);
+        self.store_all(&vals, env, 0);
+        self.be.counter += 1;
+        let name = format!("block.{}", self.be.counter);
+        let sig = self.be.block_signature(&e.ty);
+        let id = self.be.module.declare_function(&name, Linkage::Local, &sig).unwrap();
+        self.block = Some((env, changes.clone()));
+        let kind = OutlinedKind::Block(f.clone(), e.ty.clone(), changes, before);
+        self.be.pending.push(Outlined { id, vars: self.infos.to_vec(), captures: uses.into_keys().collect(), kind });
+        let f = self.be.module.declare_func_in_func(id, self.b.func);
+        vec![self.b.ins().func_addr(PTR, f), env, self.str_lit(&text)]
+    }
     fn outlined(&mut self, o: &Outlined, params: Vals) {
-        let (env, start, end) = (params[1], params[2], params[3]);
+        let env = params[1];
         let mut off = 0;
         for v in &o.captures {
             let vals = self.load_all(&o.vars[*v].ty, env, off);
             off += 8 * vals.len() as i32;
             self.set_var(*v, &vals);
         }
+        if let OutlinedKind::Block(f, ty, changes, before) = &o.kind {
+            let Ty::Block(takes, gives) = ty else { unreachable!() };
+            self.shared = changes.iter().map(|(v, off)| (*v, env, *off)).collect();
+            self.before = before.iter().map(|(v, off)| (*v, env, *off)).collect();
+            let mut at = 2;
+            for (i, ty) in takes.iter().enumerate() {
+                if let Some(v) = f.params.get(i) {
+                    self.set_var(*v, &params[at..at + ty.slots()]);
+                }
+                at += ty.slots();
+            }
+            self.out_ptr = params.get(at).copied();
+            let vals = self.expr(&f.body);
+            if f.body.ty == Ty::Never && **gives != Ty::Never {
+                self.b.ins().trap(TrapCode::unwrap_user(1));
+            } else {
+                self.share();
+                self.ret(&vals);
+            }
+            return;
+        }
+        let (start, end) = (params[2], params[3]);
         match &o.kind {
+            OutlinedKind::Block(..) => {}
             OutlinedKind::ParMap { over, task } => {
                 self.line = task.body.line;
                 let src = self.load(I64, env, off);
@@ -862,7 +942,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.b.ins().jump(end, &[]);
                 self.b.switch_to_block(end);
             }
-            Ty::Nil | Ty::Null | Ty::Never => {}
+            Ty::Nil | Ty::Null | Ty::Never | Ty::Block(..) | Ty::Var(_) => {}
         }
     }
 
@@ -957,6 +1037,7 @@ impl<M: Module> Gen<'_, '_, M> {
         self.bool(v)
     }
     fn call(&mut self, name: &str, args: Vals) -> Vals {
+        let block = self.block.take();
         let (callee, sig) = self.be.funcs[name].clone();
         let mut all = vec![self.ctx];
         all.extend(args);
@@ -978,6 +1059,13 @@ impl<M: Module> Gen<'_, '_, M> {
         };
         let mut r = self.b.inst_results(call).to_vec();
         let status = r.pop().unwrap();
+        // Also after an error, because a rescue can use them.
+        if let Some((env, changes)) = block {
+            for (v, off) in changes {
+                let vals = self.load_all(&self.infos[v].ty, env, off);
+                self.set_var(v, &vals);
+            }
+        }
         self.check_call(name, status);
         match out {
             Some(p) => self.load_all(&sig.ret, p, 0),
@@ -1236,7 +1324,14 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.new_block_here();
                 vec![]
             }
-            TKind::Rescue(body, message, other) => {
+            TKind::Reraise(line, message) => {
+                let (line, message) = (self.expr(line)[0], self.expr(message)[0]);
+                self.rt_ctx("rt_raise", &[line, message]);
+                self.b.ins().jump(self.fail, &[]);
+                self.new_block_here();
+                vec![]
+            }
+            TKind::Rescue(body, vars, other) => {
                 let depth = self.rt_ctx("rt_buf_depth", &[]).unwrap();
                 let (failed, end) = (self.b.create_block(), self.b.create_block());
                 self.b.set_cold_block(failed);
@@ -1248,8 +1343,10 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.fail = outer;
                 self.leave(body, v, end);
                 self.b.switch_to_block(failed);
+                let line = self.rt_ctx("rt_error_line", &[]).unwrap();
+                self.set_var(vars[1], &[line]);
                 let text = self.rt_ctx("rt_rescue", &[depth]).unwrap();
-                self.set_var(*message, &[text]);
+                self.set_var(vars[0], &[text]);
                 let v = self.expr(other);
                 self.leave(other, v, end);
                 self.b.switch_to_block(end);
@@ -1260,9 +1357,35 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.line = e.line;
                 self.call(name, args)
             }
-            TKind::CallBang(name, p, args) => {
+            TKind::Block(_) => self.make_block(e),
+            TKind::Yield(v, args) => {
                 let args = self.all(args);
+                self.line = e.line;
+                let block = self.get_var(*v);
+                let sig = self.be.block_signature(&self.infos[*v].ty);
+                let sig = self.b.import_signature(sig);
+                let slots = e.ty.slots();
+                let out = (slots > 1).then(|| self.slot(8 * slots as u32));
+                let all = [vec![self.ctx, block[1]], args, out.into_iter().collect()].concat();
+                let call = self.b.ins().call_indirect(sig, block[0], &all);
+                let mut r = self.b.inst_results(call).to_vec();
+                let status = r.pop().unwrap();
+                self.check_status(status);
+                match out {
+                    Some(p) => self.load_all(&e.ty, p, 0),
+                    None => r,
+                }
+            }
+            TKind::CallBang(name, p, args) => {
+                // The variables of a block are read last, because an index can
+                // change them.
+                let (args, block) = match args.split_last() {
+                    Some((b, rest)) if matches!(b.kind, TKind::Block(_)) => (rest, Some(b)),
+                    _ => (&args[..], None),
+                };
+                let mut args = self.all(args);
                 let loc = self.place(p);
+                args.extend(block.map(|b| self.make_block(b)).unwrap_or_default());
                 let me = self.read(&loc, &p.ty);
                 let tmp = self.slot(8 * me.len() as u32);
                 self.store_all(&me, tmp, 0);

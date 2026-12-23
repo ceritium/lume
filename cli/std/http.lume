@@ -56,6 +56,19 @@ def redirect(path: String) -> Response
   Response.new(303, {"location" => path}, "", nil)
 end
 
+# Prints a line for each request: GET /orders 200 3 ms
+def logged(req: Request, &block: -> Response) -> Response
+  start = clock
+  begin
+    response = yield
+    puts "#{req.verb} #{req.path} #{response.status} #{((clock - start) * 1000.0).to_i} ms"
+    response
+  rescue => e
+    puts "#{req.verb} #{req.path} 500 #{((clock - start) * 1000.0).to_i} ms"
+    raise
+  end
+end
+
 # The file that a path names inside of a folder, if there is one.
 def static(folder: String, path: String) -> Response?
   file = File.within(folder, path)

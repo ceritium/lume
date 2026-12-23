@@ -22,6 +22,9 @@ struct Evacuation<'a> {
     /// The part the loop may have used of the chunk it started in.
     tail: Range<usize>,
     live: usize,
+    /// The variables of blocks that are left, with their layout. They are not
+    /// visited at once because a block can be inside of many others.
+    blocks: Vec<(*mut u64, *const usize)>,
 }
 
 impl Evacuation<'_> {
@@ -93,12 +96,14 @@ impl Evacuation<'_> {
     }
     /// `layout` has a character per slot: `s` for a string, `[...]` for an
     /// array with the layout of its elements, `{...}` for a hash with that of its
-    /// entries and `.` for anything else.
+    /// entries, `&` for the variables of a block, whose layout is the next slot,
+    /// and `.` for anything else.
     unsafe fn values(&mut self, mut p: *mut u64, layout: &[u8]) {
         let mut i = 0;
         while i < layout.len() {
             match layout[i] {
                 b's' => *p = self.string(*p as usize) as u64,
+                b'&' => self.blocks.push((*p as *mut u64, *p.add(1) as *const usize)),
                 open @ (b'[' | b'{') => {
                     let end = i + closing(&layout[i..]);
                     *p = self.array(*p as usize, &layout[i + 1..end], open == b'{') as u64;
@@ -161,8 +166,11 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     (ctx.ptr, ctx.end) = (0, 0);
     ctx.next_size = ctx.quota.min(max_chunk());
 
-    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0 };
+    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, blocks: vec![] };
     e.values(roots, str_ref(layout).as_bytes());
+    while let Some((variables, layout)) = e.blocks.pop() {
+        e.values(variables, str_ref(layout).as_bytes());
+    }
     let Evacuation { ctx, from, live, .. } = e;
 
     let (stay, freed): (Vec<_>, Vec<_>) = from.into_iter().partition(|(_, stays)| *stays);

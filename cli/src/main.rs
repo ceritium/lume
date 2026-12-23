@@ -34,7 +34,7 @@ fn jit() -> Backend<JITModule> {
         rt_hash_remove rt_hash_copy rt_str_concat rt_str_eq rt_str_cmp rt_str_size
         rt_array_slice rt_array_concat rt_array_reverse rt_array_sort
         rt_buf_start rt_buf_int rt_buf_float rt_buf_bool rt_buf_str rt_buf_finish rt_buf_print rt_clock
-        rt_error rt_raise rt_blame rt_buf_depth rt_rescue rt_serve rt_parallel);
+        rt_error rt_raise rt_blame rt_error_line rt_buf_depth rt_rescue rt_serve rt_parallel);
     rt::NATIVES.iter().for_each(|(name, f)| _ = b.symbol(*name, *f as *const u8));
     Backend::new(JITModule::new(b))
 }
@@ -43,10 +43,9 @@ fn jit() -> Backend<JITModule> {
 fn compile_file<M: Module>(be: &mut Backend<M>, path: &Path, src: &str, files: &mut Loader) -> syntax::Res<cranelift_module::FuncId> {
     let mut prog = Program::default();
     let body = files.main(src, path.parent().unwrap_or(Path::new("")), &mut prog)?;
-    let funcs = check_all(&prog)?;
-    let main = Checker::new(&prog)?.main(&body, &[], false)?;
+    let (funcs, main) = check::check(&prog, &body, &[], false)?;
     let mut ids = vec![];
-    for (name, f) in &funcs {
+    for (name, f) in funcs.iter().filter(|f| !f.1.sig.open()) {
         let id = be.declare(name, &f.sig);
         be.funcs.insert(name.clone(), (Callee::Direct(id), f.sig.clone()));
         ids.push((id, f));
@@ -156,26 +155,31 @@ impl Console {
             }
         }
         // Nothing is installed unless the whole program still type checks.
-        let funcs = check_all(&prog)?;
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
-        let main = Checker::new(&prog)?.main(&body, &globals, true)?;
+        let (all, main) = check::check(&prog, &body, &globals, true)?;
+        let funcs: BTreeMap<_, _> = all.iter().filter(|f| !f.1.sig.open()).collect();
         let signature_changed =
-            funcs.iter().any(|(n, f)| self.be.funcs.get(n).is_some_and(|(_, old)| *old != f.sig));
+            funcs.iter().any(|(n, f)| self.be.funcs.get(*n).is_some_and(|(_, old)| *old != f.sig));
         let defined = prog.added.clone();
+        // Versions for some types that nothing uses now would be out of date later.
+        self.be.funcs.retain(|n, _| funcs.contains_key(n) || !n.split_once('<').is_some_and(|(d, _)| defined.iter().any(|x| x == d)));
+        let mut fresh = vec![];
         for (name, f) in &funcs {
-            let cell = match self.be.funcs.get(name) {
+            let known = self.be.funcs.get(*name);
+            if signature_changed || known.is_none() || defined.contains(&f.def) {
+                fresh.push((*name, *f));
+            }
+            let cell = match known {
                 Some((Callee::Cell(c), _)) => *c,
                 _ => Box::leak(Box::new(0usize)) as *mut usize as usize,
             };
-            self.be.funcs.insert(name.clone(), (Callee::Cell(cell), f.sig.clone()));
+            self.be.funcs.insert(name.to_string(), (Callee::Cell(cell), f.sig.clone()));
         }
-        let mut fresh = vec![];
-        for (name, f) in &funcs {
-            if signature_changed || defined.contains(name) {
-                let id = self.be.declare(name, &f.sig);
-                self.be.define(id, f, &[]);
-                fresh.push((name, id));
-            }
+        let mut compiled = vec![];
+        for (name, f) in fresh {
+            let id = self.be.declare(name, &f.sig);
+            self.be.define(id, f, &[]);
+            compiled.push((name, id));
         }
         self.prog = prog;
         let mut cells: Vec<(Var, usize)> = self.globals.values().enumerate().map(|(i, g)| (i, g.cell)).collect();
@@ -189,14 +193,18 @@ impl Console {
         let entry = self.be.declare("line", &main.sig);
         self.be.define(entry, &main, &cells);
         self.be.module.finalize_definitions().unwrap();
-        for (name, id) in fresh {
+        for (name, id) in compiled {
             let Callee::Cell(cell) = self.be.funcs[name].0 else { unreachable!() };
             // Publishing the new version is a single atomic store.
             let code = self.be.module.get_finalized_function(id) as usize;
             unsafe { (*(cell as *const std::sync::atomic::AtomicUsize)).store(code, std::sync::atomic::Ordering::Release) };
         }
         for name in defined.iter().filter(|n| self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
-            println!("=> {}", describe(name, &self.be.funcs[name].1));
+            // Of a function with many versions, the one for any type.
+            let mine = || all.values().filter(|f| f.def == *name);
+            if let Some(f) = mine().find(|f| f.sig.open()).or(mine().next()) {
+                println!("=> {}", describe(name, &f.sig));
+            }
         }
         let entry: Entry = unsafe { std::mem::transmute(self.be.module.get_finalized_function(entry)) };
         rt::INTERRUPTED.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -329,7 +337,7 @@ fn main() {
         let mut files = Loader::new(packages(&m.dir));
         let mut prog = Program::default();
         let checked = if file.ends_with("src/lib.lume") {
-            files.library(&read(&file.display().to_string()), &folder(&file.display().to_string()), &mut prog).and_then(|_| check_all(&prog).map(|_| ()))
+            files.library(&read(&file.display().to_string()), &folder(&file.display().to_string()), &mut prog).and_then(|_| check::check(&prog, &vec![], &[], false).map(|_| ()))
         } else {
             compile_file(&mut jit(), file, &read(&file.display().to_string()), &mut files).map(|_| ())
         };

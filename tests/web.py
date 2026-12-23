@@ -32,7 +32,19 @@ def deep(n: Int) -> Int
   deep(n + 1) + 1
 end
 greeting = ["Hola", "x"][0]
-http.serve(0) { |req| handle(req, greeting) }
+def only_with_name(req: http.Request, &block: String -> http.Response) -> http.Response
+  return http.text("who?") if req.path == "/private" && !req.query.key?("name")
+  yield req.query["name"] || "nobody"
+end
+http.serve(0) { |req|
+  only_with_name(req) { |name|
+    case req.path
+    when "/private" then http.logged(req) { http.text(greeting + name) }
+    when "/broken" then http.logged(req) { http.text([name][3]) }
+    else handle(req, greeting)
+    end
+  }
+}
 ''')
 def talk(port, data, close=False):
     with socket.create_connection(("127.0.0.1", port), 20) as s:
@@ -55,6 +67,8 @@ def expect(what, got, want):
         sys.exit(f"{what}: expected {want!r}, found {got!r}")
 def check(port):
     expect("query", get(port, "/hello?name=Ana%20B+c&x")[2], b"Hola Ana B c")
+    expect("middleware", get(port, "/private?name=x")[2] + get(port, "/private")[2], b"Holaxwho?")
+    expect("error in a middleware", get(port, "/broken")[0], 500)
     expect("default", get(port, "/hello")[2], b"Hola you")
     expect("form", get(port, "/echo", "X-Test: t\r\nContent-Type: application/x-www-form-urlencoded\r\n", "POST", b"a=1&b=%C3%B1&a=2")[2],
            'POST {"a" => "2", "b" => "ñ"} 16 t'.encode())
@@ -108,6 +122,8 @@ for command in [[lume, "run", SOURCE], [binary]]:
     finally:
         server.kill()
     log = server.stderr.read()
-    expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 4)
+    expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 5)
+    expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
+    expect("line inside of a middleware", 'error: GET "/broken": line 31: index 3' in log, True)
     expect("line of the error", 'error: GET "/fail": line 7: index 5 out of bounds for array of size 1' in log, True)
 subprocess.run(["rm", "-r", tmp])
