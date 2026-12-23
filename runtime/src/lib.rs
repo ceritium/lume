@@ -18,6 +18,7 @@ mod json;
 mod multipart;
 mod sql;
 mod natives;
+mod process;
 mod shape;
 mod time;
 pub use evacuate::*;

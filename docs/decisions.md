@@ -308,3 +308,11 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   compare or that keep values in a hash. A type of the program can use those names.
 - `max`, `min`, `index` and similar give nil when there is nothing.
 - `round`, `floor` and `ceil` give an Int, and `fixed(2)` a text with two decimals.
+
+## Other programs and bytes
+
+- `process.run` takes a list, never a line for a shell, so text from outside cannot
+  become a command. It waits for the program to end and to close its outputs.
+- There is no type for bytes. Functions that need them take and give hexadecimal, and
+  `base64` converts it. Files that are not text are copied, downloaded or hashed by path.
+- MD5 is only there because other formats ask for it.

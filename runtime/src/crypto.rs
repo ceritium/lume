@@ -147,6 +147,71 @@ pub(crate) fn check_password(password: &str, stored: &str) -> bool {
     same(&hex(&pbkdf2(password.as_bytes(), salt.as_bytes(), rounds)), hash)
 }
 
+pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
+    let digit = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    s.as_bytes().chunks(2).map(|p| Some(digit(p[0])? * 16 + digit(*p.get(1)?)?)).collect()
+}
+pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
+    const TURNS: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
+    let mut state = [0x6745_2301u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
+    let mut all = data.to_vec();
+    all.push(0x80);
+    all.resize((data.len() + 9).next_multiple_of(64) - 8, 0);
+    all.extend((data.len() as u64 * 8).to_le_bytes());
+    let sines: [u32; 64] = std::array::from_fn(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32);
+    for block in all.chunks_exact(64) {
+        let w = |i: usize| u32::from_le_bytes(block[i * 4..i * 4 + 4].try_into().unwrap());
+        let [mut a, mut b, mut c, mut d] = state;
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), 5 * i + 1),
+                2 => (b ^ c ^ d, 3 * i + 5),
+                _ => (c ^ (b | !d), 7 * i),
+            };
+            let sum = a.wrapping_add(f).wrapping_add(sines[i]).wrapping_add(w(g % 16));
+            (a, d, c, b) = (d, c, b, b.wrapping_add(sum.rotate_left(TURNS[i / 16][i % 4])));
+        }
+        for (s, v) in state.iter_mut().zip([a, b, c, d]) {
+            *s = s.wrapping_add(v);
+        }
+    }
+    let mut out = [0; 16];
+    out.chunks_exact_mut(4).zip(state).for_each(|(o, s)| o.copy_from_slice(&s.to_le_bytes()));
+    out
+}
+
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+pub(crate) fn base64(data: &[u8], url: bool) -> String {
+    let mut out = String::new();
+    for part in data.chunks(3) {
+        let n = part.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..=part.len() {
+            out.push(LETTERS[(n >> (18 - 6 * i) & 63) as usize] as char);
+        }
+        if !url {
+            out.push_str(&"=="[..3 - part.len()]);
+        }
+    }
+    if url { out.replace('+', "-").replace('/', "_") } else { out }
+}
+pub(crate) fn unbase64(s: &str) -> Option<Vec<u8>> {
+    let s = s.replace('-', "+").replace('_', "/");
+    let body = s.strip_suffix("==").or(s.strip_suffix('=')).unwrap_or(&s);
+    if body.len() % 4 == 1 || body.len() < s.len() && s.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = vec![];
+    for part in body.as_bytes().chunks(4) {
+        let mut n = 0;
+        for (i, b) in part.iter().enumerate() {
+            n |= (LETTERS.iter().position(|l| l == b)? as u32) << (18 - 6 * i);
+        }
+        out.extend(&n.to_be_bytes()[1..part.len()]);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

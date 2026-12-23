@@ -17,6 +17,24 @@ end
 def sha256(text: String) -> String
   Runtime.crypto_sha256(text)
 end
+# Only to check that a file is whole, or for formats that need it: it is easy to
+# make two texts with the same one.
+def md5(text: String) -> String
+  Runtime.crypto_md5(text)
+end
+def sha256_file(path: String) -> String
+  Runtime.crypto_file(path, true)
+end
+def md5_file(path: String) -> String
+  Runtime.crypto_file(path, false)
+end
+# With a key of bytes that are not text, written in hexadecimal.
+def hmac_hex(text: String, key: String) -> String
+  Runtime.crypto_hmac_hex(text, key)
+end
+def to_hex(text: String) -> String
+  Runtime.crypto_to_hex(text)
+end
 def hmac(text: String, secret: String) -> String
   Runtime.crypto_hmac(text, secret)
 end

@@ -326,6 +326,39 @@ natives! {
         let h = crate::crypto::hmac(c.str(1).as_bytes(), c.str(0).as_bytes());
         c.ret_str(&crate::crypto::hex(&h))
     }
+    rt_n_crypto_hmac_hex(c) {
+        let Some(key) = crate::crypto::unhex(c.str(1)) else { return c.fail("the key is not hexadecimal") };
+        let h = crate::crypto::hmac(&key, c.str(0).as_bytes());
+        c.ret_str(&crate::crypto::hex(&h))
+    }
+    rt_n_crypto_to_hex(c) { let s = crate::crypto::hex(c.str(0).as_bytes()); c.ret_str(&s) }
+    rt_n_crypto_md5(c) { let h = crate::crypto::md5(c.str(0).as_bytes()); c.ret_str(&crate::crypto::hex(&h)) }
+    rt_n_crypto_file(c) {
+        let path = c.str(0);
+        match c.io(path, std::fs::read(path)) {
+            Ok(b) if c.int(1) != 0 => c.ret_str(&crate::crypto::hex(&crate::crypto::sha256(&b))),
+            Ok(b) => c.ret_str(&crate::crypto::hex(&crate::crypto::md5(&b))),
+            Err(e) => e,
+        }
+    }
+    rt_n_base64_encode(c) { let s = crate::crypto::base64(c.str(0).as_bytes(), c.int(1) != 0); c.ret_str(&s) }
+    rt_n_base64_from_hex(c) {
+        let Some(bytes) = crate::crypto::unhex(c.str(0)) else { return c.fail("this text is not hexadecimal") };
+        let s = crate::crypto::base64(&bytes, c.int(1) != 0);
+        c.ret_str(&s)
+    }
+    rt_n_base64_decode(c) {
+        let s = crate::crypto::unbase64(c.str(0)).and_then(|b| String::from_utf8(b).ok());
+        c.ret_opt_str(s.as_deref())
+    }
+    rt_n_process_run(c) {
+        let command = c.strs(0);
+        match crate::process::run(&command, c.str(1), c.str(2), f64::from_bits(c.int(3) as u64)) {
+            Ok(d) => { let status = d.status.to_string(); c.ret_strs([status.as_str(), &d.output, &d.errors].into_iter()) }
+            Err(e) => c.fail(e),
+        }
+    }
+    rt_n_file_size(c) { let path = c.str(0); match c.io(path, std::fs::metadata(path)) { Ok(m) => c.set(0, m.len()), Err(e) => e } }
     rt_n_crypto_same(c) { let v = crate::crypto::same(c.str(0), c.str(1)); c.set(0, v as u64) }
     rt_n_sql_open(c) {
         let id = crate::sql::open(c.str(0));
