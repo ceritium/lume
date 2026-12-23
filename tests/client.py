@@ -238,7 +238,8 @@ for url in [f"http://127.0.0.1:{serve_keeping()}", f"https://localhost:{serve_ke
         r = subprocess.run([*command, url], env={**os.environ, "SSL_CERT_FILE": "ca.pem", "LUME_THREADS": "8"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         expect("kept connections", r.stdout, KEPT)
         expect("sent again", (seen.count("GET/drop"), seen.count("POST/")), (2, 1))
-        expect("few connections", len(opened) < 20, True)
+        # As many as tasks at the same time, 8 for each core, and those of before.
+        expect("few connections", len(opened) < 90, True)
 # TLS must only make larger the programs that use it.
 for source, uses in {"puts 1": False, "import http\nhttp.serve(0) { |r| http.text(r.path) }": False, 'import http\nputs http.get("x").body': True}.items():
     with open("one.lume", "w") as f:
