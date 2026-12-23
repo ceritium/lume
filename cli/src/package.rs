@@ -330,6 +330,7 @@ impl Fetcher {
 
 // ---- resolution ----
 
+#[derive(Clone)]
 pub struct Package {
     pub dir: PathBuf,
     /// The names that its code uses, and the packages that they mean.
@@ -424,7 +425,9 @@ fn resolve(root: &Manifest, update: Option<&[String]>) -> Res<Packages> {
             choose(name, wants, &lock, &mut addresses, &mut fetcher, &mut next)?;
         }
         if next == chosen && local.len() == known_local {
-            write_lock(&root.dir, &chosen)?;
+            if !root.name.is_empty() {
+                write_lock(&root.dir, &chosen)?;
+            }
             return Ok(name_packages(found, &top, &chosen));
         }
         chosen = next;
@@ -518,6 +521,27 @@ pub fn packages_for(dir: &Path) -> Res<Packages> {
     }
     Ok(packages)
 }
+/// The command that a package brings, as the program of its own packages. The version is that
+/// of the project if it uses the package, and the newest one if not.
+pub fn command(name: &str) -> Res<(Packages, PathBuf)> {
+    let here = Manifest::find(Path::new("."))?.filter(|m| m.dependencies.contains_key(name));
+    let mut packages = if let Some(m) = here {
+        resolve(&m, None)?
+    } else {
+        check_name(name)?;
+        let any = Dependency { package: name.into(), wanted: Wanted::parse("*")?, source: Source::Index };
+        // Without a name, it leaves no lock.
+        let nobody = Manifest { dir: home()?, name: String::new(), version: Version(0, 0, 0), dependencies: BTreeMap::from([(name.into(), any)]) };
+        resolve(&nobody, Some(&[]))?
+    };
+    let package = packages[&packages[""].dependencies[name]].clone();
+    let file = package.dir.join("src/main.lume");
+    if !file.is_file() {
+        return Err(format!("the package {name} has no command, which would be its src/main.lume"));
+    }
+    packages.insert(String::new(), package);
+    Ok((packages, file))
+}
 /// The folder of the project and its files with tests.
 pub fn tests() -> Res<(PathBuf, Vec<String>)> {
     let m = project()?;
@@ -533,48 +557,31 @@ pub fn tests() -> Res<(PathBuf, Vec<String>)> {
 fn project() -> Res<Manifest> {
     Manifest::find(Path::new("."))?.ok_or(format!("there is no {MANIFEST} here: create a project with lume new NAME"))
 }
-pub enum Kind {
-    Program,
-    Library,
-    Web,
-}
-/// The files of a new site, with NAME where its name goes.
-const WEB: &[(&str, &str)] = &[
-    ("README.md", include_str!("../web/README.md")),
-    ("public/style.css", include_str!("../web/public/style.css")),
-    ("src/app.lume", include_str!("../web/src/app.lume")),
-    ("src/console.lume", include_str!("../web/src/console.lume")),
-    ("src/main.lume", include_str!("../web/src/main.lume")),
-    ("src/migrations.lume", include_str!("../web/src/migrations.lume")),
-    ("src/routes.lume", include_str!("../web/src/routes.lume")),
-    ("src/views/home.html.elume", include_str!("../web/src/views/home.html.elume")),
-    ("src/views/layout.html.elume", include_str!("../web/src/views/layout.html.elume")),
-    ("tests/app.lume", include_str!("../web/tests/app.lume")),
-];
-pub fn new(name: &str, kind: Kind) -> Res<()> {
+pub fn new(name: &str, lib: bool) -> Res<()> {
     check_name(name)?;
     let dir = Path::new(name);
     if dir.exists() {
         return Err(format!("{name} already exists"));
     }
+    let (file, code) = if lib {
+        ("lib.lume", "def hello(name: String) -> String\n  \"Hello #{name}\"\nend\n")
+    } else {
+        ("main.lume", "puts \"Hello\"\n")
+    };
     let write = |path: &str, text: &str| {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap())
-            .and_then(|_| std::fs::write(&path, text.replace("NAME", name)))
+            .and_then(|_| std::fs::write(&path, text))
             .map_err(|e| format!("cannot write {}: {e}", path.display()))
     };
-    let (needs, ignored) = if let Kind::Web = kind { ("web = \"0.1\"\n", "/build\n*.db\n*.db-*\n") } else { ("", "/build\n") };
-    write(MANIFEST, &format!("[package]\nname = \"NAME\"\nversion = \"0.1.0\"\n\n[dependencies]\n{needs}"))?;
-    write(".gitignore", ignored)?;
-    match kind {
-        Kind::Program => write("src/main.lume", "puts \"Hello\"\n")?,
-        Kind::Library => {
-            write("src/lib.lume", "def hello(name: String) -> String\n  \"Hello #{name}\"\nend\n")?;
-            write(&format!("tests/{name}.lume"), "import NAME\n\ntest \"says hello\" do\n  assert NAME.hello(\"Ana\") == \"Hello Ana\"\nend\n")?;
-        }
-        Kind::Web => WEB.iter().try_for_each(|(path, text)| write(path, text))?,
+    write(MANIFEST, &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n"))?;
+    write(&format!("src/{file}"), code)?;
+    if lib {
+        let test = format!("import {name}\n\ntest \"says hello\" do\n  assert {name}.hello(\"Ana\") == \"Hello Ana\"\nend\n");
+        write(&format!("tests/{name}.lume"), &test)?;
     }
-    println!("Created {name}. Next: cd {name} && {}", if let Kind::Library = kind { "lume test" } else { "lume run" });
+    write(".gitignore", "/build\n")?;
+    println!("Created {name}. Next: cd {name} && {}", if lib { "lume test" } else { "lume run" });
     Ok(())
 }
 /// What `lume console` opens in a project.
@@ -694,15 +701,14 @@ pub fn list() -> Res<()> {
     }
     Ok(())
 }
-/// The main file of the project, or its library if there is no program.
-pub fn entry() -> Res<(Manifest, PathBuf)> {
+/// The files where the project starts: its program, its library or both, in this order.
+pub fn entries() -> Res<(Manifest, Vec<PathBuf>)> {
     let m = project()?;
-    let file = ["src/main.lume", "src/lib.lume"].iter().map(|f| m.dir.join(f)).find(|f| f.is_file());
-    let file = file.ok_or(format!("{} has no src/main.lume or src/lib.lume", m.name))?;
     // Shorter in errors.
     let here = std::env::current_dir().and_then(|d| d.canonicalize()).unwrap_or_default();
-    let file = file.strip_prefix(&here).map(Path::to_path_buf).unwrap_or(file);
-    Ok((m, file))
+    let short = |file: PathBuf| file.strip_prefix(&here).map(Path::to_path_buf).unwrap_or(file);
+    let files: Vec<PathBuf> = ["src/main.lume", "src/lib.lume"].iter().map(|f| m.dir.join(f)).filter(|f| f.is_file()).map(short).collect();
+    if files.is_empty() { Err(format!("{} has no src/main.lume or src/lib.lume", m.name)) } else { Ok((m, files)) }
 }
 /// Tags the current version, which is all that publishing needs.
 pub fn publish(m: &Manifest) -> Res<()> {

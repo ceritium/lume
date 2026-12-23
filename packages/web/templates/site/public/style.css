@@ -3,3 +3,6 @@ input, button { font: inherit; padding: .4rem .6rem; margin: .2rem 0; }
 li form { display: inline; }
 .notice { color: #1e7d46; }
 .problem { color: #c0392b; }
+.text { white-space: pre-line; }
+label { display: block; }
+textarea { font: inherit; width: 100%; min-height: 8rem; }

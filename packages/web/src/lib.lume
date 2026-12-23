@@ -95,6 +95,11 @@ struct Context
     http.router(req)
   end
 
+  # Whether the path is this one or starts with it: "/notes" and "/notes/3".
+  def under?(path: String) -> Bool
+    req.path == path || req.path.starts_with?("#{path}/")
+  end
+
   def form -> Form
     Form.new(req.form)
   end

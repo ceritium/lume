@@ -1,0 +1,40 @@
+require "../models/ROW"
+import http
+import web
+
+def ROW_routes(c: web.Context) -> http.Response
+  r = c.router
+  return c.html(render("../views/ROWS/index", c: c, ROWS: ROWS(c.db).where("1 = 1 order by id desc"))) if r.match!("GET /ROWS")
+  return c.html(render("../views/ROWS/form", c: c, id: 0, form: c.form)) if r.match!("GET /ROWS/new")
+  return save_ROW(c, 0) if r.match!("POST /ROWS")
+  return show_ROW(c, r.param("id"), false) if r.match!("GET /ROWS/:id")
+  return show_ROW(c, r.param("id"), true) if r.match!("GET /ROWS/:id/edit")
+  return save_ROW(c, r.param("id").to_i || 0) if r.match!("POST /ROWS/:id")
+  return delete_ROW(c, r.param("id").to_i || 0) if r.match!("POST /ROWS/:id/delete")
+  c.not_found
+end
+
+def show_ROW(c: web.Context, id: String, edit: Bool) -> http.Response
+  ROW = ROWS(c.db).find(id.to_i || 0)
+  return c.not_found if ROW == nil
+  return c.html(render("../views/ROWS/form", c: c, id: ROW.id, form: ROW_form(ROW))) if edit
+  c.html(render("../views/ROWS/show", c: c, ROW: ROW))
+end
+
+# Creates one, with 0, or changes the one with that id.
+def save_ROW(c: web.Context, id: Int) -> http.Response
+  return c.not_found if id == 0 && !c.req.path.ends_with?("/ROWS")
+  ROW, form = read_ROW(c.form, id)
+  return c.html(render("../views/ROWS/form", c: c, id: id, form: form), 422) if !form.ok?
+  if id == 0
+    ROW = ROWS(c.db).insert(ROW)
+  elsif !ROWS(c.db).update(ROW)
+    return c.not_found
+  end
+  c.redirect("/ROWS/#{ROW.id}", notice: "Saved")
+end
+
+def delete_ROW(c: web.Context, id: Int) -> http.Response
+  return c.not_found if !ROWS(c.db).delete(id)
+  c.redirect("/ROWS", notice: "Deleted")
+end

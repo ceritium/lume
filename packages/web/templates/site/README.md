@@ -11,9 +11,14 @@ A site in [Lume](https://github.com/ceritium/lume), with its [web framework](htt
 | --- | --- |
 | `src/routes.lume` | Which address does what |
 | `src/views` | The pages |
+| `src/models` | The rows of each table |
 | `src/migrations.lume` | The tables |
 | `src/app.lume` | The database and the settings |
 | `public` | Styles and images. Anybody can read what is here |
+
+This adds a table with pages to list, show, create, edit and delete its rows, and its test:
+
+    lume exec web generate note title:String text:Text
 
 It reads these variables: `PORT`, `DATABASE_URL` (`sqlite:FILE` or `postgres://...`),
 `SECRET`, which signs the sessions and has to be long and random, and `HTTPS=1` when there

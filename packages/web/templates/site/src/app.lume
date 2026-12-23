@@ -10,6 +10,6 @@ end
 
 def open_app(database: String) -> web.App
   db = sql.open(database)
-  db.migrate(migrations)
+  db.migrate(migrations(db))
   web.app(db, assets: http.embed("../public"), secret: env("SECRET"), https: env("HTTPS") != nil)
 end

@@ -1,0 +1,23 @@
+import sql
+import web
+
+struct TYPE
+  id: Int
+FIELDS
+end
+
+def ROWS(db: sql.Db) -> web.Table[TYPE]
+  web.Table[TYPE].new(db, "ROWS")
+end
+
+# What visitors sent, with what is wrong with it in the form.
+def read_ROW(form: web.Form, id: Int) -> {TYPE, web.Form}
+  checked = form
+  ROW = TYPE.new(id, READ)
+  {ROW, checked}
+end
+
+# The form to change one.
+def ROW_form(ROW: TYPE) -> web.Form
+  web.Form.new({VALUES})
+end

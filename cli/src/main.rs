@@ -335,13 +335,14 @@ const USAGE: &str = "usage: lume                       open the console
                                   [--check] only lists them, - goes from the input to the output
 
 in a project, which has a lume.toml:
-       lume new NAME              create one for a program: [--lib] for a library, [--web] for a site
+       lume new NAME [--lib]      create one, for a program or a library
        lume run [ARGS...]         run src/main.lume
        lume console               open it after running src/console.lume, if there is one
        lume build                 create build/NAME
        lume test [FILE]           run the tests in the folder tests
        lume check                 look for errors without running
        lume add NAME              use a package: [--version 1.2] [--as OTHER_NAME] [--git URL | --path DIR]
+       lume exec NAME [ARGS...]   run the command that a package brings
        lume remove NAME           stop using it
        lume update [NAME...]      move to newer versions
        lume packages              list the versions in use
@@ -363,9 +364,9 @@ fn main() {
     // Code in a project can import its packages.
     let packages = |dir: &Path| package::packages_for(dir).unwrap_or_else(|e| fail(format!("error: {e}")));
     let folder = |file: &str| Path::new(file).parent().unwrap_or(Path::new("")).to_path_buf();
-    let run = |file: &str, rest: &[&str], testing: bool| -> ! {
+    let run_with = |packages: package::Packages, file: &str, rest: &[&str], testing: bool| -> ! {
         let _ = rt::ARGUMENTS.set(rest.iter().map(|s| s.to_string()).collect());
-        let mut files = Loader::new(packages(&folder(file)));
+        let mut files = Loader::new(packages);
         files.testing = testing;
         let mut be = jit();
         let id = compile_file(&mut be, Path::new(file), &read(file), &mut files)
@@ -375,6 +376,7 @@ fn main() {
         let entry: Entry = unsafe { std::mem::transmute(be.module.get_finalized_function(id)) };
         std::process::exit(rt::run_main(entry))
     };
+    let run = |file: &str, rest: &[&str], testing: bool| -> ! { run_with(packages(&folder(file)), file, rest, testing) };
     let compile = |file: &str, out: &Path| {
         let mut files = Loader::new(packages(&folder(file)));
         build(Path::new(file), &read(file), out, &mut files).unwrap_or_else(|e| fail(e));
@@ -390,7 +392,11 @@ fn main() {
         };
         checked.unwrap_or_else(|e| fail(show(file, &e, &files)));
     };
-    let project = || package::entry().unwrap_or_else(|e| fail(format!("error: {e}")));
+    let entries = || package::entries().unwrap_or_else(|e| fail(format!("error: {e}")));
+    let project = || {
+        let (m, mut files) = entries();
+        (m, files.remove(0))
+    };
     let done = |r: package::Res<()>| r.unwrap_or_else(|e| fail(format!("error: {e}")));
     match args[..] {
         [] | ["console"] | ["console", _] => {
@@ -475,19 +481,22 @@ fn main() {
             }
         }
         ["check"] => {
-            let (m, file) = project();
-            check(&m, &file);
+            let (m, files) = entries();
+            files.iter().for_each(|file| check(&m, file));
         }
-        ["new", name] => done(package::new(name, package::Kind::Program)),
-        ["new", name, "--lib"] | ["new", "--lib", name] => done(package::new(name, package::Kind::Library)),
-        ["new", name, "--web"] | ["new", "--web", name] => done(package::new(name, package::Kind::Web)),
+        ["new", name] => done(package::new(name, false)),
+        ["new", name, "--lib"] | ["new", "--lib", name] => done(package::new(name, true)),
         ["add", name, ref options @ ..] => done(package::add(name, options)),
+        ["exec", name, ref rest @ ..] => {
+            let (packages, file) = package::command(name).unwrap_or_else(|e| fail(format!("error: {e}")));
+            run_with(packages, &file.display().to_string(), rest, false)
+        }
         ["remove", name] => done(package::remove(name)),
         ["update", ref names @ ..] => done(package::update(names)),
         ["packages"] => done(package::list()),
         ["publish"] => {
-            let (m, file) = project();
-            check(&m, &file);
+            let (m, files) = entries();
+            files.iter().for_each(|file| check(&m, file));
             done(package::publish(&m));
         }
         _ => {

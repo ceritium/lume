@@ -1,0 +1,200 @@
+import http
+
+struct Field
+  name: String
+  # String, Text, Int, Float or Bool. A Text is a String that can be long.
+  type: String
+end
+
+struct Resource
+  # As in blog_post, blog_posts and BlogPost.
+  row: String
+  rows: String
+  type: String
+  fields: [Field]
+end
+
+def templates -> http.Assets
+  http.embed("../templates")
+end
+
+def template(path: String) -> String
+  templates.read(path) || raise("the template #{path} is missing")
+end
+
+def name?(text: String) -> Bool
+  letters = "abcdefghijklmnopqrstuvwxyz"
+  !text.empty? && letters.include?(text[0...1]) && text.size <= 60 && text.chars.all? { |c| "#{letters}0123456789_".include?(c) }
+end
+
+def write_files(folder: String, files: {String => String})
+  files.each do |path, text|
+    parts = "#{folder}/#{path}".split("/")
+    File.mkdir(parts.take(parts.size - 1).join("/"))
+    File.write("#{folder}/#{path}", text)
+  end
+end
+
+# ---- a site ----
+
+def new_site(name: String) -> {String => String}
+  files = {
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.2\"\n",
+    ".gitignore" => "/build\n*.db\n*.db-*\n",
+  }
+  [
+    "README.md",
+    "public/style.css",
+    "src/app.lume",
+    "src/console.lume",
+    "src/main.lume",
+    "src/migrations.lume",
+    "src/routes.lume",
+    "src/views/home.html.elume",
+    "src/views/layout.html.elume",
+    "tests/app.lume",
+  ].each { |path| files[path] = template("site/#{path}").replace("NAME", name) }
+  files
+end
+
+# ---- a resource ----
+
+def parse_resource(name: String, fields: [String]) -> Resource
+  check_word(name)
+  # The code that is generated uses these names.
+  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "form", "good", "id", "r", "route", "web", "http", "sql"].include?(name)
+  found = fields.map do |field|
+    parts = field.split(":")
+    raise "'#{field}' has to be a name and a type, such as title:String" if parts.size != 2
+    check_word(parts[0])
+    raise "a table already has an id" if parts[0] == "id"
+    raise "#{parts[1]} is not String, Text, Int, Float or Bool" if !["String", "Text", "Int", "Float", "Bool"].include?(parts[1])
+    Field.new(parts[0], parts[1])
+  end
+  raise "a field is repeated" if found.map(&.name).uniq.size != found.size
+  Resource.new(name, plural(name), name.split("_").map { |w| capital(w) }.join(""), found)
+end
+
+def check_word(name: String)
+  raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name) || name.ends_with?("_") || name.include?("__")
+  words = "def end struct if elsif else unless while do return true false spawn parallel and or not then nil enum case when begin rescue break next self yield import require"
+  raise "'#{name}' is a word of the language" if words.split(" ").include?(name)
+end
+
+def plural(name: String) -> String
+  if ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } then "#{name}es" else "#{name}s" end
+end
+
+def capital(word: String) -> String
+  if word.empty? then "" else word[0...1].upcase + word[1..-1] end
+end
+
+# blog_posts as "Blog posts"
+def title(name: String) -> String
+  capital(name.replace("_", " "))
+end
+
+def new_resource(r: Resource) -> {String => String}
+  {
+    "src/models/#{r.row}.lume" => filled("model.lume", r),
+    "src/routes/#{r.rows}.lume" => filled("routes.lume", r),
+    "src/views/#{r.rows}/index.html.elume" => filled("index.html.elume", r),
+    "src/views/#{r.rows}/show.html.elume" => filled("show.html.elume", r),
+    "src/views/#{r.rows}/form.html.elume" => filled("form.html.elume", r),
+    "tests/#{r.rows}.lume" => filled("test.lume", r),
+  }
+end
+
+def filled(path: String, r: Resource) -> String
+  text = template("resource/#{path}.txt")
+  wrong = "  assert ask(app, app.request(\"POST\", \"/#{r.rows}\")).status == 422\n"
+  text = text.replace("WRONG\n", if r.fields.all? { |f| f.type == "Bool" } then "" else wrong end)
+  boxes = r.fields.any? { |f| f.type == "Bool" }
+  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, app.request(\"GET\", \"/#{r.rows}/new\")).body.include?(\" checked\")\n" else "" end)
+  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, app.request(\"GET\", \"/#{r.rows}/1/edit\")).body.include?(\" checked\")\n" else "" end)
+  text = text.replace("FIELDS", r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }.join("\n"))
+  text = text.replace("READ", r.fields.map { |f| read(f) }.join(", "))
+  text = text.replace("VALUES", r.fields.map { |f| "\"#{f.name}\" => #{shown(f, r.row)}" }.join(", "))
+  text = text.replace("INPUTS", r.fields.map { |f| input(f) }.join("\n"))
+  text = text.replace("SHOW", r.fields.map { |f| "<p#{if f.type == "Text" then " class=\"text\"" else "" end}>#{title(f.name)}: <%= #{r.row}.#{f.name} %></p>" }.join("\n"))
+  text = text.replace("SENT", r.fields.map { |f| "\"#{f.name}\" => \"#{example(f)}\"" }.join(", "))
+  text = text.replace("FIRST", r.fields[0].name).replace("TITLES", title(r.rows)).replace("TITLE", title(r.row))
+  text.replace("ROWS", r.rows).replace("ROW", r.row).replace("TYPE", r.type)
+end
+
+def read(f: Field) -> String
+  case f.type
+  when "String" then "checked.text!(\"#{f.name}\")"
+  when "Text" then "checked.text!(\"#{f.name}\", max: 100000)"
+  when "Int" then "checked.int!(\"#{f.name}\")"
+  when "Float" then "checked.float!(\"#{f.name}\")"
+  else "checked.checked?(\"#{f.name}\")"
+  end
+end
+
+# The value of a field as text for the form.
+def shown(f: Field, row: String) -> String
+  case f.type
+  when "String", "Text" then "#{row}.#{f.name}"
+  when "Bool" then "if #{row}.#{f.name} then \"on\" else \"\" end"
+  else "#{row}.#{f.name}.to_s"
+  end
+end
+
+def example(f: Field) -> String
+  case f.type
+  when "String", "Text" then "milk"
+  when "Bool" then "on"
+  else "3"
+  end
+end
+
+def input(f: Field) -> String
+  value = "<%= form.value(\"#{f.name}\") %>"
+  control = case f.type
+  when "Text" then "<textarea name=\"#{f.name}\">#{value}</textarea>"
+  when "Bool" then "<input type=\"checkbox\" name=\"#{f.name}\"<% if form.checked?(\"#{f.name}\") %> checked<% end %>>"
+  when "Int" then "<input type=\"number\" name=\"#{f.name}\" value=\"#{value}\">"
+  when "Float" then "<input type=\"number\" step=\"any\" name=\"#{f.name}\" value=\"#{value}\">"
+  else "<input name=\"#{f.name}\" value=\"#{value}\">"
+  end
+  "  <p><label>#{title(f.name)} #{control}</label> <span class=\"problem\"><%= form.error(\"#{f.name}\") %></span></p>"
+end
+
+def with_routes(source: String, r: Resource) -> String
+  lines = source.split("\n")
+  ending = lines.index("  c.not_found") || raise("src/routes.lume has to end its routes with a line `  c.not_found`, to add these before it")
+  last = 0
+  lines.each_with_index { |line, i| last = i + 1 if line.starts_with?("require ") }
+  [
+    lines.take(last),
+    ["require \"./routes/#{r.rows}\""],
+    lines.take(ending).drop(last),
+    ["  return #{r.row}_routes(c) if c.under?(\"/#{r.rows}\")"],
+    lines.drop(ending),
+  ].flatten.join("\n")
+end
+
+def with_migration(source: String, r: Resource) -> String
+  lines = source.split("\n")
+  ending = lines.index("  ]") || raise("src/migrations.lume has to end its list with a line `  ]`, to add this one before it")
+  columns = r.fields.map { |f| "        \"#{f.name}\" #{column(f)} not null" }.join(",\n")
+  step = <<~STEP
+        <<~SQL,
+          create table #{r.rows} (
+            id \#{web.id(db)},
+    #{columns}
+          )
+        SQL
+  STEP
+  [lines.take(ending), step.split("\n").take(r.fields.size + 5), lines.drop(ending)].flatten.join("\n")
+end
+
+def column(f: Field) -> String
+  case f.type
+  when "String", "Text" then "text"
+  when "Int" then "bigint"
+  when "Float" then "double precision"
+  else "boolean"
+  end
+end
