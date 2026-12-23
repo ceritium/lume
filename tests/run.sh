@@ -45,10 +45,10 @@ $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
 printf 'def half(n: Int) -> Int\n  n / 2\nend\nten = 10\nputs "loaded"\n' > "$tmp/c.lume"
 echo 'half(ten)' | $lume console "$tmp/c.lume" 2>&1 | tail -n +2 > "$tmp/got"
 printf 'loaded\n=> 5\n' > "$tmp/want"; check "console with a file" "$tmp/want" "$tmp/got"
-for t in fmt editor interrupt shutdown png web client net mail packages databases site; do
+for t in fmt editor interrupt shutdown png web client net mail deflate zip packages databases site; do
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done
-for p in packages/web packages/mail examples/notes; do
+for p in packages/web packages/mail packages/zip examples/notes; do
   if (cd "../$p" && ../../target/release/lume test) > "$tmp/got" 2>&1; then echo "ok    $p"; else echo "FAIL  $p"; cat "$tmp/got"; bad=1; fi
 done
 for pid in $groups; do wait "$pid" || bad=1; done

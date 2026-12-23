@@ -497,6 +497,25 @@ natives! {
         let s = crate::crypto::unbase64(c.str(0)).and_then(|b| String::from_utf8(b).ok());
         c.ret_opt_str(s.as_deref())
     }
+    rt_n_zlib_compress(c) {
+        let data = c.bytes(0);
+        let out = match c.str(1) {
+            "gzip" => crate::deflate::gzip(data),
+            "zlib" => crate::deflate::zlib(data),
+            _ => crate::deflate::deflate(data),
+        };
+        c.ret_bytes(&out)
+    }
+    rt_n_zlib_decompress(c) {
+        let (data, max) = (c.bytes(0), c.int(2).max(0) as usize);
+        let out = match c.str(1) {
+            "gzip" => crate::deflate::gunzip(data, max),
+            "zlib" => crate::deflate::unzlib(data, max),
+            _ => crate::deflate::inflate(data, max).map(|r| r.0),
+        };
+        match out { Ok(out) => c.ret_bytes(&out), Err(e) => c.fail(e) }
+    }
+    rt_n_zlib_crc32(c) { let n = crate::deflate::crc32(c.bytes(0)); c.set(0, n as u64) }
     rt_n_png_write(c) {
         let pixels = &*(*c.args.add(2) as *const crate::Array);
         let pixels = if pixels.len == 0 { &[] } else { std::slice::from_raw_parts(pixels.data, pixels.len) };

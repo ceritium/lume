@@ -1,0 +1,31 @@
+# Compression with DEFLATE, in runtime/src/deflate.rs. `max` is the most bytes that can
+# come out, because a small file can hide a huge one.
+
+def compress(data: Bytes) -> Bytes
+  Runtime.zlib_compress(data, "zlib")
+end
+
+def decompress(data: Bytes, max: Int = 100_000_000) -> Bytes
+  Runtime.zlib_decompress(data, "zlib", max)
+end
+
+def gzip(data: Bytes) -> Bytes
+  Runtime.zlib_compress(data, "gzip")
+end
+
+def gunzip(data: Bytes, max: Int = 100_000_000) -> Bytes
+  Runtime.zlib_decompress(data, "gzip", max)
+end
+
+# Without a head or a check, as inside of a zip file.
+def deflate(data: Bytes) -> Bytes
+  Runtime.zlib_compress(data, "")
+end
+
+def inflate(data: Bytes, max: Int = 100_000_000) -> Bytes
+  Runtime.zlib_decompress(data, "", max)
+end
+
+def crc32(data: Bytes) -> Int
+  Runtime.zlib_crc32(data)
+end

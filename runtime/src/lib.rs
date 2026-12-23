@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock};
 #[cfg(target_family = "wasm")]
 mod absent;
 mod crypto;
+mod deflate;
 pub mod embed;
 mod entities;
 mod evacuate;
