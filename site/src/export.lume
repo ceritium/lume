@@ -1,0 +1,43 @@
+# Saves the site as files, for servers such as GitHub Pages.
+struct Export
+  folder: String
+  # The path where the files will be, such as /lume.
+  base: String
+  # The addresses that links can go to.
+  known: [String]
+
+  # Splitting a page by `<` leaves a tag at the start of each piece.
+  def tag(piece: String) -> String
+    piece.split(">").first || ""
+  end
+
+  def check(name: String, tag: String)
+    tag.split("=\"/")[1..-1].each do |rest|
+      link = "/" + (rest.split("\"").first || "")
+      raise("#{name} has a link to #{link}, which does not exist") if !known.include?(link)
+    end
+  end
+
+  # Only the tags change, because the examples also have links.
+  def save(name: String, page: http.Response)
+    pieces = page.body.split("<").map do |piece|
+      tag = self.tag(piece)
+      self.check(name, tag)
+      tag.replace("=\"/", "=\"#{base}/") + piece[tag.size..-1]
+    end
+    File.write("#{folder}/#{name}.html", pieces.join("<"))
+  end
+end
+
+def export(site: Site, folder: String, base: String)
+  files = File.list("public")
+  docs = pages.map { |p| "/docs/#{p.slug}" }
+  to = Export.new(folder, base, ["/", "/play"] + docs + files.map { |f| "/#{f}" })
+  File.mkdir("#{folder}/docs")
+  files.each { |f| File.copy("public/#{f}", "#{folder}/#{f}") }
+  File.write("#{folder}/site.css", File.read("public/site.css").replace("url(/", "url(#{base}/"))
+  to.save("index", site.home)
+  to.save("play", site.play)
+  to.save("404", site.missing)
+  pages.each { |p| to.save("docs/#{p.slug}", site.doc(p.slug)) }
+end

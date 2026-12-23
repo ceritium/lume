@@ -29,7 +29,7 @@ jobs:
       - run: rustup target add wasm32-wasip1
       - run: site/wasm
       - run: node tests/browser.mjs
-      - run: python3 site/pages.py pages /lume
+      - run: cd site && ../target/release/lume run export ../pages /lume
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pages

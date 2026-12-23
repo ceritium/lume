@@ -1,5 +1,7 @@
 # The website of Lume: its documentation and a place to try it. Run it from here with
 # `lume run`. The playground needs public/lume.wasm, which `./wasm` builds.
+# `lume run export FOLDER [BASE]` saves the pages instead of serving them.
+require "./export"
 import http
 import markdown
 
@@ -53,10 +55,14 @@ struct Site
     page
   end
 
+  def play -> http.Response
+    http.html(render("views/play", sample: samples.read("greetings.lume") || ""))
+  end
+
   def answer(req: http.Request) -> http.Response
     r = http.router(req)
     return self.home if r.match!("GET /")
-    return http.html(render("views/play", sample: samples.read("greetings.lume") || "")) if r.match!("GET /play")
+    return self.play if r.match!("GET /play")
     return http.redirect("/docs/start") if r.match!("GET /docs")
     return self.doc(r.param("slug")) if r.match!("GET /docs/:slug")
     file = if req.verb == "GET" then assets.file(req.path) else nil end
@@ -65,6 +71,10 @@ struct Site
 end
 
 site = Site.new(http.embed("../docs"), http.embed("../samples"), http.embed("../public"))
+if arguments.first == "export"
+  export(site, arguments[1], arguments[2..-1].first || "")
+  exit(0)
+end
 port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
 http.serve(port, host: env("HOST") || "127.0.0.1") do |req|
   http.logged(req) do
