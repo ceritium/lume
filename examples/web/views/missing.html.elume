@@ -1,0 +1,3 @@
+<%= render "layout", title: "Not found" do %>
+<h1>There is nothing here</h1>
+<% end %>

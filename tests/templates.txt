@@ -1,0 +1,40 @@
+<div>\n<p>\n</div>~3: </div> does not close the <p> of line 2
+<p>\n<b>a</b>~1: <p> has no </p>
+a\n</p>~2: </p> closes nothing
+<br></br>~1: <br> has no content, so it has no </br>
+<div/>~1: <div/> does not close it in HTML: write <div></div>
+<a href="/" class="x"\n href="/">a</a>~2: <a> has href twice
+<p class="a>b</p>~1: <p has no >
+1 < 2~1: a < that does not start a tag is written &lt;
+<!-- a~1: a <!-- has no -->
+<div>\n<% if true %>\n<p>\n<% end %>\n</div>~3: <p> has no </p> before the end of the if of line 2
+<div>\n<% if true %>\n</div>\n<% end %>~3: </div> is inside the if of line 2, and its <div> of line 1 is not
+<p class="<% if true %>a"<% end %>>b</p>~1: the HTML has to be complete here, because it depends on the if of line 1
+<% if true %>~1: the if of line 1 has no end
+a\n<% end %>~2: this end ends nothing
+<% else %>~1: this else is not inside an if or a case
+<% [1].each do |x| %><p><% next %></p><% end %>~1: this next would leave a tag without its end
+<% return %>~1: a template cannot return here
+<% case 1 %>\na\n<% when 1 %><% end %>~2: nothing can go between a case and its first when
+<% if true %>a~1: the if of line 1 has no end
+<p <%= "a" %>>b</p>~1: a value can only go inside the quotes of an attribute
+<p id=<%= 1 %>>b</p>~1: put the value of id in quotes
+<p onclick="go(<%= 1 %>)">b</p>~1: a value in onclick would be code
+<iframe srcdoc="<%= "a" %>"></iframe>~1: a value cannot go in srcdoc
+<script>\nvar a = "<%= "b" %>"\n</script>~2: a value in a <script> brings its own quotes
+<p>\n<%= nil %></p>~2: this can be nil
+<p>\n<%= "a".to_i %></p>~2: this can be nil: give another value with ||
+<p>\n<%= [1] %></p>~2: [Int] cannot be written in a page
+<p>\n<%= title %></p>~2: unknown name 'title'
+<p>\n\n<%= 1 + "a" %></p>~3: cannot use '+' with Int and String
+<% def a -> Int %>~1: def goes in a .lume file, not in a template
+<% if true then [1].each do |x| %>~1: each <% %> can open or end one thing: use several
+<%= [1].map do |x| %>a<% end %>~1: a <%= %> is one value: only render can have a block
+<p><% puts 1~1: this <% has no %>
+<%  %>~1: this tag is empty
+a\n<%# locals: (a: Int) %>~2: the locals go before everything else
+<%# locals: (a: Int) %>\n<%= render "t", a: "x" %>~2: expected Int
+<%# locals: (a: Int) %>\n<%= render "t" %>~2: render 
+<%= yield %>\n<%= render "t" %>~2: render 
+<title><%= render "t" %></title>~1: a template can only go where there can be tags
+<%= render "none" %>~1: cannot read 

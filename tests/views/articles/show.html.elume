@@ -1,0 +1,44 @@
+<%# locals: (article: Article, related: [Article] = []) %>
+<% import time %>
+<%= render "../layout", title: article.title, wide: related.any? { |r| r.featured } do %>
+<%# Not in the page. %>
+<article class="card <% if article.featured %>featured<% else %>plain<% end %>" id="a-<%= article.id %>">
+  <h2><a href="/news/<%= article.slug %>?from=<%= article.title %>"><%= article.title %></a></h2>
+  <a href="<%= article.source %>" title='<%= article.title %>'>Source</a>
+  <% if article.featured %>
+    <span class="badge">Featured</span>
+  <% elsif article.tags.empty? %>
+    <em>No tags</em>
+  <% else %>
+    <b>Normal</b>
+  <% end %>
+  <ul>
+    <% article.tags.each_with_index do |tag, i| %>
+      <% next if tag == "hidden" %>
+      <li><%= i + 1 %>. <%= tag %></li>
+    <% end %>
+  </ul>
+  <% case article.tags.size %>
+  <% when 0 %>
+    <p>none</p>
+  <% when 1, 2 %>
+    <p>few</p>
+  <% else %>
+    <p>many</p>
+  <% end %>
+  <img src="/a.png" alt=""><br>
+  <input type="checkbox"<% if article.featured %> checked<% end %> value="<%= article.score %>">
+  <%== article.body %> 100, <%= time.at(0).year %>
+  <%= render "related", articles: related %>
+  <%= render("box") do %>
+    <i><%= render "box" do %>deep <%= article.id %><% end %></i>
+  <% end %>
+  <script>
+    // it's a comment
+    var x = 4 / 2, re = /["']/, title = <%= article.title %>;
+    show(<%= article.tags %>, "text", <%= article.id %>);
+  </script>
+  <svg viewBox="0 0 1 1"><path d="M0 0"/></svg>
+  <a style="color: <%= "blue" %>" href="javascript:void(0)" onclick="go()">x</a>
+</article>
+<% end %>

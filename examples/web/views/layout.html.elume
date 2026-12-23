@@ -1,0 +1,17 @@
+<%# locals: (title: String) %>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title><%= title %></title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><a href="/">Guestbook</a> <a class="button" href="/sign">Sign it</a></header>
+  <main>
+<%= yield %>
+  </main>
+  <footer>Served by a program written in Lume.</footer>
+</body>
+</html>

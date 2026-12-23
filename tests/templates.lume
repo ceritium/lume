@@ -1,0 +1,20 @@
+struct Article
+  id: Int
+  title: String
+  slug: String
+  source: String
+  body: String = "<p>ready</p>"
+  tags: [String] = []
+  featured: Bool = false
+  score: Float = 1.5
+end
+
+a = Article.new(1, "Tom & \"Jerry\" </script>", "tom y jerry/x", "javascript:alert(1)", tags: ["<b>", "hidden", "c"])
+b = Article.new(2, "Second", "second", "https://example.com/?a=1&b=2", featured: true)
+puts render("views/articles/show", article: a, related: [b])
+puts render("views/articles/show", article: b)
+page = render("views/layout", title: "By hand") do
+  "<p>#{1 + 1}</p>"
+end
+puts page
+puts "#{render("views/articles/related", articles: [a, b]).size}"

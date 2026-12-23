@@ -183,7 +183,7 @@ for name in "web", "notes":
         port = int(server.stdout.readline().rsplit(":", 1)[1])
         if name == "web":
             expect("sign", get(port, "/sign", form, "POST", b"name=Ana&text=%3Cb%3E")[0], 303)
-            expect("signed", b"<p>&lt;b&gt;</p>" in get(port, "/")[2], True)
+            expect("signed", b">&lt;b&gt;</p>" in get(port, "/")[2], True)
             expect("style", get(port, "/style.css")[0], 200)
         else:
             expect("no session", get(port, "/api/notes")[0], 303)

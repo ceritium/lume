@@ -193,3 +193,7 @@ interface Ordered\ndef before?(o: Ordered) -> Bool\nend\nstruct S[Ordered]\nx: [
 def f(a: T, b: T) -> Bool\n  a < b\nend~cannot use '<' with T and T
 {1.5 => 2}~the keys of a hash have to be Int or String, not Float
 3.times(2) { |i| puts i }~Int has no method 'times'
+puts render("none")~cannot read 
+puts render(1)~render needs the name of a template
+a = "x"\nputs render("#{a}")~the name of a template has to be plain text
+def render(a: Int) -> Int\n  a\nend~render is for templates: choose another name

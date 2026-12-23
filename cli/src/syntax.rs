@@ -42,7 +42,7 @@ pub enum StrTok {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub tok: Tok,
-    line: u32,
+    pub line: u32,
     pub space: bool,
     /// Its characters in the source, for `lume fmt`.
     pub start: usize,
@@ -356,6 +356,8 @@ pub struct File {
     pub main: Body,
     pub requires: Vec<(u32, String)>,
     pub imports: Vec<Import>,
+    /// The files of its templates, without `.elume`.
+    pub templates: Vec<(u32, String)>,
 }
 #[derive(Debug)]
 pub struct Import {
@@ -395,15 +397,21 @@ pub struct Parser {
     defaults: Vec<Def>,
     /// In `test name do`, the block is for `test`.
     command: bool,
+    /// The folder of the file, where its templates are looked for.
+    dir: String,
+    templates: Vec<(u32, String)>,
 }
+/// The name of the function that a template becomes. Nobody can write it.
+pub const RENDER: &str = "render ";
 
-pub fn parse(src: &str, file: u32) -> Res<File> {
-    let mut p = Parser { toks: lex(src, file << lume_runtime::LINE_BITS | 1)?, pos: 0, defaults: vec![], command: false };
+pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
+    let mut p = Parser::new(lex(src, file << lume_runtime::LINE_BITS | 1)?, dir);
     let mut file = File::default();
     loop {
         p.newlines();
         if p.peek() == &Tok::Eof {
             file.defs.append(&mut p.defaults);
+            file.templates = p.templates;
             return Ok(file);
         }
         let line = p.line();
@@ -436,7 +444,57 @@ pub fn parse(src: &str, file: u32) -> Res<File> {
     }
 }
 
+/// The function of a template, from its parameters with their parentheses and its
+/// statements.
+pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token>, yields: bool, dir: &str) -> Res<File> {
+    let mut p = Parser::new(params, dir);
+    let mut params = if p.op("(") { p.params(&name)? } else { vec![] };
+    p.end_of_statement()?;
+    if params.iter().any(|p| p.0.starts_with(['*', '&'])) {
+        return err(line, "a template cannot take blocks or any number of values: the block of render is its yield");
+    }
+    if yields {
+        params.push(("&content".into(), TypeAst::Block(vec![], Box::new(TypeAst::Name("String".into())))));
+    }
+    let last = body.last().map_or(line, |t| t.line);
+    body.extend([Tok::Ident("end".into()), Tok::Newline, Tok::Eof].map(|tok| Token { tok, line: last, space: true, start: 0, end: 0 }));
+    (p.toks, p.pos) = (body, 0);
+    let body = Some(p.body(&["end"])?);
+    let mut defs = p.defaults;
+    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body });
+    Ok(File { defs, templates: p.templates, ..Default::default() })
+}
+
 impl Parser {
+    fn new(toks: Vec<Token>, dir: &str) -> Parser {
+        Parser { toks, pos: 0, defaults: vec![], command: false, dir: dir.into(), templates: vec![] }
+    }
+    /// The name of the function that `render "show"` calls, which is that of a file.
+    fn render(&mut self, line: u32, name: String, args: &mut Vec<(Option<String>, Expr)>) -> Res<String> {
+        if name != "render" {
+            return Ok(name);
+        }
+        let path = match args.first() {
+            Some((None, Expr { kind: Kind::Str(parts), .. })) => match parts.as_slice() {
+                [StrPart::Lit(path)] => path.clone(),
+                _ => return err(line, "the name of a template has to be plain text, because it is compiled with the program"),
+            },
+            _ => return err(line, "render needs the name of a template, for example render(\"show\", title: \"Hello\")"),
+        };
+        args.remove(0);
+        let mut parts: Vec<&str> = vec![];
+        for p in self.dir.split('/').chain(path.split('/')).enumerate().filter(|(i, p)| *p != "." && (!p.is_empty() || *i == 0)).map(|p| p.1) {
+            if p == ".." && parts.last().is_some_and(|l| *l != ".." && !l.is_empty()) {
+                parts.pop();
+            } else {
+                parts.push(p);
+            }
+        }
+        let first = parts.first().is_some_and(|p| p.is_empty()) && !self.dir.starts_with('/');
+        let file = parts[usize::from(first)..].join("/") + ".html";
+        self.templates.push((line, file.clone()));
+        Ok(format!("{RENDER}{file}"))
+    }
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].tok
     }
@@ -761,6 +819,9 @@ impl Parser {
             self.next();
         }
         let name = self.ident("a function name")?;
+        if owner.is_none() && name == "render" {
+            return err(line, "render is for templates: choose another name");
+        }
         let of = method_key(owner.as_deref(), on_type, &name);
         let params = if self.op("(") { self.params(&of)? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
@@ -931,8 +992,9 @@ impl Parser {
                 Kind::Call { recv, name, args, block: None } if args.is_empty() => (recv, name),
                 _ => return self.unexpected("end of line"),
             };
-            let args = self.args(None)?;
+            let mut args = self.args(None)?;
             let block = self.block()?;
+            let name = if recv.is_none() { self.render(line, name, &mut args)? } else { name };
             left = Expr { line, kind: Kind::Call { recv, name, args, block } };
         }
         if self.op("=") {
@@ -1186,9 +1248,10 @@ impl Parser {
                     out.push(match p {
                         StrTok::Lit(s) => StrPart::Lit(s),
                         StrTok::Code(toks) => {
-                            let mut p = Parser { toks, pos: 0, defaults: vec![], command: false };
+                            let mut p = Parser::new(toks, &self.dir);
                             let e = p.expr()?;
                             p.end_of_statement()?;
+                            self.templates.append(&mut p.templates);
                             StrPart::Code(e)
                         }
                     });
@@ -1271,7 +1334,8 @@ impl Parser {
                 _ => {
                     let name = self.ident("an expression")?;
                     if self.is_op("(") && !self.space() || self.is_op("{") || self.is_kw("do") && !self.command {
-                        let (args, block) = self.call_rest()?;
+                        let (mut args, block) = self.call_rest()?;
+                        let name = self.render(line, name, &mut args)?;
                         return e(Kind::Call { recv: None, name, args, block });
                     }
                     e(Kind::Name(name))

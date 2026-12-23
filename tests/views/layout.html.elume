@@ -1,0 +1,11 @@
+<%# locals: (title: String, wide: Bool = false) %>
+<!doctype html>
+<html lang="en">
+<head>
+  <title><%= title %></title>
+  <style>:root { --main: <%= "#c0392b" %>; --bad: <%= "red; } body { x: y" %>; }</style>
+</head>
+<body<% if wide %> class="wide"<% end %>>
+<%= yield %>
+</body>
+</html>
