@@ -177,8 +177,9 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - A variant with fields is an object with its name in `type`, and one without
   them is its name as a string.
 - `<` is written as `\u003c`, so JSON can go inside of a page.
-- JSON of unknown shape needs types that contain themselves, which Lume does not
-  have yet.
+- When the shape is not known, `import json` has `json.Value`, an enum with a
+  variant for each kind of value. It is written without `type`. Its methods return
+  `Null` for what is not there, so they can go one after another.
 
 ## Accounts and cookies
 
@@ -193,3 +194,13 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   session in the database, because it can be closed.
 - A response can set several cookies. They are `HttpOnly` and `SameSite=Lax`, so
   forms of other sites do not carry them.
+
+## Types that contain themselves
+
+- A type can contain itself inside of an array or a hash: `children: [Tree]`.
+  Directly it is an error, because values are stored one inside of the other.
+- A tree is a value like the rest: assigning it copies it, and cycles cannot
+  exist. A graph needs a hash of nodes by name.
+- Copying these values and freeing the memory of loops use a list of what is left
+  instead of recursion, so a very deep value cannot fill the stack.
+- JSON has a limit of 100 lists inside of others. Text shows `...` from there.

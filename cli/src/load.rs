@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 const STANDARD: &[(&str, &str)] = &[
     ("crypto", include_str!("../std/crypto.lume")),
     ("http", include_str!("../std/http.lume")),
+    ("json", include_str!("../std/json.lume")),
     ("sql", include_str!("../std/sql.lume")),
 ];
 

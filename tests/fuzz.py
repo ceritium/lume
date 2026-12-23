@@ -150,6 +150,18 @@ class G:
             if z<.86 or g.budget<=0: return f'puts {h}.values'
             x,y=g.id('b'),g.id('b')
             return f'{h}.each {{ |{x}, {y}|\n{g.stmts(vs+[(x,STR,False),(y,ARR,False)],min(depth+1,3),3)}\nputs {x}\nputs {y}\n}}'
+        if R.random()<.12 and any(v[0]=='o1' for v in vs) and (g.clash or not g.locked):
+            a,b=R.sample(['t1','t2'],2); z=R.random()
+            if z<.2: return f'{a} = Tree.Leaf({g.a(vs)})'
+            if z<.35: return f'{a} = {b}'
+            if z<.5: return f'{a} = Tree.Node({g.s(vs)}, [{a}, {b}]) if count({a}) + count({b}) < 40'
+            if z<.6: return f'{a} = Tree.Node({g.s(vs)}, ts) if ts.map {{ |x| count(x) }}.sum < 40'
+            if z<.7: return f'ts.push!({a}) if ts.size < 4'
+            if z<.8: return f'ts[0] = {a}'
+            if z<.85 or g.budget<=0: return f'puts ts'
+            x,y,k=g.id('b'),g.id('b'),g.id('b'); d=min(depth+1,3)
+            return (f'{a} = case {a}\nwhen Leaf({x})\n{g.stmts(vs+[(x,ARR,False)],d,3)}\nputs {x}\nTree.Leaf({x} + ["l"][0...({x}.size < 9).to_s.size % 2])\n'
+                    f'when Node({x}, {y})\n{y}.each {{ |{k}|\n{g.stmts(vs+[(x,STR,False)],d,3)}\nputs {k}\n}}\nputs {x}\n{y}[0]\nend')
         ty=R.choice([STR,STR,ARR,ARR,ARR,ROWS,REC,RECS]); v=g.pick(vs,ty,True)
         if not v: return f'puts {g.s(vs)}'
         if ty==STR: return f'{v} = {g.s(vs)}'
@@ -189,7 +201,17 @@ class G:
         g.budget=45
         vs=[('o1','o',True),('s1',STR,True),('a1',ARR,True),('a2',ARR,True),('r1',ROWS,True),('c1',REC,True),('cs1',RECS,True)]+g.fields('c1')
         main='\n'.join(g.stmt(vs,0) for _ in range(7))
-        return f'''enum E
+        return f'''enum Tree
+Leaf(xs: [String])
+Node(name: String, kids: [Tree])
+end
+def count(t: Tree) -> Int
+case t
+when Leaf(_) then 1
+when Node(_, kids) then kids.map {{ |k| count(k) }}.sum + 1
+end
+end
+enum E
 No
 One(s: String)
 Many(xs: [String], s: String)
@@ -253,6 +275,9 @@ raise
 end
 end
 ig2 = ["i#{{1}}"]
+t1 = Tree.Leaf(["t#{{1}}"])
+t2 = Tree.Node("u#{{1}}", [t1, Tree.Leaf(["v#{{1}}"])])
+ts = [t2]
 e1 = E.No
 e2 = E.Many(["e#{{1}}"], "f#{{1}}")
 ig = E.No
@@ -271,6 +296,9 @@ cs1 = [c1, Rec.new("d#{{1}}", ["w#{{1}}"], [["x#{{1}}"]])]
 {main}
 puts h1
 puts h2
+puts t1
+puts t2
+puts ts
 puts e1
 puts e2
 puts ig

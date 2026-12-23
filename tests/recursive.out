@@ -1,0 +1,30 @@
+Node(name: "a", children: [Leaf(value: 1), Node(name: "b", children: [Leaf(value: 2), Leaf(value: 3)]), Node(name: "empty", children: [])])
+6
+[Node(name: "a", children: [Leaf(value: 1), Node(name: "b", children: [Leaf(value: 2), Leaf(value: 3)]), Node(name: "empty", children: [])]), Leaf(value: 9)]
+[Node(name: "a", children: [Leaf(value: 1), Node(name: "b", children: [Leaf(value: 2), Leaf(value: 3)]), Node(name: "empty", children: [])])]
+[Node(name: "new", children: [Node(name: "a", children: [Leaf(value: 1), Node(name: "b", children: [Leaf(value: 2), Leaf(value: 3)]), Node(name: "empty", children: [])])]), Leaf(value: 5)]
+Page(title: "home", links: {"about" => Page(title: "about", links: {"home" => Page(title: "home", links: {}, parents: [], cover: nil)}, parents: [Page(title: "home", links: {}, parents: [], cover: nil)], cover: Image(url: "a.png", pages: [Page(title: "home", links: {}, parents: [], cover: nil)]))}, parents: [Page(title: "changed", links: {"home" => Page(title: "home", links: {}, parents: [], cover: nil)}, parents: [Page(title: "home", links: {}, parents: [], cover: nil)], cover: Image(url: "a.png", pages: [Page(title: "home", links: {}, parents: [], cover: nil)]))], cover: nil)
+2
+8.0
+Expr(op: Call(name: "+", args: [{Expr(op: Number(value: 1.0)), 1}, {Expr(op: Call(name: "*", args: [{Expr(op: Number(value: 2.0)), 1}, {Expr(op: Number(value: 3.5)), 2}])), 2}]))
+true
+{"op":{"type":"Call","name":"+","args":[[{"op":{"type":"Number","value":1.0}},1],[{"op":{"type":"Call","name":"*","args":[[{"op":{"type":"Number","value":2.0}},1],[{"op":{"type":"Number","value":3.5}},2]]}},2]]}}
+148725
+["0", "1", "2", "3", "4", "5", "6"]
+[139731, 142728, 145726, 148725, 130746, 133740, 136735]
+true
+json: there are too many values inside of others
+json: there are too many values inside of others
+stack overflow
+Object(fields: {"a" => List(items: [Int(value: 1), Float(value: 2.5), Null, Bool(value: true), Text(value: "x"), Float(value: 1000.0), Float(value: 1e20)]), "b" => Object(fields: {"c" => Object(fields: {})}), "type" => Text(value: "T")})
+{"a":[1,2.5,null,true,"x",1000.0,1e20],"b":{"c":{}},"type":"T"}
+1
+1e20
+nil
+nil
+7
+false
+T
+[Event(id: 1, data: List(items: [List(items: [Int(value: 1)])]), more: nil), Event(id: 2, data: Null, more: Int(value: 3))]
+{"n":1,"list":[null]}
+error: line 134: json: [1]: expected true or false, found 'tru'

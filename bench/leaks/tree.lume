@@ -1,0 +1,13 @@
+# A tree that a loop makes again in each turn, and another that stays.
+enum Tree
+  Leaf(name: String)
+  Node(children: [Tree])
+end
+kept = Tree.Leaf("none")
+i = 0
+while i < 200_000
+  tree = Tree.Node([Tree.Leaf("a#{i}"), Tree.Node([Tree.Leaf("b#{i}")])])
+  kept = Tree.Node([tree, tree]) if i % 3 == 0
+  i += 1
+end
+puts kept
