@@ -232,11 +232,31 @@ fn body(from: &mut impl BufRead, head: &Head, to: &mut dyn Write) -> std::io::Re
     }
 }
 
+/// Gives up when a body is larger than what the program wants.
+struct Limited<'a> {
+    to: &'a mut dyn Write,
+    left: u64,
+    max: u64,
+}
+impl Write for Limited<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.len() as u64 > self.left {
+            return Err(Error::other(format!("the response is larger than {} bytes", self.max)));
+        }
+        let n = self.to.write(data)?;
+        self.left -= n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.to.flush()
+    }
+}
+
 /// Writes next to the file and moves it at the end, so that it is never half done.
-fn save(from: &mut impl BufRead, head: &Head, path: &str) -> std::io::Result<()> {
+fn save(from: &mut impl BufRead, head: &Head, path: &str, max: u64) -> std::io::Result<()> {
     let part = format!("{path}.part");
     let done = std::fs::File::create(&part)
-        .and_then(|mut f| body(from, head, &mut f))
+        .and_then(|mut f| body(from, head, &mut Limited { to: &mut f, left: max, max }))
         .and_then(|_| std::fs::rename(&part, path));
     if done.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -244,9 +264,25 @@ fn save(from: &mut impl BufRead, head: &Head, path: &str) -> std::io::Result<()>
     done
 }
 
-/// The status, the body and the file of the response, and then its headers. The
-/// body goes to `path`, unless it is empty.
-fn request(verb: &str, url: &str, data: &str, headers: &[&str], timeout: f64, path: &str) -> Result<Vec<String>, String> {
+struct Request<'a> {
+    verb: &'a str,
+    url: &'a str,
+    data: &'a str,
+    /// A file to send instead of `data`, if it is not empty.
+    upload: &'a str,
+    /// Names and values.
+    headers: &'a [&'a str],
+    timeout: f64,
+    /// Where the body of the response goes, unless it is empty.
+    path: &'a str,
+    /// The largest body, in bytes. Any if it is negative.
+    max: i64,
+}
+
+/// The status, the body and the file of the response, and then its headers.
+fn request(r: Request) -> Result<Vec<String>, String> {
+    let Request { verb, url, data, upload, headers, timeout, path, max } = r;
+    let max = u64::try_from(max).unwrap_or(u64::MAX);
     let url = parse(url)?;
     if !token(verb) {
         return Err(format!("{verb:?} is not a verb of HTTP"));
@@ -270,15 +306,33 @@ fn request(verb: &str, url: &str, data: &str, headers: &[&str], timeout: f64, pa
             text += &format!("{name}: {value}\r\n");
         }
     }
-    if !data.is_empty() || ["POST", "PUT", "PATCH"].contains(&verb) {
-        text += &format!("content-length: {}\r\n", data.len());
+    let unreadable = |e: Error| match e.kind() {
+        ErrorKind::NotFound => format!("{upload}: not found"),
+        _ => format!("{upload}: {e}"),
+    };
+    let mut sending = if upload.is_empty() { None } else { Some(std::fs::File::open(upload).map_err(unreadable)?) };
+    let size = match &sending {
+        Some(file) => file.metadata().map_err(unreadable)?.len(),
+        None => data.len() as u64,
+    };
+    if size > 0 || ["POST", "PUT", "PATCH"].contains(&verb) {
+        text += &format!("content-length: {size}\r\n");
     }
     text += "\r\n";
     text += data;
     // Without the path, which can have secrets.
     let place = |e: String| format!("{}: {e}", url.authority);
     let mut stream = connect(&url, until).map_err(place)?;
-    let sent = stream.write_all(text.as_bytes()).and_then(|_| stream.flush());
+    let mut send = || {
+        stream.write_all(text.as_bytes())?;
+        if let Some(file) = &mut sending {
+            if std::io::copy(&mut file.take(size), &mut stream)? < size {
+                return Err(Error::other(format!("{upload} changed while it was being sent")));
+            }
+        }
+        stream.flush()
+    };
+    let sent = send();
     let mut from = BufReader::new(stream);
     let mut receive = || {
         let head = loop {
@@ -290,10 +344,10 @@ fn request(verb: &str, url: &str, data: &str, headers: &[&str], timeout: f64, pa
         let (mut memory, mut file) = (vec![], "");
         if verb != "HEAD" && head.status != 204 && head.status != 304 {
             if !path.is_empty() && head.status < 300 {
-                save(&mut from, &head, path)?;
+                save(&mut from, &head, path, max)?;
                 file = path;
             } else {
-                body(&mut from, &head, &mut memory)?;
+                body(&mut from, &head, &mut Limited { to: &mut memory, left: max, max })?;
             }
         }
         Ok((head, memory, file))
@@ -307,8 +361,12 @@ fn request(verb: &str, url: &str, data: &str, headers: &[&str], timeout: f64, pa
 
 lume_runtime::natives! {
     rt_n_http_request(c) {
-        let (headers, timeout, path) = (c.strs(3), f64::from_bits(c.int(4) as u64), c.str(5));
-        match request(c.str(0), c.str(1), c.str(2), &headers, timeout, path) {
+        let headers = c.strs(3);
+        let request = request(Request {
+            verb: c.str(0), url: c.str(1), data: c.str(2), headers: &headers, timeout: f64::from_bits(c.int(4) as u64),
+            path: c.str(5), upload: c.str(6), max: c.int(7),
+        });
+        match request {
             Ok(parts) => c.ret_strs(parts.iter().map(|s| s.as_str())),
             Err(e) => c.fail(e),
         }

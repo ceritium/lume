@@ -1,0 +1,22 @@
+import http
+
+file = "/tmp/lume-sniff-#{random(1_000_000_000)}"
+def kind(file: String, bytes: String) -> String
+  File.write(file, bytes)
+  "#{File.hex(file, 4)} #{http.sniff(file) || "nothing"}"
+end
+puts kind(file, "GIF89a...")
+puts kind(file, "GIF8")
+puts kind(file, "RIFF1234WEBPVP8 ")
+puts kind(file, "RIFF1234WAVE")
+puts kind(file, "    ftypavif")
+puts kind(file, "%PDF-1.7")
+puts kind(file, "<svg onload=alert(1)>")
+puts kind(file, "")
+puts File.hex(file, 0).empty? && File.hex(file, -1).empty?
+File.delete(file)
+begin
+  File.hex(file, 4)
+rescue => e
+  puts "#{e}".include?("not found")
+end

@@ -112,8 +112,9 @@ in `!`. `cli/src/natives.rs` lists those of strings.
       "could not read it: #{e}"
     end
 
-`File` has `read`, `write`, `append`, `delete`, `exists?` and `list`. There are also
-`gets`, `env`, `arguments`, `now`, `random` and `sleep`.
+`File` has `read`, `write`, `append`, `delete`, `exists?` and `list`, and `hex` for the first
+bytes of one that is not text. There are also `gets`, `env`, `arguments`, `now`, `random`
+and `sleep`.
 
 ## Files, packages and the web
 
@@ -183,7 +184,11 @@ The same package makes requests, also with HTTPS:
     res = http.get("https://api.example.com/orders", {"accept" => "application/json"})
     puts res.body if res.ok?
     http.post(url, order.to_json, {"content-type" => "application/json"}, timeout: 5.0)
-    http.download("https://example.com/photo.png", "photo.png")
+    http.download("https://example.com/photo.png", "photo.png", max: 5_000_000)
+    http.upload("https://example.com/files/photo.png", "photo.png")      # with PUT
+
+`max` is the largest body that it accepts, in bytes. `http.sniff("photo.png")` is what a
+file is by its first bytes, such as `image/png`: what others say of their files can be false.
 
 A status such as 404 is not an error. No answer, a certificate that is not valid or a
 response that is cut short are.

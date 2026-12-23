@@ -1,6 +1,6 @@
 """Requests from programs to a server, also with TLS and with answers that are
 wrong or cut short."""
-import os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+import hashlib, os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
 lume = os.path.abspath("../target/release/lume")
 tmp = tempfile.mkdtemp(prefix="lume-client-")
 os.chdir(tmp)
@@ -43,6 +43,9 @@ def answer(s, context):
         path = head.split()[1].decode()
         if path == "/slow":
             time.sleep(5)
+        if path == "/sum":
+            body = b"%s %d %s" % (head.split()[0], size, hashlib.sha256(body).hexdigest()[:16].encode())
+            head = b"sum"
         s.sendall(ANSWERS.get(path) or b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % (len(head) + 1 + len(body)) + head + b"\n" + body)
         if context:
             s.unwrap()
@@ -59,6 +62,9 @@ def serve(context=None):
     return listener.getsockname()[1]
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain("leaf.pem", "leaf.key")
+with open("sent.bin", "wb") as f:
+    f.write(PHOTO)
+open("empty.bin", "w").close()
 plain, secure = serve(), serve(context)
 with open("client.lume", "w") as f:
     f.write('''import http
@@ -98,6 +104,15 @@ r = http.download(plain + "/missing-photo", "missing.bin")
 puts "#{r.ok?} #{r.body} #{r.file || "?"} #{File.exists?("missing.bin")}"
 try("cut download") { http.download(plain + "/cut", "cut.bin") }
 puts File.exists?("cut.bin") || File.exists?("cut.bin.part")
+try("upload") { http.upload(secure + "/sum", "sent.bin", {"content-type" => "image/png"}) }
+try("upload with another verb") { http.upload(plain + "/sum", "sent.bin", verb: "POST") }
+try("upload nothing") { http.upload(plain + "/sum", "empty.bin") }
+try("upload what is not there") { http.upload(plain + "/sum", "none.bin") }
+try("large") { http.get(plain + "/chunked", max: 7) }
+try("just enough") { http.get(plain + "/chunked", max: 8) }
+try("large download") { http.download(secure + "/photo", "large.bin", max: 1_023_999) }
+puts File.exists?("large.bin") || File.exists?("large.bin.part")
+puts http.download(plain + "/photo", "photo.bin", max: 1_024_000).ok?
 puts (1..200).par_map { |i| http.get("#{if i % 2 == 0 then plain else secure end}/n", {"x-n" => i.to_s}).body.include?("x-n: #{i}\\r\\n") }.select { |ok| ok }.size
 ''')
 WANT = '''GET /a%20b?q=%C3%B1 HTTP/1.1
@@ -134,8 +149,20 @@ true 0 photo.bin
 false nope ? false
 cut download: error PLAIN: the connection closed before the end of the response
 false
+upload: 200 sum
+PUT 1024000 SUM
+upload with another verb: 200 sum
+POST 1024000 SUM
+upload nothing: 200 sum
+PUT 0 e3b0c44298fc1c14
+upload what is not there: error none.bin: not found
+large: error PLAIN: the response is larger than 7 bytes
+just enough: 200 abcñdef
+large download: error SECURE: the response is larger than 1023999 bytes
+false
+true
 200
-'''.replace("PLAIN", "127.0.0.1:PORT").replace("SECURE", "localhost:PORT")
+'''.replace("SUM", hashlib.sha256(PHOTO).hexdigest()[:16]).replace("PLAIN", "127.0.0.1:PORT").replace("SECURE", "localhost:PORT")
 def expect(what, got, want):
     if got != want:
         sys.exit(f"{what}: expected\n{want}\nfound\n{got}")
