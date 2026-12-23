@@ -320,7 +320,8 @@ pub struct Def {
     pub on_type: bool,
     pub params: Vec<(String, TypeAst)>,
     pub ret: Option<TypeAst>,
-    pub body: Body,
+    /// The methods of an interface have none.
+    pub body: Option<Body>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructDef {
@@ -333,6 +334,8 @@ pub struct StructDef {
 #[derive(Debug, Default)]
 pub struct File {
     pub structs: Vec<StructDef>,
+    /// Their lines and names. Their methods are in `defs`.
+    pub interfaces: Vec<(u32, String)>,
     pub defs: Vec<Def>,
     pub main: Body,
     pub requires: Vec<(u32, String)>,
@@ -387,6 +390,9 @@ pub fn parse(src: &str, file: u32) -> Res<File> {
         } else if p.kw("enum") {
             let e = p.enum_def(&mut file)?;
             file.structs.push(e);
+        } else if p.is_kw("interface") && matches!(p.peek2(), Tok::Const(_)) {
+            p.next();
+            p.interface(&mut file)?;
         } else if p.kw("def") {
             let d = p.def(None)?;
             file.defs.push(d);
@@ -638,7 +644,36 @@ impl Parser {
         }
         Ok(params)
     }
+    fn interface(&mut self, file: &mut File) -> Res<()> {
+        let line = self.line();
+        let name = self.constant("a name for the interface")?;
+        let before = file.defs.len();
+        loop {
+            self.end_of_statement()?;
+            self.newlines();
+            if self.kw("end") {
+                break;
+            }
+            if !self.kw("def") {
+                return self.unexpected("the first line of a method or 'end'");
+            }
+            let d = self.signature(Some(name.clone()))?;
+            file.defs.push(d);
+        }
+        if file.defs.len() == before {
+            return err(line, format!("interface {name} needs at least one method"));
+        }
+        file.interfaces.push((line, name));
+        Ok(())
+    }
     fn def(&mut self, owner: Option<String>) -> Res<Def> {
+        let mut d = self.signature(owner)?;
+        self.end_of_statement()?;
+        d.body = Some(self.body(&["end"])?);
+        self.next();
+        Ok(d)
+    }
+    fn signature(&mut self, owner: Option<String>) -> Res<Def> {
         let line = self.line();
         let on_type = owner.is_some() && self.is_kw("self") && self.peek2() == &Tok::Op(".");
         if on_type {
@@ -648,10 +683,7 @@ impl Parser {
         let name = self.ident("a function name")?;
         let params = if self.op("(") { self.params()? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
-        self.end_of_statement()?;
-        let body = self.body(&["end"])?;
-        self.next();
-        Ok(Def { line, name, owner, on_type, params, ret, body })
+        Ok(Def { line, name, owner, on_type, params, ret, body: None })
     }
     fn type_ast(&mut self) -> Res<TypeAst> {
         let t = self.plain_type()?;

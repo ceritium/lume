@@ -90,6 +90,7 @@ impl Loader {
         prog.files.insert(id, Scope { package: package.into(), imports });
         if !package.is_empty() {
             file.structs.iter_mut().for_each(|s| s.name = format!("{package}.{}", s.name));
+            file.interfaces.iter_mut().for_each(|i| i.1 = format!("{package}.{}", i.1));
             for d in &mut file.defs {
                 match &mut d.owner {
                     Some(o) => *o = format!("{package}.{o}"),
@@ -101,6 +102,11 @@ impl Loader {
     }
     fn add(&self, file: &File, prog: &mut Program) -> Res<()> {
         let old = |line: u32| self.names[file_of(line) as usize].as_str();
+        for (line, name) in &file.interfaces {
+            prog.interfaces.insert(name.clone(), *line);
+            // The console can define it again with other methods.
+            prog.defs.retain(|key, _| !key.starts_with(&format!("{name}#")));
+        }
         for s in &file.structs {
             prog.structs.insert(s.name.clone(), s.clone());
         }
@@ -113,6 +119,9 @@ impl Loader {
             }
             prog.added.push(key.clone());
             prog.defs.insert(key, d.clone());
+        }
+        if let Some((name, line)) = prog.interfaces.iter().find(|i| prog.structs.contains_key(i.0)) {
+            return err(*line.max(&prog.structs[name].line), format!("{name} is already a type or an interface"));
         }
         Ok(())
     }

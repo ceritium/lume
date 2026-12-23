@@ -142,3 +142,14 @@ puts [1].map { |x|\nnext 1 if x == 1\n"a"\n}~line 3: expected Int, found String
 puts [1].select { |x| next }~expected Bool, found Nil
 while true\nx = parallel do\nspawn (if true then next else 1 end)\nend\nend~next only works inside a loop or a block
 puts [1].map { |x|\nnext x if x == 2\nputs x\n}~expected Int, found Nil
+interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\nend\nf(3)~line 7: Int cannot be Priced: Int has no method 'price'
+interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\nend\nstruct A\nprice: Int\nend\nf(A.new(1))~A cannot be Priced: 'price' has to return Float, and it returns Int
+interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\nend\nstruct A\ndef price(n: Int) -> Float\n1.0\nend\nend\nf(A.new)~A cannot be Priced: price is missing 'n: Int'
+interface Priced\ndef price -> Float\nend\nstruct A\nx: Priced\nend~only the functions that have it in a parameter can use it as a type
+interface Priced\ndef price -> Float\nend\ndef f(x: Priced)\nputs x.cost\nend~line 5: Priced has no method 'cost'
+interface Priced\ndef price -> Float\nend\nstruct Priced\nend~line 4: Priced is already a type or an interface
+interface A\nend~interface A needs at least one method
+interface Priced\ndef price -> Float\nend\ninterface B\ndef name -> String\nend\ndef f(x: Priced) -> Float\nx.price\nend\ndef g(x: B) -> Float\nf(x)\nend~line 11: B cannot be Priced
+interface Priced\ndef price -> Float\nend\ndef f(a: Priced, b: Priced)\nend\nstruct A\nprice: Float\nend\nstruct B\nprice: Float\nend\nf(A.new(1.0), B.new(1.0))~expected A, found B
+interface Priced\ndef price -> Float\nend\ndef f -> Priced\nnil\nend~no parameter of 'f' says what Priced is
+interface A\ndef x(o: Nope) -> Int\nend~line 2: unknown type Nope

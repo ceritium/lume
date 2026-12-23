@@ -175,8 +175,20 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   values without boxes, at the price of more code.
 - A block without a value makes its `T` nothing, so `db.transaction { ... }` works
   with and without a result.
-- Only functions have them. Structs need more design, together with interfaces,
-  which could be a `T` that must have some methods.
+- Only functions have them. Structs need more design.
+
+## Interfaces
+
+- An interface is a `T` that has some methods: in each call it is one type, and the
+  function is compiled for it. So calling a method costs the same as with the type
+  itself, and there are no values whose type is only known while running.
+- An array cannot mix types because of that. An enum covers it.
+- Types do not declare that they satisfy one. It is checked where they are used,
+  by calling each method with values of the types it asks for. So fields, methods
+  of the language and any type that Lume accepts there are good.
+- Inside of an interface, its name is the type that satisfies it:
+  `def before?(other: Ordered) -> Bool`.
+- They have no methods with a body. A function that takes the interface does it.
 
 ## JSON
 

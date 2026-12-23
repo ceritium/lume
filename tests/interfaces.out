@@ -1,0 +1,16 @@
+15.0
+23.25
+Book(title: "b", price: 3.0)
+nil
+for Eva
+[Version(major: 1, minor: 9), Version(major: 2, minor: 0), Version(major: 2, minor: 1)]
+step 1
+step 7
+step 8
+Steps(done: [1, 7, 8])
+Steps(done: [1])
+abc
+[2, 3]
+4.0 4
+["z", "d"]
+[1.5, 3.0]

@@ -425,6 +425,8 @@ pub struct TFunc {
 #[derive(Default, Clone)]
 pub struct Program {
     pub structs: BTreeMap<String, StructDef>,
+    /// The line of each one. Their methods are in `defs`, without a body.
+    pub interfaces: BTreeMap<String, u32>,
     pub defs: BTreeMap<String, Def>,
     pub files: BTreeMap<u32, Scope>,
     /// Functions that the last file or console line defined.
@@ -490,7 +492,13 @@ pub fn check(prog: &Program, main: &Body, globals: &[(String, Ty)], console: boo
     let mut c = Checker::new(prog)?;
     for (key, d) in &prog.defs {
         // With types that nothing is known about, it is right for any other.
-        let types = c.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+        let mut types: Types = c.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+        if d.body.is_none() {
+            let me = short(d.owner.as_ref().unwrap()).to_string();
+            types.insert(me.clone(), Ty::Var(me));
+            c.signature(d, &types)?;
+            continue;
+        }
         c.func(key, &types, 0)?;
     }
     let main = c.main(main, globals, console)?;
@@ -556,6 +564,9 @@ impl<'a> Checker<'a> {
     fn struct_ty(&mut self, name: &str, line: u32) -> Res<Ty> {
         if let Some(ty) = self.structs.get(name) {
             return Ok(ty.clone());
+        }
+        if self.prog.interfaces.contains_key(name) {
+            return err(line, format!("{name} is an interface, so only the functions that have it in a parameter can use it as a type"));
         }
         let Some(s) = self.prog.structs.get(name) else { return err(line, format!("unknown type {name}")) };
         if let Some(named) = self.names.get(name) {
@@ -634,7 +645,8 @@ impl<'a> Checker<'a> {
     fn params(&mut self, d: &Def) -> Res<Vec<(String, Ty)>> {
         let mut params = vec![];
         if let Some(o) = d.owner.as_ref().filter(|_| !d.on_type) {
-            params.push(("self".to_string(), self.struct_ty(o, d.line)?));
+            let me = if d.body.is_none() { self.types[short(o)].clone() } else { self.struct_ty(o, d.line)? };
+            params.push(("self".to_string(), me));
         }
         for (n, ty) in &d.params {
             if params.iter().any(|(p, _)| p == bare(n)) {
@@ -645,7 +657,7 @@ impl<'a> Checker<'a> {
         Ok(params)
     }
     /// The names in the signature that stand for any type: a capital letter that
-    /// is not the name of a type.
+    /// is not the name of a type, or an interface.
     fn type_vars(&self, d: &Def) -> Res<Vec<String>> {
         fn names(t: &TypeAst, out: &mut Vec<String>) {
             match t {
@@ -656,15 +668,77 @@ impl<'a> Checker<'a> {
                 TypeAst::Block(takes, gives) => takes.iter().chain([&**gives]).for_each(|t| names(t, out)),
             }
         }
-        let known = |n: &String| n.len() == 1 && !self.prog.structs.contains_key(&self.full(n, d.line));
+        let known = |n: &String| {
+            let full = self.full(n, d.line);
+            self.prog.interfaces.contains_key(&full) || n.len() == 1 && !self.prog.structs.contains_key(&full)
+        };
         let (mut out, mut ret) = (vec![], vec![]);
         d.params.iter().for_each(|p| names(&p.1, &mut out));
         d.ret.iter().for_each(|t| names(t, &mut ret));
         out.retain(known);
-        if let Some(n) = ret.into_iter().find(|n| known(n) && !out.contains(n)) {
+        let me = d.owner.as_ref().filter(|_| d.body.is_none()).map(|o| short(o));
+        if let Some(n) = ret.into_iter().find(|n| known(n) && !out.contains(n) && me != Some(n)) {
             return err(d.line, format!("no parameter of '{}' says what {n} is", d.name));
         }
         Ok(out)
+    }
+    /// The signature that a method of an interface has with some types.
+    fn signature(&mut self, d: &Def, types: &Types) -> Res<Sig> {
+        let outside = std::mem::replace(&mut self.types, types.clone());
+        let params = self.params(d);
+        let ret = d.ret.as_ref().map_or(Ok(Ty::Nil), |r| self.ty(r, d.line));
+        self.types = outside;
+        Ok(Sig { params: params?, ret: ret?, bang_self: d.name.ends_with('!') })
+    }
+    /// Checks that a type has the methods of an interface, by calling each one.
+    /// `d` is the function that needs it.
+    fn satisfies(&mut self, line: u32, ty: &Ty, interface: &str, d: &Def) -> Res<()> {
+        let prog = self.prog;
+        let prefix = format!("{}#", self.full(interface, d.line));
+        if self.methods(ty, d.line).is_some_and(|m| m == prefix) {
+            return Ok(());
+        }
+        for (_, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)) {
+            let mut types: Types = self.type_vars(m)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+            types.insert(short(m.owner.as_ref().unwrap()).into(), ty.clone());
+            let sig = self.signature(m, &types)?;
+            let name = |n: &str| Expr { line, kind: Kind::Name(n.into()) };
+            let saved = std::mem::replace(&mut self.f, Frame { scopes: vec![HashMap::new()], ..Default::default() });
+            self.new_var("value", ty.clone(), VarKind::Local);
+            let (mut args, mut block) = (vec![], None);
+            for (n, ty) in &sig.params[1..] {
+                if let Ty::Block(takes, gives) = ty {
+                    self.new_var("(result)", (**gives).clone(), VarKind::Local);
+                    let body = if **gives == Ty::Nil { vec![] } else { vec![name("(result)")] };
+                    block = Some(Block { params: (0..takes.len()).map(|i| format!("(value {i})")).collect(), body });
+                } else {
+                    let n = format!("({n})");
+                    // One value is enough where any number of them can go.
+                    let ty = if n.starts_with("(*") { ty.elem().unwrap() } else { ty.clone() };
+                    self.new_var(&n, ty, VarKind::Local);
+                    args.push((None, name(&n)));
+                }
+            }
+            let call = Kind::Call { recv: Some(Box::new(name("value"))), name: m.name.clone(), args, block };
+            let got = self.expr(&Expr { line, kind: call }, None);
+            self.f = saved;
+            let why = match got {
+                Ok(v) if m.ret.is_none() || v.ty == sig.ret => continue,
+                Ok(v) => format!("'{}' has to return {}, and it returns {}", m.name, sig.ret, v.ty),
+                Err(e) if e.line != line => return Err(e),
+                Err(e) => e.msg,
+            };
+            return err(line, format!("{ty} cannot be {interface}: {why}"));
+        }
+        Ok(())
+    }
+    /// How the names of the methods of a type start.
+    fn methods(&self, ty: &Ty, line: u32) -> Option<String> {
+        match ty {
+            Ty::Struct(n, _) | Ty::Enum(n, _) => Some(format!("{n}#")),
+            Ty::Var(n) => Some(format!("{}#", self.full(n, line))),
+            _ => None,
+        }
     }
     /// Returns the signature, checking the body first if nobody has yet.
     fn func(&mut self, key: &str, types: &Types, line: u32) -> Res<Sig> {
@@ -704,7 +778,7 @@ impl<'a> Checker<'a> {
             let v = self.new_var(if n.starts_with('&') { "(block)" } else { bare(n) }, ty.clone(), kind);
             self.f.block = Some(v).filter(|_| n.starts_with('&'));
         }
-        let mut body = self.body(&d.body, declared.as_ref())?;
+        let mut body = self.body(d.body.as_ref().unwrap(), declared.as_ref())?;
         let ret = match declared {
             Some(Ty::Nil) => {
                 body = discard(body);
@@ -737,19 +811,24 @@ impl<'a> Checker<'a> {
     }
     /// Checks a call to a function of the program. Returns the type of its value,
     /// the version that the types of the call need, and its arguments after
-    /// `all`. `changes` is the variable that a method modifies.
+    /// `all`. `changes` is the variable that a method modifies, and `me` the type
+    /// that the method belongs to.
     #[allow(clippy::too_many_arguments)]
-    fn call_with(&mut self, line: u32, key: &str, name: &str, mut all: Vec<TExpr>, changes: Option<Var>, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<(Ty, String, Vec<TExpr>)> {
+    fn call_with(&mut self, line: u32, key: &str, name: &str, me: &Ty, mut all: Vec<TExpr>, changes: Option<Var>, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<(Ty, String, Vec<TExpr>)> {
         let d = &self.prog.defs[key];
         let vars = self.type_vars(d)?;
-        let open = vars.iter().map(|n| (n.clone(), Ty::Var(n.clone()))).collect();
+        let mut open: Types = vars.iter().map(|n| (n.clone(), Ty::Var(n.clone()))).collect();
+        let mut types = Types::new();
+        if let (Some(o), None) = (&d.owner, &d.body) {
+            open.insert(short(o).into(), me.clone());
+            types.insert(short(o).into(), me.clone());
+        }
         let outside = std::mem::replace(&mut self.types, open);
         let params = self.params(d);
         self.types = outside;
         let mut params = params?.split_off(usize::from(d.owner.is_some() && !d.on_type));
         let wanted = params.pop_if(|p| matches!(p.1, Ty::Block(..)));
 
-        let mut types = Types::new();
         all.extend(self.args(line, name, &params, args, changes.is_some(), &mut types)?);
         match (wanted, block) {
             (Some((_, Ty::Block(takes, gives))), Some(b)) => {
@@ -766,7 +845,12 @@ impl<'a> Checker<'a> {
         if let Some(n) = vars.iter().find(|n| !types.contains_key(*n)) {
             return err(line, format!("nothing in this call to {name} says what {n} is"));
         }
-        let sig = self.func(key, &types, line)?;
+        for n in &vars {
+            if self.prog.interfaces.contains_key(&self.full(n, d.line)) {
+                self.satisfies(line, &types[n], n, d)?;
+            }
+        }
+        let sig = if d.body.is_none() { self.signature(d, &types)? } else { self.func(key, &types, line)? };
         Ok((sig.ret, version(key, &types), all))
     }
     fn want_with(&mut self, e: &Expr, ty: &Ty, types: &mut Types) -> Res<TExpr> {
@@ -1929,9 +2013,9 @@ impl<'a> Checker<'a> {
                     ok(Ty::Opt(v.clone()), TKind::HashDelete(p, bx(k)))
                 }
                 (Ty::Array(elem), "pop!", []) => ok((**elem).clone(), TKind::Pop(p)),
-                (Ty::Struct(s, _) | Ty::Enum(s, _), _, _) if self.prog.defs.contains_key(&format!("{s}#{name}")) => {
-                    let key = format!("{s}#{name}");
-                    let (ret, key, args) = self.call_with(line, &key, name, vec![], Some(p.root), args, block)?;
+                (ty, _, _) if self.methods(ty, line).is_some_and(|m| self.prog.defs.contains_key(&(m + name))) => {
+                    let key = self.methods(ty, line).unwrap() + name;
+                    let (ret, key, args) = self.call_with(line, &key, name, ty, vec![], Some(p.root), args, block)?;
                     ok(ret, TKind::CallBang(key, p, args))
                 }
                 (ty, _, _) => err(line, format!("{ty} has no method '{name}'")),
@@ -1942,10 +2026,10 @@ impl<'a> Checker<'a> {
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
             return ok(ty, TKind::Field(bx(r), off));
         }
-        if let Ty::Struct(s, _) | Ty::Enum(s, _) = &r.ty {
-            let key = format!("{s}#{name}");
+        if let Some(methods) = self.methods(&r.ty, line) {
+            let key = methods + name;
             if self.prog.defs.contains_key(&key) {
-                let (ret, key, all) = self.call_with(line, &key, name, vec![r], None, args, block)?;
+                let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block)?;
                 return ok(ret, TKind::Call(key, detach_all(all)));
             }
         }
@@ -2051,7 +2135,7 @@ impl<'a> Checker<'a> {
         Ok(t(Ty::Nil, line, TKind::Serve(args, Box::new(task))))
     }
     fn call_def(&mut self, line: u32, name: String, args: &[(Option<String>, Expr)], block: &Option<Block>) -> Res<TExpr> {
-        let (ret, key, args) = self.call_with(line, &name, &name, vec![], None, args, block)?;
+        let (ret, key, args) = self.call_with(line, &name, &name, &Ty::Nil, vec![], None, args, block)?;
         Ok(t(ret, line, TKind::Call(key, detach_all(args))))
     }
     fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
@@ -2238,6 +2322,10 @@ fn not_nil(ty: &Ty, line: u32) -> Res<()> {
 /// The name of a parameter without the mark of those that are special.
 fn bare(name: &str) -> &str {
     name.trim_start_matches(['*', '&'])
+}
+/// The name of a type without its package.
+fn short(name: &str) -> &str {
+    name.rsplit('.').next().unwrap()
 }
 /// The version of a function for some types.
 fn version(key: &str, types: &Types) -> String {
