@@ -12,6 +12,7 @@ memory arena per task and parallelism without data races.
 
     cargo build --release
     target/release/lume                              # console (:help, Ctrl+C stops running code)
+    target/release/lume console FILE                 # the console, with what a file defines
     target/release/lume run examples/tour.lume       # compile in memory
     target/release/lume build examples/tour.lume -o tour   # standalone binary (needs cc)
     tests/run.sh                                     # tests (needs python3)

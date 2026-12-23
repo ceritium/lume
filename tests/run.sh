@@ -42,6 +42,9 @@ while IFS='~' read -r code want; do
   if grep -qF -- "t.html.elume: line $want" "$tmp/got"; then echo "ok    $want"; else echo "FAIL  $code"; echo "  want: $want"; cat "$tmp/got"; bad=1; fi
 done < templates.txt
 $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
+printf 'def half(n: Int) -> Int\n  n / 2\nend\nten = 10\nputs "loaded"\n' > "$tmp/c.lume"
+echo 'half(ten)' | $lume console "$tmp/c.lume" 2>&1 | tail -n +2 > "$tmp/got"
+printf 'loaded\n=> 5\n' > "$tmp/want"; check "console with a file" "$tmp/want" "$tmp/got"
 for t in fmt editor interrupt shutdown png web client packages databases; do
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done

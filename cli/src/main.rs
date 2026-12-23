@@ -145,6 +145,8 @@ struct Console {
     files: Loader,
     globals: BTreeMap<String, Global>,
     ctx: rt::Ctx,
+    /// Whether it hides the signatures of what it loads.
+    quiet: bool,
 }
 
 impl Console {
@@ -152,7 +154,7 @@ impl Console {
         rt::catch_interrupts();
         let mut be = jit();
         be.interrupt = Some(rt::INTERRUPTED.as_ptr() as usize);
-        Console { be, prog: Program::default(), files, globals: BTreeMap::new(), ctx: rt::Ctx::new() }
+        Console { be, prog: Program::default(), files, globals: BTreeMap::new(), ctx: rt::Ctx::new(), quiet: false }
     }
     /// `dir` is where the `require`s of the code start from.
     fn eval(&mut self, src: &str, dir: &Path) -> syntax::Res<()> {
@@ -210,7 +212,7 @@ impl Console {
             let code = self.be.module.get_finalized_function(id) as usize;
             unsafe { (*(cell as *const std::sync::atomic::AtomicUsize)).store(code, std::sync::atomic::Ordering::Release) };
         }
-        for name in defined.iter().filter(|n| !self.prog.defs[*n].is_default() && !n.starts_with(syntax::RENDER) && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
+        for name in defined.iter().filter(|n| !self.quiet && !self.prog.defs[*n].is_default() && !n.starts_with(syntax::RENDER) && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
             // Of a function with many versions, the one for any type.
             let mine = || all.values().filter(|f| f.def == *name);
             if let Some(f) = mine().find(|f| f.sig.open()).or(mine().next()) {
@@ -248,16 +250,19 @@ impl Console {
                 Ok(t) => say(format!("=> {t}")),
                 Err(e) => say(format!("error: {}", e.show(&self.files.names))),
             },
-            ":load" => match std::fs::read_to_string(arg.trim()) {
-                Ok(src) => {
-                    let dir = Path::new(arg.trim()).parent().unwrap_or(Path::new("")).to_path_buf();
-                    self.eval(&src, &dir).unwrap_or_else(|e| say(format!("error: {}", e.show(&self.files.names))))
-                }
-                Err(e) => say(format!("error: {e}")),
-            },
+            ":load" => self.load(arg.trim()),
             _ => println!(":type EXPR   show a type without running it\n:load FILE   run a file here\n:mem         memory held by the console\n:quit        leave"),
         }
         true
+    }
+    fn load(&mut self, file: &str) {
+        match std::fs::read_to_string(file) {
+            Ok(src) => {
+                let dir = Path::new(file).parent().unwrap_or(Path::new("")).to_path_buf();
+                self.eval(&src, &dir).unwrap_or_else(|e| say(format!("error: {}", e.show(&self.files.names))))
+            }
+            Err(e) => say(format!("error: {file}: {e}")),
+        }
     }
     /// What follows the cursor in code that ends there.
     fn cursor(&mut self, src: &str) -> Option<Cursor> {
@@ -266,10 +271,15 @@ impl Console {
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
         check::cursor(&prog, &body, &globals)
     }
-    fn run(self) {
+    fn run(mut self, file: Option<&str>) {
         let color = editor::has_color();
         if color {
             let _ = rt::PAINT.set(editor::paint);
+        }
+        if let Some(file) = file {
+            self.quiet = true;
+            self.load(file);
+            self.quiet = false;
         }
         let config = rustyline::Config::builder().completion_type(rustyline::CompletionType::List).build();
         let mut rl = rustyline::Editor::with_config(config).unwrap();
@@ -317,6 +327,7 @@ fn describe(name: &str, sig: &Sig) -> String {
 }
 
 const USAGE: &str = "usage: lume                       open the console
+       lume console FILE          open it after running a file, with its variables and functions
        lume run FILE [ARGS...]    compile in memory and run
        lume build FILE [-o OUT]   create a standalone binary
        lume fmt [FILES...]        write them in the only style, or all those in this folder:
@@ -380,12 +391,13 @@ fn main() {
     let project = || package::entry().unwrap_or_else(|e| fail(format!("error: {e}")));
     let done = |r: package::Res<()>| r.unwrap_or_else(|e| fail(format!("error: {e}")));
     match args[..] {
-        [] | ["console"] => {
-            let files = Loader::new(packages(Path::new("")));
+        [] | ["console"] | ["console", _] => {
+            let file = args.get(1).copied();
+            let files = Loader::new(packages(&file.map_or(Path::new("").into(), folder)));
             rt::init_threads();
             rt::with_big_stack(|| {
                 println!("Lume 0.1 console. Type :help for commands, :quit to leave.");
-                Console::new(files).run()
+                Console::new(files).run(file)
             });
         }
         ["run", file, ref rest @ ..] if file.ends_with(".lume") => run(file, rest, false),
