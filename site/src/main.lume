@@ -32,6 +32,7 @@ def pages -> [Page]
     Page.new("library", "Standard library"),
     Page.new("console", "The console"),
     Page.new("projects", "Projects and packages"),
+    Page.new("design", "Why it is like this"),
     Page.new("limits", "What is missing"),
   ]
 end
