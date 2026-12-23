@@ -59,6 +59,16 @@ struct Form
     n
   end
 
+  # 0.0 if it is not a number, and then the form has an error.
+  def float!(name: String) -> Float
+    x = self.value(name).strip.to_f
+    if x == nil
+      self.wrong!(name, "has to be a number")
+      return 0.0
+    end
+    x
+  end
+
   # One of the options of a select. Browsers can send others.
   def choice!(name: String, options: [String]) -> String
     text = self.value(name)

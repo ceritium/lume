@@ -3,11 +3,11 @@
 ## A new site
 
 ```sh
-lume new blog --web && cd blog
+lume exec web new blog && cd blog
 lume run          # http://localhost:3000
 ```
 
-It creates a site that already works, with the framework described below, in "Sessions and forms":
+`web` is a package, and `lume exec` runs the command that it brings. It creates a site that already works, with the framework described below, in "Sessions and forms":
 
 | | |
 | --- | --- |
@@ -18,6 +18,14 @@ It creates a site that already works, with the framework described below, in "Se
 | `src/console.lume` | What `lume console` starts with |
 | `public` | Styles and images |
 | `tests` | They ask for pages without a server |
+
+This adds a table with pages to list, show, create, edit and delete its rows, and a test of them:
+
+```sh
+lume exec web generate note title:String text:Text
+```
+
+The types are `String`, `Text`, `Int`, `Float` and `Bool`. Everything it writes is code of yours, to read and to change. Anybody can use those pages until you say who can, in `src/routes.lume`.
 
 ## A server
 

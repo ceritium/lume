@@ -1,0 +1,38 @@
+# The command of the framework: lume exec web new blog
+require "./generate"
+
+def command(arguments: [String])
+  case arguments.first || ""
+  when "new"
+    raise "usage: lume exec web new NAME" if arguments.size != 2
+    name = arguments[1]
+    raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name)
+    raise "#{name} already exists" if File.exists?(name)
+    write_files(name, new_site(name))
+    puts "Created #{name}. Next: cd #{name} && lume run"
+  when "generate"
+    raise "usage: lume exec web generate note title:String text:Text" if arguments.size < 3
+    raise "run it in the folder of a site, which has src/routes.lume" if !File.exists?("src/routes.lume")
+    resource = parse_resource(arguments[1], arguments.drop(2))
+    # Everything is ready before the first change.
+    files = new_resource(resource)
+    files.each { |path, text| raise "#{path} already exists" if File.exists?(path) }
+    files["src/routes.lume"] = with_routes(File.read("src/routes.lume"), resource)
+    files["src/migrations.lume"] = with_migration(File.read("src/migrations.lume"), resource)
+    write_files(".", files)
+    files.each { |path, text| puts "  #{path}" }
+    puts "Next: lume run, and http://localhost:3000/#{resource.rows}"
+    puts "Anybody can open and change these pages: src/routes.lume decides who arrives to them."
+  else
+    puts "lume exec web new NAME                           creates a site"
+    puts "lume exec web generate NAME FIELD:TYPE...        adds a table and its pages to it"
+    puts "                                                 types: String, Text, Int, Float and Bool"
+  end
+end
+
+# Without the line of this program where it stopped, which is of no use to who runs it.
+begin
+  command(arguments)
+rescue => e
+  raise e
+end

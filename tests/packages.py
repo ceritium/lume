@@ -65,19 +65,38 @@ expect("binary", run(f"{tmp}/app/build/app", cwd="x"), "HELLO ANA!")
 write("app/src/main.lume", 'import words\n')
 expect("only declared packages", lume("run", ok=False), "unknown package 'words': add it with lume add words")
 
-# A site, with the web framework of this repository.
-source = os.path.abspath("../packages/web")
-expect("new site", lume("new", "blog", "--web", cwd="."), "Created blog")
-with open(f"{source}/lume.toml") as f:
-    if f'version = "{read("blog/lume.toml").split('web = "')[1].split('"')[0]}.' not in f.read():
-        sys.exit("lume new --web asks for another version of web")
-write("blog/lume.toml", read("blog/lume.toml").replace('web = "0.1"', f'web = {{ path = "{source}" }}'))
-expect("style of the site", lume("fmt", "--check", cwd="blog") + "ok", "ok")
-expect("tests of the site", lume("test", cwd="blog"), "1 passed")
-expect("console of the site", run("sh", "-c", f"echo 'db.query(\"select 41 + 1 as n\").size' | {LUME} console", cwd="blog"), "=> 1\n")
+# A package can bring a command, which runs with the version of the project or with the newest.
+shutil.copytree("../packages/web", f"{tmp}/web")
+write("index/packages/web.toml", f'git = "{url("web")}"\n')
+commit("index")
+version = read("web/lume.toml").split('version = "')[1].split('"')[0]
+def tag_web(version):
+    commit("web")
+    run("git", "tag", f"v{version}", cwd="web")
+tag_web(version)
+expect("no command", lume("exec", "greet", ok=False), "the package greet has no command")
+expect("unknown command", lume("exec", "nope", cwd="x", ok=False), "there is no package 'nope' in the index")
+expect("new site", lume("exec", "web", "new", "blog", cwd="x"), "Created blog")
+if os.path.exists(f"{tmp}/x/lume.lock"):
+    sys.exit("lume exec left a lock outside of a project")
+expect("version of the site", read("x/blog/lume.toml"), f'web = "{version}"')
+expect("resource", lume("exec", "web", "generate", "blog_post", "title:String", "text:Text", "order:Int", "price:Float", "public:Bool", cwd="x/blog"), "http://localhost:3000/blog_posts")
+lume("exec", "web", "generate", "box", "open:Bool", cwd="x/blog")
+write("web/src/main.lume", 'puts "newer"\n')
+write("web/lume.toml", read("web/lume.toml").replace(version, "0.9.0"))
+tag_web("0.9.0")
+expect("newest command", lume("exec", "web", cwd="x"), "newer")
+before = read("x/blog/src/routes.lume")
+expect("command of the lock", lume("exec", "web", "generate", "box", "open:Bool", cwd="x/blog", ok=False), "src/models/box.lume already exists")
+if read("x/blog/src/routes.lume") != before:
+    sys.exit("a failed generate changed the routes")
+expect("style of the site", lume("fmt", "--check", cwd="x/blog") + "ok", "ok")
+if (tests := lume("test", cwd="x/blog")).count("1 passed") != 3:
+    sys.exit(f"tests of the site:\n{tests}")
+expect("console of the site", run("sh", "-c", f"echo 'blog_posts(db).count' | {LUME} console", cwd="x/blog"), "=> 0\n")
 # Through a link, as when it is installed in a folder of the PATH.
 os.symlink(LUME, f"{tmp}/x/lume")
-expect("build with a link", run(f"{tmp}/x/lume", "build", cwd="blog"), "Built build/blog")
+expect("build with a link", run(f"{tmp}/x/lume", "build", cwd="x/blog"), "Built build/blog")
 
 # The lock keeps versions until lume update, and works without the network.
 release("words", "1.3.0", 'def shout(s: String) -> String\n  "three"\nend\n')

@@ -40,6 +40,14 @@ lume publish               # pushes a tag with its version
 
 `import greet` then gives you `greet.name`. Names of packages never mix with yours, and versions that are not compatible can live in the same program.
 
+A package can bring a command too, which is its `src/main.lume`:
+
+```sh
+lume exec web new blog
+```
+
+In a project that uses the package, it is the command of that same version. Anywhere else, of the newest one.
+
 `lume add web`, only with the name, looks in the [index](https://github.com/ceritium/lume/tree/main/packages).
 
 ## One style

@@ -364,9 +364,10 @@ tables, task lists and links of GitHub: `<%== markdown.html(comment.body) %>`.
 
 ## Projects
 
-    lume new shop && cd shop        # --web for a site, --lib for a library
+    lume new shop && cd shop
     lume add words                  # by its name in the index
     lume add greet --git https://github.com/you/greet
+    lume exec web new blog          # runs the command that a package brings
     lume run
     lume test
     lume build                      # creates build/shop
@@ -388,8 +389,12 @@ Versions that are not compatible can live in the same program: `lume add words
 --version 1.2 --as words_old` gives one of them another name.
 `packages/README.md` explains how to give a package a name in the index. `lume add web` brings the web framework.
 
-`lume new blog --web` creates a site that already works: a page, its styles, a list of
-migrations, a test and `src/console.lume`, which `lume console` opens in any project.
+A package can also bring a command, which is its `src/main.lume`. `lume exec NAME` runs it
+in the version that the project uses, or the newest one outside of a project that has it.
+`lume exec web new blog` creates a site that already works, and in it `lume exec web
+generate note title:String text:Text` adds a table with its pages and its test.
+
+`lume console` in a project starts with `src/console.lume`, if there is one.
 
 ## One style
 

@@ -118,3 +118,13 @@ test "forms" do
   assert bad.error("password") == "needs 8 characters or more"
   assert bad.value("city") == "abcdef"
 end
+
+test "paths and numbers" do
+  c = web.Context.new(http.Request.new("GET", "/notes/3", {}, {}, "", {}, []), web.app(sql.open("sqlite::memory:")), {}, nil)
+  assert c.under?("/notes") && c.under?("/notes/3") && !c.under?("/note")
+  form = web.Form.new({"price" => " 2.5 ", "size" => "x"})
+  assert form.float!("price") == 2.5
+  assert form.ok?
+  form.float!("size")
+  assert form.error("size") == "has to be a number"
+end

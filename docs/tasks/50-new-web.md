@@ -8,4 +8,5 @@ Status: done
 - [x] `lume build` works when `lume` is a link in a folder of the PATH. It looked for its
       library next to the link.
 
-Next: a command that adds a whole resource, with its table, form and pages.
+Task 51 moved the command to the package `web`, because the language does not know what a
+site is.

@@ -3,8 +3,8 @@
 A small web framework for Lume, in the style of Sinatra: routes that are read from top to
 bottom, SQL, templates, and what every site ends up writing.
 
-    lume new blog --web     # a new site
-    lume add web            # in a project
+    lume exec web new blog      # a new site
+    lume add web                # in a project that exists
 
 [`examples/notes`](https://github.com/ceritium/lume/tree/main/examples/notes) is a whole
 program with it. It is as experimental as [Lume](https://github.com/ceritium/lume), where its
@@ -38,6 +38,23 @@ http.serve(3000) do |req|
 end
 ```
 
+## Resources
+
+In the folder of a site, this adds a table with pages to list, show, create, edit and delete
+its rows, and a test:
+
+    lume exec web generate note title:String text:Text
+
+The types are `String`, `Text` for a long one, `Int`, `Float` and `Bool`. It creates
+`src/models/note.lume`, `src/routes/notes.lume`, `src/views/notes` and `tests/notes.lume`, and
+adds the table to `src/migrations.lume` and a line to `src/routes.lume`. From then on it is
+your code. **Anybody can use those pages** until a line before it says otherwise:
+
+```ruby
+return c.redirect("/login") if c.session["user"] == nil
+return note_routes(c) if c.under?("/notes")
+```
+
 ## The context
 
 | | |
@@ -47,12 +64,13 @@ end
 | `c.redirect(path, notice: "Saved")` | The next page has it in `c.notice`, once |
 | `c.redirect(path, session: {"user" => "1"})` | Starts a session. `{}` ends it |
 | `c.session["user"]` | What the session has, or nil |
+| `c.under?("/notes")` | Whether the path is that one or is inside of it |
 | `c.asset("site.css")` | The address of a file, which browsers keep until it changes |
 | `c.form` | The form, to check it |
 
 ## Forms
 
-`text!`, `password!`, `int!` and `choice!` give the value of a field and write down what is
+`text!`, `password!`, `int!`, `float!` and `choice!` give the value of a field and write down what is
 wrong with it. `form.wrong!(name, problem)` adds something else, such as a name that is
 taken. Then `form.ok?` decides, and the template has `form.value(name)` and
 `form.error(name)`.
@@ -85,6 +103,9 @@ database on its own: what belongs to a note is a function of yours with its quer
 or a struct inside of another is a column of text with JSON.
 
 `update` writes all the fields, so the last one to save wins.
+
+`web.id(db)` is the type of the column `id` in a migration, which is not the same in SQLite
+and in PostgreSQL.
 
 ## Tests
 
