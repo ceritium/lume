@@ -35,8 +35,17 @@ if r.stdout.split("\n", 1)[1] != shown:
     sys.exit(f"console.md: the console gives:\n{r.stdout}")
 for path in glob.glob("../site/samples/*.lume"):
     with open(path) as f:
-        examples.append((os.path.basename(path), f.read(), None))
+        out = path.replace(".lume", ".out")
+        examples.append((os.path.basename(path), f.read(), open(out).read() if os.path.exists(out) else None))
 with concurrent.futures.ThreadPoolExecutor(4) as pool:
     bad = [b for b in pool.map(check, examples) if b]
+r = subprocess.run([sys.executable, "../site/pages.py", f"{tmp}/pages", "/base"], capture_output=True, text=True, timeout=120)
+if r.returncode:
+    bad.append(f"pages.py: {r.stdout}{r.stderr}")
+else:
+    with open(f"{tmp}/pages/index.html") as f:
+        home = f.read()
+    if 'href="/base/docs/start"' not in home or "/play" in home or not os.path.exists(f"{tmp}/pages/docs/design.html"):
+        bad.append("pages.py: the files are not right")
 print("\n".join(bad))
 sys.exit(bool(bad) or len(examples) < 20)

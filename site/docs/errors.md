@@ -20,7 +20,7 @@ MONCHO
 no nickname
 ```
 
-If you forget the check, the program does not compile. Take the `if name` out in the playground and look at the message.
+If you forget the check, the program does not compile. Take the `if name` out and look at the message.
 
 ## Errors
 

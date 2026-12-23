@@ -1,14 +1,21 @@
-<%# locals: (sections: [String], sample: String) %>
-<%= render "layout", title: "Lume, a compiled language that reads like Ruby", kind: "home" do %>
+<%# locals: (sections: [String], sample: String, output: String, play: Bool) %>
+<%= render "layout", title: "Lume, a compiled language that reads like Ruby", kind: "home", play: play do %>
 <main>
   <section class="hero">
     <img class="fire" src="/fire.svg" alt="">
     <div class="pitch">
       <h1>Written by agents. Readable by you.</h1>
       <p>Lume is a compiled language that reads like Ruby. Native code, no garbage collector, parallel work without data races, and a console to look inside while it runs.</p>
-      <p class="links"><a class="button" href="/docs/start">Get started</a> <a href="/play">Open the playground</a></p>
+      <p class="links"><a class="button" href="/docs/start">Get started</a><% if play %> <a href="/play">Open the playground</a><% end %></p>
     </div>
-    <%= render "editor", code: sample %>
+    <% if play %>
+      <%= render "editor", code: sample %>
+    <% else %>
+      <div class="editor shown">
+        <div class="code"><pre><code class="language-lume"><%= sample %></code></pre></div>
+        <pre class="output"><%= output %></pre>
+      </div>
+    <% end %>
   </section>
   <% sections.each do |section| %>
     <section class="point"><%== section %></section>

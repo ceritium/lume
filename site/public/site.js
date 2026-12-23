@@ -86,6 +86,7 @@
   const decode = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
   const link = (code) => "/play#" + encode(code);
 
+  const playground = document.querySelector('.top a[href="/play"]');
   for (const box of document.querySelectorAll("code[class^=language-]")) {
     const language = languages[box.className.slice("language-".length)];
     if (!language) continue;
@@ -98,9 +99,11 @@
     sample.className = "sample";
     pre.before(sample);
     output.className = "result";
+    sample.append(pre, output);
+    if (!playground) continue;
     const a = document.createElement("a");
     Object.assign(a, { className: "try", href: link(code), textContent: "Try it" });
-    sample.append(pre, output, a);
+    sample.append(a);
   }
 
   const input = document.querySelector("#code");
