@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Packages that come with the compiler.
-const STANDARD: &[(&str, &str)] = &[("http", include_str!("../std/http.lume"))];
+const STANDARD: &[(&str, &str)] = &[("http", include_str!("../std/http.lume")), ("sql", include_str!("../std/sql.lume"))];
 
 const LOOSE: &str = "only the main file can have statements outside of a function";
 

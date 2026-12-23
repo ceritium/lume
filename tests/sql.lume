@@ -1,0 +1,50 @@
+import sql
+def join(sep: String, *words: String) -> String
+  words.join(sep)
+end
+enum Item
+  Nothing
+  Number(n: Int)
+  Word(text: String)
+end
+def count(*items: Item) -> Int
+  items.sum { |i|
+    case i
+    when Nothing then 100
+    when Number(n) then n
+    when Word(text) then text.size
+    end
+  }
+end
+def spread(first: Int, *rest: Int) -> String
+  "#{first} #{rest}"
+end
+maybe: Int? = 5
+puts "#{count} #{count(1, "abc", nil, maybe, Item.Number(1000))} #{spread(1)} #{spread(1, 2, 3)} #{spread(first: 4)}"
+puts join("-", "a", "b", "c") + join("x") + join("+", *["p", "q"])
+db = sql.open("sqlite::memory:")
+db.migrate(["create table notes (id integer primary key, text text, score real, ok integer)"])
+db.migrate(["create table notes (id integer primary key, text text, score real, ok integer)", "create index i on notes (text)"])
+name: String? = nil
+puts db.exec("insert into notes (text, score, ok) values (?, ?, ?), (?, 1, 2)", "it's; ñ", 2.5, true, name)
+rows = db.query("select * from notes where id >= $2 and length('abc') > $1", 2, 1)
+rows.each { |r| puts r }
+puts db.first("select count(*) as n from notes")
+puts db.first("select * from notes where id = 9")
+begin
+  db.query("select * from nope")
+rescue => e
+  puts e
+end
+begin
+  db.query("select ?", 1, 2)
+rescue => e
+  puts e
+end
+begin
+  db.query("select 1; select 2")
+rescue => e
+  puts e
+end
+db.close
+db.query("select 1")

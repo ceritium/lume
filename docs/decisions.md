@@ -107,3 +107,29 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - Fetched packages are kept in `~/.lume`, or in `LUME_HOME`. Lume uses the `git`
   program, so private repositories work with its credentials.
 - `toml` is a new dependency of the compiler, not of the runtime.
+
+## Databases
+
+- `import sql` works with SQLite and PostgreSQL, and the address says which one.
+  Values are written `$1`, `$2` in both, and never become part of the statement.
+- It uses the libraries of the machine, SQLite and `libpq`, loaded when a program
+  opens a database. Nothing is added to the runtime or to other programs, but the
+  machine that runs the binary needs the library.
+- Rows are `{String => String}`, as text. A column that is null is not in its
+  row, because the values of a hash cannot be optional. Reading rows into structs
+  is left for when JSON needs the same.
+- A `Db` holds a number, so copying it is not aliasing: the connections are
+  outside of the memory of the language, as files are. Up to 10 are shared by all
+  the tasks, and a query waits 5 seconds for a free one.
+- `db.connection` reserves one for a transaction, and `release` undoes what was
+  not committed.
+- SQLite uses a write-ahead log and checks foreign keys.
+
+## Any number of arguments
+
+- `def f(*names: String)` gets the rest of the arguments as an array, and
+  `f(*list)` passes one.
+- If the type is an enum, an argument becomes the variant that has a single field
+  of its type, and `nil` the one without fields. This only happens here, so that
+  `db.query(text, 1, "a", nil)` works without conversions anywhere else.
+- Errors in packages that come with the compiler show the line that called them.

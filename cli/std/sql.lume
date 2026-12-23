@@ -1,0 +1,90 @@
+# SQLite and PostgreSQL. The queries run in runtime/src/sql.rs.
+
+# What a query can receive. Arguments of these types are converted on their own,
+# and nil is Null.
+enum Value
+  Null
+  Integer(value: Int)
+  Real(value: Float)
+  Truth(value: Bool)
+  Text(value: String)
+end
+
+# A copy of a Db uses the same connections.
+struct Db
+  id: Int
+  postgres: Bool
+
+  # The rows, with the values as text. Columns that are null are not there.
+  def query(text: String, *values: Value) -> [{String => String}]
+    Runtime.sql_query(id, text, encode(values))
+  end
+  def first(text: String, *values: Value) -> {String => String}?
+    rows = Runtime.sql_query(id, text, encode(values))
+    if rows.empty? then nil else rows[0] end
+  end
+  # Returns how many rows changed.
+  def exec(text: String, *values: Value) -> Int
+    Runtime.sql_exec(id, text, encode(values))
+  end
+  # Several statements separated by semicolons.
+  def script(text: String)
+    Runtime.sql_script(id, text)
+  end
+
+  # Each query may use a different connection, but those of a transaction need
+  # the same one until it is released. Releasing undoes what was not committed.
+  def connection -> Db
+    Db.new(Runtime.sql_pin(id), postgres)
+  end
+  def release
+    Runtime.sql_close(id)
+  end
+  def close
+    Runtime.sql_close(id)
+  end
+
+  # Runs the steps that this database does not have yet. Only add new ones at the
+  # end: those that already ran are recognized by their position.
+  def migrate(steps: [String])
+    c = connection
+    begin
+      c.script("create table if not exists lume_migrations (step integer primary key)")
+      if postgres
+        c.script("begin; lock table lume_migrations")
+      else
+        c.script("begin immediate")
+      end
+      row = c.first("select count(*) as n from lume_migrations")
+      done = if row then (row["n"] || "0").to_i || 0 else 0 end
+      i = done
+      while i < steps.size
+        c.script(steps[i])
+        c.exec("insert into lume_migrations (step) values ($1)", i)
+        i += 1
+      end
+      c.script("commit")
+    rescue => e
+      c.release
+      raise "cannot migrate: #{e}"
+    end
+    c.release
+  end
+end
+
+def encode(values: [Value]) -> [String]
+  values.map { |v|
+    case v
+    when Null then "n"
+    when Integer(n) then "i#{n}"
+    when Real(x) then "f#{x}"
+    when Truth(b) then if b then "b1" else "b0" end
+    when Text(s) then "s#{s}"
+    end
+  }
+end
+
+# The address is sqlite:path, sqlite::memory: or postgres://user@host/name.
+def open(address: String) -> Db
+  Db.new(Runtime.sql_open(address), !address.starts_with?("sqlite:"))
+end

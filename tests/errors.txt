@@ -93,3 +93,12 @@ import http\nhttp.serve(99999) { |r| http.text("") }~99999 is not a port
 import http\nn = 0\nhttp.serve(0) { |r| n = 1\nhttp.text("") }~'n' is shared with other tasks
 def f()\n1\nend\ndef f()\n2\nend~'f' is already defined above
 x: http.Request? = nil~unknown type http.Request
+def f(*a: Int, b: Int)\n1\nend~expected ')'
+def f(*a: Int)\n1\nend\nf("x")~expected Int, found String
+def f(*a: Int)\n1\nend\nf(1, *[2])~takes either
+enum E\nA(*n: Int)\nend~only functions can take any number
+import sql\nsql.open("x")~starts with sqlite:
+import sql\ndb = sql.open("sqlite::memory:")\ndb.query("select ?", [1])~sql.Value cannot be made from [Int]
+import sql\ndb = sql.open("sqlite::memory:")\n\ndb.query("nope")~line 4: sql: near "nope"
+Runtime.sql_close(1)~unknown type Runtime
+import sql\nsql.open("sqlite:/nope/x.db")~unable to open database file

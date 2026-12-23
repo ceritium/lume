@@ -1,6 +1,7 @@
 //! Generates machine code with Cranelift, for the console (JIT) and for
 //! standalone binaries (object files) alike.
 use crate::check::*;
+use crate::load::is_standard;
 use crate::natives::NATIVES;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{types::*, *};
@@ -48,6 +49,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_clock", &[], &[F64]),
     ("rt_error", &[PTR, I64, I64, I64, I64], &[]),
     ("rt_raise", &[PTR, I64, PTR], &[]),
+    ("rt_blame", &[PTR, I64], &[]),
     ("rt_buf_depth", &[PTR], &[I64]),
     ("rt_rescue", &[PTR, I64], &[PTR]),
     ("rt_serve", &[PTR, I64, PTR, I64, PTR, PTR], &[I64]),
@@ -339,6 +341,19 @@ impl<M: Module> Gen<'_, '_, M> {
     fn check_status(&mut self, status: Value) {
         let ok = self.b.create_block();
         self.b.ins().brif(status, self.fail, &[], ok, &[]);
+        self.b.switch_to_block(ok);
+    }
+    /// Errors in the packages of the compiler belong to the line that calls them.
+    fn check_call(&mut self, name: &str, status: Value) {
+        if !name.split_once('.').is_some_and(|n| is_standard(n.0)) {
+            return self.check_status(status);
+        }
+        let (bad, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.ins().brif(status, bad, &[], ok, &[]);
+        self.b.switch_to_block(bad);
+        let line = self.int(self.line as i64);
+        self.rt_ctx("rt_blame", &[line]);
+        self.b.ins().jump(self.fail, &[]);
         self.b.switch_to_block(ok);
     }
     fn bool(&mut self, v: Value) -> Value {
@@ -963,7 +978,7 @@ impl<M: Module> Gen<'_, '_, M> {
         };
         let mut r = self.b.inst_results(call).to_vec();
         let status = r.pop().unwrap();
-        self.check_status(status);
+        self.check_call(name, status);
         match out {
             Some(p) => self.load_all(&sig.ret, p, 0),
             None => r,
@@ -1242,6 +1257,7 @@ impl<M: Module> Gen<'_, '_, M> {
             }
             TKind::Call(name, args) => {
                 let args = self.all(args);
+                self.line = e.line;
                 self.call(name, args)
             }
             TKind::CallBang(name, p, args) => {

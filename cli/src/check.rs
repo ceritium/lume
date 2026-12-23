@@ -448,7 +448,7 @@ impl<'a> Checker<'a> {
             params.push(("self".to_string(), self.struct_ty(o, d.line)?));
         }
         for (n, ty) in &d.params {
-            if params.iter().any(|(p, _)| p == n) {
+            if params.iter().any(|(p, _)| p == n.trim_start_matches('*')) {
                 return err(d.line, format!("duplicate parameter '{n}'"));
             }
             params.push((n.clone(), self.ty(ty, d.line)?));
@@ -465,7 +465,7 @@ impl<'a> Checker<'a> {
         let saved = std::mem::replace(&mut self.f, frame);
         for (n, ty) in &params {
             let kind = if n == "self" && bang_self { VarKind::Local } else { VarKind::Param };
-            self.new_var(n, ty.clone(), kind);
+            self.new_var(n.trim_start_matches('*'), ty.clone(), kind);
         }
         let mut body = self.body(&d.body, declared.as_ref())?;
         let ret = match declared {
@@ -1345,7 +1345,52 @@ impl<'a> Checker<'a> {
         Ok(t(ty, line, TKind::Bin(op, bx(a), bx(b))))
     }
 
+    /// Among any number of values, those that are not of the type of an enum
+    /// become the variant that has just one field of their type, and nil the one
+    /// without fields.
+    fn wrap(&mut self, v: TExpr, want: &Ty) -> Res<TExpr> {
+        let Ty::Enum(_, variants) = want else { return Ok(consume(self.coerce(v, want)?)) };
+        if v.ty == *want || v.ty == Ty::Never {
+            return Ok(consume(v));
+        }
+        let line = v.line;
+        let none = variants.iter().position(|x| x.1.is_empty()).map(|tag| t(want.clone(), line, TKind::Variant(tag, vec![])));
+        if let (Ty::Null, Some(none)) = (&v.ty, &none) {
+            return Ok(none.clone());
+        }
+        if let (Ty::Opt(_), Some(none)) = (&v.ty, none) {
+            let (first, value) = self.reuse(v);
+            let some = self.wrap(unwrap(value.clone()), want)?;
+            let e = t(want.clone(), line, TKind::If(bx(has_value(value)), bx(some), bx(none)));
+            return Ok(t(want.clone(), line, TKind::Seq(vec![first, e])));
+        }
+        match variants.iter().position(|x| matches!(&x.1[..], [(_, ty)] if *ty == v.ty)) {
+            Some(tag) => Ok(t(want.clone(), line, TKind::Variant(tag, vec![consume(v)]))),
+            None => err(line, format!("{want} cannot be made from {}", v.ty)),
+        }
+    }
     fn args(&mut self, line: u32, what: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool) -> Res<Vec<TExpr>> {
+        // With `*names: String` at the end, that parameter takes the rest.
+        if let Some(((rest, ty), first)) = params.split_last().filter(|p| p.0 .0.starts_with('*')) {
+            let is_rest = |i: usize, name: Option<&str>| name == Some("*") || name.is_none() && i >= first.len();
+            let (others, own_args): (Vec<_>, Vec<_>) = args.iter().cloned().enumerate().partition(|(i, a)| is_rest(*i, a.0.as_deref()));
+            let own_args: Vec<_> = own_args.into_iter().map(|a| a.1).collect();
+            let mut out = self.args(line, what, first, &own_args, own)?;
+            let whole = others.iter().find(|(_, a)| a.0.is_some());
+            out.push(match (whole, &others[..]) {
+                (Some(_), [(_, (_, e))]) => {
+                    let v = self.want(e, ty)?;
+                    if own { consume(v) } else { v }
+                }
+                (Some(_), _) => return err(line, format!("{what} takes either {rest} or separate values")),
+                (None, _) => {
+                    let elem = ty.elem().unwrap();
+                    let items = others.iter().map(|(_, (_, e))| self.expr(e, Some(&elem)).and_then(|v| self.wrap(v, &elem)));
+                    t(ty.clone(), line, TKind::Array(items.collect::<Res<_>>()?))
+                }
+            });
+            return Ok(out);
+        }
         let mut out: Vec<Option<TExpr>> = vec![None; params.len()];
         for (i, (name, e)) in args.iter().enumerate() {
             let at = match name {
@@ -1431,6 +1476,10 @@ impl<'a> Checker<'a> {
             let n = &self.full(n, line);
             if !self.prog.structs.contains_key(n) {
                 let n = short;
+                let standard = self.prog.files.get(&file_of(line)).is_some_and(|s| crate::load::is_standard(&s.package));
+                if n == "Runtime" && !standard {
+                    return err(line, "unknown type Runtime");
+                }
                 if let Some(native) = natives::NATIVES.iter().find(|f| f.on == n && f.name == name) {
                     return self.native(line, native, vec![], args);
                 }
