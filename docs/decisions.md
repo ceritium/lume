@@ -86,6 +86,9 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   read, because a `String` is always UTF-8. They are deleted after the response:
   `req.file("photo")` and `file.save(path)` keep one. Its name never has folders,
   but the name and the type are what the client says.
+- `http.compressed(req) { ... }` sends text with gzip, and a program has to ask for it. A
+  page with a secret next to something that an attacker chooses can reveal it by its size,
+  and a proxy often does this already.
 - `http.static(folder, path)` never leaves the folder or shows hidden files.
 
 ## HTTP client
@@ -102,7 +105,10 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   its users, has to decide where it goes.
 - `timeout` is for the whole request. Finding the address of a name is not in it.
 - There is no limit on the size of a response. `download` writes it to disk as it
-  arrives, and is the way to receive what is not text.
+  arrives, and `res.bytes` has what is not text.
+- It asks for gzip and undoes it, as those of Go and Ruby do, unless the program asks for a
+  format itself. `max` is for what comes out, so a small answer cannot fill the memory.
+- `res.content` is empty when the body is text, to not have everything twice.
 
 ## Packages
 

@@ -107,7 +107,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "png_write", &["String", "Int", "[Int]"], "Nil", "rt_n_png_write"),
     n("Runtime", "process_stopping", &[], "Bool", "rt_n_process_stopping"),
     n("Runtime", "process_run", &["[String]", "String", "String", "Float"], "[String]", "rt_n_process_run"),
-    n("Runtime", "http_request", &["String", "String", "String", "[String]", "Float", "String", "String", "Int"], "[String]", "rt_n_http_request"),
+    n("Runtime", "http_request", &["String", "String", "Bytes", "[String]", "Float", "String", "String", "Int"], "{[String], Bytes}", "rt_n_http_request"),
     n("Runtime", "net_open", &["String", "Int", "Bool", "Float"], "Int", "rt_n_net_open"),
     n("Runtime", "net_write", &["Int", "Bytes", "Float"], "Nil", "rt_n_net_write"),
     n("Runtime", "net_read", &["Int", "Int", "Float"], "Bytes", "rt_n_net_read"),
@@ -152,6 +152,9 @@ pub fn ty(s: &str) -> Ty {
     }
     if let Some((k, v)) = s.strip_prefix('{').and_then(|s| s.strip_suffix('}')?.split_once(" => ")) {
         return Ty::Hash(Box::new(ty(k)), Box::new(ty(v)));
+    }
+    if let Some(s) = s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        return Ty::Tuple(s.split(", ").map(|s| (None, ty(s))).collect());
     }
     match s {
         "Int" => Ty::Int,

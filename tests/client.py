@@ -1,6 +1,6 @@
 """Requests from programs to a server, also with TLS and with answers that are
 wrong or cut short."""
-import hashlib, os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
 lume = os.path.abspath("../target/release/lume")
 tmp = tempfile.mkdtemp(prefix="lume-client-")
 os.chdir(tmp)
@@ -13,12 +13,16 @@ openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-
 openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-config", "ca.cnf")
 openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "leaf.pem", "-days", "2", "-extfile", "ca.cnf", "-extensions", "leaf")
 PHOTO = bytes(range(256)) * 4000
+ZIPPED = gzip.compress("ñandú ".encode() * 1000)
 ANSWERS = {
     "/chunked": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n5;x=1\r\n\xc3\xb1def\r\n0\r\n\r\n",
     "/headers": b"HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 404 Not Found\r\nX-A: 1\r\nx-a: 2\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nContent-Length: 0\r\n\r\n",
     "/moved": b"HTTP/1.1 302 Found\r\nLocation: /echo\r\nContent-Length: 0\r\n\r\n",
     "/until-close": b"HTTP/1.0 200 OK\r\n\r\nall of it",
     "/photo": b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(PHOTO) + PHOTO,
+    "/gzip": b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(ZIPPED) + ZIPPED,
+    "/gzip-photo": b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n" + gzip.compress(PHOTO),
+    "/bad-gzip": b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 4\r\n\r\nabcd",
     "/missing-photo": b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nnope",
     "/cut": b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
     "/cut-chunk": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc",
@@ -113,17 +117,28 @@ try("just enough") { http.get(plain + "/chunked", max: 8) }
 try("large download") { http.download(secure + "/photo", "large.bin", max: 1_023_999) }
 puts File.exists?("large.bin") || File.exists?("large.bin.part")
 puts http.download(plain + "/photo", "photo.bin", max: 1_024_000).ok?
+r = http.get(secure + "/gzip")
+puts "#{r.body.size} #{r.headers} #{r.content.size} #{r.bytes.size}"
+r = http.get(plain + "/gzip", {"accept-encoding" => "gzip"})
+puts "#{r.bytes.size} #{r.headers}"
+puts http.get(plain + "/gzip-photo").content == File.read_bytes("sent.bin")
+puts http.get(plain + "/photo").bytes == File.read_bytes("sent.bin")
+try("bad gzip") { http.get(plain + "/bad-gzip") }
+try("large gzip") { http.get(plain + "/gzip", max: 7999) }
+puts http.request("POST", plain + "/sum", content: File.read_bytes("sent.bin")).body
 puts (1..200).par_map { |i| http.get("#{if i % 2 == 0 then plain else secure end}/n", {"x-n" => i.to_s}).body.include?("x-n: #{i}\\r\\n") }.select { |ok| ok }.size
 ''')
 WANT = '''GET /a%20b?q=%C3%B1 HTTP/1.1
 host: 127.0.0.1:PORT
 accept: */*
 user-agent: lume
+accept-encoding: gzip
 POST /form HTTP/1.1
 content-type: x/y
 user-agent: me
 host: localhost:PORT
 accept: */*
+accept-encoding: gzip
 content-length: 4
 a=ñ
 ["PUT / HTTP/1.1", "PATCH / HTTP/1.1", "DELETE / HTTP/1.1"]
@@ -159,8 +174,16 @@ just enough: 200 abcñdef
 large download: error SECURE: the response is larger than 1023999 bytes
 false
 true
+6000 {} 0 8000
+%d {"content-encoding" => "gzip", "content-length" => "%d"}
+true
+true
+bad gzip: error PLAIN: this data is broken or not compressed
+large gzip: error PLAIN: it is larger than the maximum
+sum
+POST 1024000 SUM
 200
-'''.replace("SUM", hashlib.sha256(PHOTO).hexdigest()[:16]).replace("PLAIN", "127.0.0.1:PORT").replace("SECURE", "localhost:PORT")
+'''.replace("%d", str(len(ZIPPED))).replace("SUM", hashlib.sha256(PHOTO).hexdigest()[:16]).replace("PLAIN", "127.0.0.1:PORT").replace("SECURE", "localhost:PORT")
 def expect(what, got, want):
     if got != want:
         sys.exit(f"{what}: expected\n{want}\nfound\n{got}")

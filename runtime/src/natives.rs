@@ -44,6 +44,9 @@ impl<'a> Call<'a> {
         let b = crate::new_bytes(self.ctx, &[b]);
         self.set(0, b as u64)
     }
+    pub unsafe fn new_bytes(&mut self, b: &[u8]) -> u64 {
+        crate::new_bytes(self.ctx, &[b]) as u64
+    }
     pub unsafe fn ret_opt_bytes(&mut self, b: Option<&[u8]>) -> i64 {
         let b = b.map(|b| crate::new_bytes(self.ctx, &[b]) as u64);
         self.ret_opt(b)
