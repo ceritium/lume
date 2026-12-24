@@ -278,7 +278,7 @@ for name in "web", "notes":
             head = get(port, "/signup", form, "POST", b"name=Ana&password=12345678")[1]
             cookie = "Cookie: " + re.search("set-cookie: (session=[^;]+);", head)[1] + "\r\n"
             expect("note", get(port, "/notes", form + cookie, "POST", b"text=milk")[0], 303)
-            expect("notes", get(port, "/api/notes", cookie)[2], b'[{"id":1,"user_id":1,"text":"milk"}]')
+            expect("notes", get(port, "/api/notes", cookie)[2], b'[{"id":1,"text":"milk","user_id":1}]')
             expect("another session", get(port, "/api/notes", "Cookie: session=x\r\n")[0], 303)
             expect("another site", get(port, "/notes", form + cookie + "Origin: http://other\r\n", "POST", b"text=x")[0], 403)
     finally:

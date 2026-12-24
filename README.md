@@ -370,7 +370,10 @@ what it adds, and `lume expand FILE` shows its code. This is in `packages/ar`:
 
     struct Post
       include ar.Model
+
       id: Int = 0
+      title: String
+
       has_many comments: Comment
       #=> def comments -> ar.Many[Comment]
     end

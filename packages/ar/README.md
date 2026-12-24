@@ -8,6 +8,7 @@ import ar
 
 struct Post
   include ar.Model
+
   id: Int = 0
   title: String
 
@@ -17,11 +18,13 @@ end
 
 struct Comment
   include ar.Model
+
   id: Int = 0
+  text: String
+
   belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
-  text: String
 end
 
 ar.migrate([

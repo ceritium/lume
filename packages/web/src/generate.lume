@@ -145,8 +145,10 @@ def filled(name: String, r: Resource) -> String
   text = text.replace("OWNERS", owners.map { |o| ", #{o}_id: Int" }.join("")).replace("GIVEN", owners.map { |o| ", #{o}.id" }.join(""))
   text = text.replace("VIEW", if above then ", path: path" else "" end).replace("LOCALS", if above then ", path: String" else "" end)
   text = text.replace("PATH", path_of(r.rows, above)).replace("FIND", find(r.rows, r.type, r.owned, above, "id")).replace("LIST", list(r))
-  text = text.replace("FIELDS", (owners.flat_map { |o| ["  belongs_to #{o}: #{camel(o)}", "  #=> #{o}_id: Int = 0", "  #=> def #{o} -> #{camel(o)}?"] } + r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }).join("\n"))
-  text = text.replace("READ", (owners.map { |o| "#{o}_id" } + r.fields.map { |f| read(f) }).join(", "))
+  fields = r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }
+  relations = owners.flat_map { |o| ["  belongs_to #{o}: #{camel(o)}", "  #=> #{o}_id: Int = 0", "  #=> def #{o} -> #{camel(o)}?"] }
+  text = text.replace("FIELDS", (if relations.empty? then fields else fields + [""] + relations end).join("\n"))
+  text = text.replace("READ", (r.fields.map { |f| "#{f.name}: #{read(f)}" } + owners.map { |o| "#{o}_id: #{o}_id" }).join(", "))
   text = text.replace("VALUES", r.fields.map { |f| "\"#{f.name}\" => #{shown(f, r.row)}" }.join(", "))
   text = text.replace("INPUTS", r.fields.map { |f| input(f) }.join("\n"))
   text = text.replace("SHOW", r.fields.map { |f| "<p#{if f.type == "Text" then " class=\"text\"" else "" end}>#{title(f.name)}: <%= #{r.row}.#{f.name} %></p>" }.join("\n"))
