@@ -36,3 +36,30 @@ Values always go apart from the text of the query, as `$1`, `$2`, so nobody can 
 `migrate` takes a list of steps and runs those that the database does not have yet. Add new ones at the end.
 
 `query` gives every row and `first` one, or `nil`. A row is a hash of strings, and `from_rows` turns them into a type of yours.
+
+## The fields of a struct
+
+`to_row` is the other way: the values of a struct as text, without those that are `nil`. `fields` says which ones a type has, by their names. With both, a function can write the form, the table or the CSV of any struct, which is a `Record`:
+
+```lume
+struct Note
+  id: Int
+  text: String
+  price: Float?
+end
+
+def lines(record: Record) -> [String]
+  row = record.to_row
+  Record.fields.map { |name, f| "#{name} (#{f.type}): #{row[name] || "nothing"}" }
+end
+
+puts Note.fields["price"]
+puts lines(Note.new(3, "milk", nil))
+```
+
+```output
+{type: "Float", optional: true}
+["id (Int): 3", "text (String): milk", "price (Float): nothing"]
+```
+
+To change a field by its name, change the row and read it: `Note.from_row(row)`. `true` is `"1"`, as in the rows of SQLite, and lists and structs are JSON.

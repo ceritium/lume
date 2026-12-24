@@ -266,3 +266,8 @@ MAX = 1\nMAX = 2~line 2: 'MAX' is already defined above
 struct ABC\nend\nABC = 3~line 3: 'ABC' is already defined above
 puts NOPE~line 1: unknown constant NOPE
 MAX = "a" + 1~line 1: cannot use '+' with String and Int
+puts Int.fields~line 1: Int is not a struct, so it has no fields
+enum E\nA\nend\nputs E.fields~line 4: E is not a struct, so it has no fields
+struct A\nf: Bytes\nend\nputs A.new("a".bytes).to_row~line 4: Bytes cannot be written in a row
+def f(x: [T])\nputs T.fields\nend\nf([1])~T is not a struct, so it has no fields
+puts 3.to_row~Int has no method 'to_row'

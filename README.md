@@ -353,6 +353,14 @@ copied to each one, so there are no parents. What a type has of its own comes fi
 for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,
 so a function can read it from a row, `Record.from_row(row)`, and write it, `x.to_json`.
 
+`Note.fields` says what a struct has, and `note.to_row` gives its values as text, without those
+that are nil. So a function can write a form or a table for any `Record`:
+
+    def lines(record: Record) -> [String]
+      row = record.to_row
+      Record.fields.map { |name, f| "#{name} (#{f.type}): #{row[name] || "nothing"}" }
+    end
+
 A constant has its whole name in capitals, and any function of any file sees it. Its value is
 a number, a text, `true` or `false`, or operations with them:
 
