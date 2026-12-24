@@ -204,6 +204,12 @@ expect("another authority", "invalid peer certificate" in run([lume, "run", "one
 # A server that keeps its connections. `/drop` closes one that already had a request, without an
 # answer, as when both sides decide at the same time. `/quiet-close` closes after the answer.
 opened, seen = [], []
+def closed(s):
+    """Waits until the other side knows it, which in Linux can be after `close`."""
+    s.shutdown(socket.SHUT_WR)
+    fin_wait2 = 5
+    while sys.platform == "linux" and s.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 1)[0] < fin_wait2:
+        time.sleep(0.001)
 def keep(s, context):
     path = ""
     if context:
@@ -224,6 +230,7 @@ def keep(s, context):
         close = b"Connection: close\r\n" if path == "/close" else b""
         s.sendall(b"HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n%d %s" % (close, len(str(n)) + 1 + len(body), n, body) + extra)
         if path == "/quiet-close":
+            closed(s)
             break
     f.close()
     s.close()
