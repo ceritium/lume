@@ -116,9 +116,21 @@ fn check_name(name: &str) -> Res<()> {
     }
     Ok(())
 }
+/// `https://host/repository#packages/name` is a folder of a repository.
+fn split_folder(address: &str) -> (&str, Option<&str>) {
+    address.split_once('#').map_or((address, None), |(url, folder)| (url, Some(folder)))
+}
+/// How the tags with the versions of a package start: v1.2.3, or name-v1.2.3 in a folder.
+fn tag_prefix(folder: Option<&str>) -> String {
+    folder.map_or("v".into(), |f| format!("{}-v", f.rsplit('/').next().unwrap()))
+}
 /// Git runs programs for some kinds of address, and options start with a dash.
 fn check_url(url: &str) -> Res<()> {
     let known = ["https://", "ssh://", "git@", "file:///"].iter().any(|p| url.starts_with(p));
+    let plain = |part: &str| part.starts_with(|c: char| c.is_ascii_alphanumeric()) && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    if !split_folder(url).1.is_none_or(|f| f.split('/').all(plain)) {
+        return Err(format!("'{url}' has to end with the folder of a package, such as #packages/name"));
+    }
     if known && !url.contains(char::is_whitespace) { Ok(()) } else { Err(format!("'{url}' is not an https, ssh or file address")) }
 }
 impl Manifest {
@@ -258,7 +270,8 @@ impl Fetcher {
         Ok(Fetcher { home: home()?, fetched: HashSet::new() })
     }
     /// A local copy of the repository, without files.
-    fn repository(&mut self, url: &str, what: &str) -> Res<PathBuf> {
+    fn repository(&mut self, address: &str, what: &str) -> Res<PathBuf> {
+        let url = split_folder(address).0;
         let dir = self.home.join("git").join(short_hash(url));
         if !dir.join("HEAD").exists() {
             std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -274,11 +287,12 @@ impl Fetcher {
     /// Versions and their commits, the newest one last.
     fn versions(&mut self, url: &str) -> Res<Vec<(Version, String)>> {
         let dir = self.repository(url, "+refs/tags/*:refs/tags/*")?;
+        let prefix = tag_prefix(split_folder(url).1);
         let tags = git(&dir, &["for-each-ref", "--format=%(refname:lstrip=2) %(objectname) %(*objectname)", "refs/tags"])?;
         let mut out = vec![];
         for tag in tags.lines() {
             let mut parts = tag.split(' ');
-            let version = parts.next().and_then(|n| n.strip_prefix('v')).and_then(Version::parse);
+            let version = parts.next().and_then(|n| n.strip_prefix(&prefix)).and_then(Version::parse);
             // An annotated tag also has the commit that it points to.
             if let (Some(v), Some(commit)) = (version, parts.rfind(|p| !p.is_empty())) {
                 out.push((v, commit.to_string()));
@@ -290,10 +304,12 @@ impl Fetcher {
     /// The folder with the files of a package.
     fn files(&mut self, (name, version): &Id, p: &Locked) -> Res<PathBuf> {
         let dir = self.home.join("packages").join(format!("{name}-{version}-{}", p.commit));
+        let (url, folder) = split_folder(&p.git);
+        let inside = dir.join(folder.unwrap_or(""));
         if dir.exists() {
-            return Ok(dir);
+            return Ok(inside);
         }
-        let repository = self.home.join("git").join(short_hash(&p.git));
+        let repository = self.home.join("git").join(short_hash(url));
         let commit = format!("{}^{{commit}}", p.commit);
         if git(&repository, &["cat-file", "-e", &commit]).is_err() {
             let repository = self.repository(&p.git, "+refs/tags/*:refs/tags/*")?;
@@ -306,14 +322,14 @@ impl Fetcher {
         std::fs::create_dir_all(&draft).map_err(|e| format!("cannot create {}: {e}", draft.display()))?;
         let index = draft.with_extension("index");
         let work_tree = format!("--work-tree={}", draft.display());
-        let done = git_with(&repository, &[&work_tree, "checkout", "-q", "--force", &p.commit, "--", "."], &[("GIT_INDEX_FILE", &index)]);
+        let done = git_with(&repository, &[&work_tree, "checkout", "-q", "--force", &p.commit, "--", folder.unwrap_or(".")], &[("GIT_INDEX_FILE", &index)]);
         let _ = std::fs::remove_file(&index);
         done?;
         if std::fs::rename(&draft, &dir).is_err() && !dir.exists() {
             return Err(format!("cannot create {}", dir.display()));
         }
         let _ = std::fs::remove_dir_all(&draft);
-        Ok(dir)
+        Ok(inside)
     }
     fn find_in_index(&mut self, name: &str) -> Res<String> {
         let index = std::env::var("LUME_INDEX").unwrap_or(INDEX.into());
@@ -408,7 +424,7 @@ fn resolve(root: &Manifest, update: Option<&[String]>) -> Res<Packages> {
                     (None, Some(p)) => {
                         let m = Manifest::read(&fetcher.files(&dep, p)?)?;
                         if (&m.name, m.version) != (&dep.0, dep.1) {
-                            return Err(format!("the tag v{} of {} has the package {} {}", dep.1, p.git, m.name, m.version));
+                            return Err(format!("the tag {}{} of {} has the package {} {}", tag_prefix(split_folder(&p.git).1), dep.1, p.git, m.name, m.version));
                         }
                         m
                     }
@@ -718,14 +734,13 @@ pub fn publish(m: &Manifest) -> Res<()> {
     if let Some((name, _)) = m.dependencies.iter().find(|d| matches!(d.1.source, Source::Path(_))) {
         return Err(format!("{name} is a dependency by path, which others do not have"));
     }
-    if !git(&m.dir, &["status", "--porcelain"])?.is_empty() {
+    if !git(&m.dir, &["status", "--porcelain", "--", "."])?.is_empty() {
         return Err("there are changes that are not in git yet".into());
     }
-    let top = git(&m.dir, &["rev-parse", "--show-toplevel"])?;
-    if Path::new(&top).canonicalize().ok() != m.dir.canonicalize().ok() {
-        return Err(format!("{MANIFEST} has to be at the top of its repository"));
-    }
-    let tag = format!("v{}", m.version);
+    // Where it is in its repository, which ends with a / if it is not at the top.
+    let prefix = git(&m.dir, &["rev-parse", "--show-prefix"])?;
+    let folder = Some(prefix.trim_end_matches('/')).filter(|f| !f.is_empty());
+    let tag = format!("{}{}", tag_prefix(folder), m.version);
     if !git(&m.dir, &["ls-remote", "--tags", "origin", &format!("refs/tags/{tag}")])?.is_empty() {
         return Err(format!("{tag} is already published: change the version in {MANIFEST}"));
     }
@@ -733,7 +748,10 @@ pub fn publish(m: &Manifest) -> Res<()> {
         git(&m.dir, &["tag", &tag])?;
     }
     git(&m.dir, &["push", "-q", "origin", &format!("refs/tags/{tag}")])?;
-    let url = git(&m.dir, &["remote", "get-url", "origin"])?;
+    let mut url = git(&m.dir, &["remote", "get-url", "origin"])?;
+    if let Some(folder) = folder {
+        url += &format!("#{folder}");
+    }
     println!("Published {} {} at {url}", m.name, m.version);
     println!("To use it by name, add packages/{}.toml to {INDEX}. Until then: lume add {} --git {url}", m.name, m.name);
     Ok(())

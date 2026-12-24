@@ -50,6 +50,8 @@ In a project that uses the package, it is the command of that same version. Anyw
 
 `lume add web`, only with the name, looks in the [index](https://github.com/ceritium/lume/tree/main/packages).
 
+A repository can have several packages, each in its folder: `https://github.com/you/many#packages/greet`. `lume publish` in that folder pushes the tag `greet-v0.1.0`.
+
 ## One style
 
 `lume fmt` writes all your files in the only style there is. It has no options, so there is nothing to discuss. `lume fmt --check` is for continuous integration.
