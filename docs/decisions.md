@@ -444,3 +444,13 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   letters nobody remembers.
 - Bits have methods and not operators. They are rare, `|` and `&` already have meanings with
   blocks, and `<<` adds to a list. They compile to one instruction.
+
+## Connections
+
+- `net` has only what a client of a protocol needs. Protocols are packages written in Lume.
+- A `net.Connection` is a number, as a `sql.Db`, so it has to be closed. `net.open` with a
+  block does it.
+- Checking the certificate is part of connecting, and cannot be turned off.
+- What arrives in plain text before changing to TLS is an error: somebody in the middle could
+  have added it.
+- There are no servers: a block for each connection would need the same as `http.serve`.

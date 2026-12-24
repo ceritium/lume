@@ -13,3 +13,8 @@ Its code is here, in `packages/web`, so that it changes together with the langua
 a version, change it in its `lume.toml`, merge, and from the root of an updated `main`:
 
     packages/publish-web
+
+## mail
+
+It writes emails and sends them, in `packages/mail`. It has no repository of its own yet, so it
+is not in the index.

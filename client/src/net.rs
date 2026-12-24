@@ -1,0 +1,119 @@
+//! TCP connections for the package `net`, with TLS or not.
+use crate::{dial, trusted, why, Stream, Wire};
+use lume_runtime::tasks::waiting;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConnection, StreamOwned};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+type Res<T> = Result<T, String>;
+/// It is empty while it changes to TLS, and if that failed.
+type Shared = Arc<Mutex<Option<BufReader<Stream>>>>;
+
+fn all() -> MutexGuard<'static, HashMap<i64, Shared>> {
+    static ALL: OnceLock<Mutex<HashMap<i64, Shared>>> = OnceLock::new();
+    ALL.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+fn until(timeout: f64) -> Res<Instant> {
+    let until = Duration::try_from_secs_f64(timeout).ok().and_then(|d| Instant::now().checked_add(d));
+    until.ok_or("this timeout is not valid".into())
+}
+fn open(host: &str, port: i64, tls: bool, timeout: f64) -> Res<i64> {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let place = |e| format!("{host}:{port}: {e}");
+    let number = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?;
+    let mut stream = dial(host, number, tls, until(timeout)?).map_err(place)?;
+    // Now, or a bad certificate would only appear with the first data.
+    stream.shake().map_err(|e| place(why(e)))?;
+    let id = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    all().insert(id, Arc::new(Mutex::new(Some(BufReader::new(stream)))));
+    Ok(id)
+}
+/// Runs `f` with the connection, which two tasks cannot use at the same time.
+fn with<T>(id: i64, timeout: f64, f: impl FnOnce(&mut Option<BufReader<Stream>>) -> std::io::Result<T>) -> Res<T> {
+    const CLOSED: &str = "this connection is closed";
+    let until = until(timeout)?;
+    let shared = all().get(&id).cloned().ok_or(CLOSED)?;
+    let mut c = shared.lock().unwrap_or_else(|e| e.into_inner());
+    c.as_mut().ok_or(CLOSED)?.get_mut().wire().until = until;
+    f(&mut c).map_err(why)
+}
+/// Up to `end`, or everything if it is empty. It fails if there are more than `max` bytes.
+fn read_until(from: &mut impl BufRead, end: &[u8], max: usize) -> std::io::Result<Vec<u8>> {
+    let mut out = vec![];
+    loop {
+        let last = match end.last() {
+            Some(b) => from.take((max - out.len()) as u64 + 1).read_until(*b, &mut out)?,
+            None => from.take((max - out.len()) as u64 + 1).read_to_end(&mut out)?,
+        };
+        if out.len() > max {
+            return Err(std::io::Error::other(format!("there are more than {max} bytes")));
+        }
+        if last == 0 || end.is_empty() || out.ends_with(end) {
+            return Ok(out);
+        }
+    }
+}
+fn secure(c: &mut Option<BufReader<Stream>>, host: &str) -> std::io::Result<()> {
+    let other = std::io::Error::other::<String>;
+    let config = trusted().map_err(other)?;
+    let name = ServerName::try_from(host.to_string()).map_err(|e| other(e.to_string()))?;
+    let tls = ClientConnection::new(config, name).map_err(|e| other(e.to_string()))?;
+    let old = c.take().unwrap();
+    // Somebody in the middle could have added it, to pass as part of what is secure.
+    if !old.buffer().is_empty() {
+        return Err(other("the server sent data before TLS".into()));
+    }
+    let Stream::Plain(wire) = old.into_inner() else { return Err(other("this connection already has TLS".into())) };
+    let mut stream = Stream::Secure(Box::new(StreamOwned::<_, Wire>::new(tls, wire)));
+    stream.shake()?;
+    *c = Some(BufReader::new(stream));
+    Ok(())
+}
+
+lume_runtime::natives! {
+    rt_n_net_open(c) {
+        let r = waiting(|| open(c.str(0), c.int(1), c.int(2) != 0, f64::from_bits(c.int(3) as u64)));
+        match r { Ok(id) => c.set(0, id as u64), Err(e) => c.fail(e) }
+    }
+    rt_n_net_write(c) {
+        let (id, data, timeout) = (c.int(0), c.bytes(1), f64::from_bits(c.int(2) as u64));
+        let r = waiting(|| with(id, timeout, |c| {
+            let to = c.as_mut().unwrap().get_mut();
+            to.write_all(data)?;
+            to.flush()
+        }));
+        match r { Ok(()) => 0, Err(e) => c.fail(e) }
+    }
+    rt_n_net_read(c) {
+        let (id, max, timeout) = (c.int(0), c.int(1).clamp(0, 1 << 20) as usize, f64::from_bits(c.int(2) as u64));
+        let mut out = vec![0; max];
+        match waiting(|| with(id, timeout, |c| c.as_mut().unwrap().read(&mut out))) {
+            Ok(n) => c.ret_bytes(&out[..n]),
+            Err(e) => c.fail(e),
+        }
+    }
+    rt_n_net_read_until(c) {
+        let (id, end, max, timeout) = (c.int(0), c.bytes(1), c.int(2).max(0) as usize, f64::from_bits(c.int(3) as u64));
+        match waiting(|| with(id, timeout, |c| read_until(c.as_mut().unwrap(), end, max))) {
+            Ok(data) => c.ret_bytes(&data),
+            Err(e) => c.fail(e),
+        }
+    }
+    rt_n_net_secure(c) {
+        let (id, host, timeout) = (c.int(0), c.str(1), f64::from_bits(c.int(2) as u64));
+        match waiting(|| with(id, timeout, |c| secure(c, host))) { Ok(()) => 0, Err(e) => c.fail(e) }
+    }
+    rt_n_net_close(c) {
+        let old = all().remove(&c.int(0));
+        // Without this, a server with TLS cannot know that it is the end.
+        if let Some(mut s) = old.as_ref().and_then(|s| s.try_lock().ok()).and_then(|mut s| s.take()) {
+            s.get_mut().wire().until = Instant::now() + Duration::from_secs(1);
+            s.get_mut().bye();
+        }
+        0
+    }
+}

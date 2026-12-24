@@ -133,8 +133,8 @@ chunked: 200 abcñdef
 until close: 200 all of it
 until close with TLS: 200 all of it
 HEAD: 200 
-cut: error PLAIN: the connection closed before the end of the response
-cut chunk: error SECURE: the connection closed before the end of the response
+cut: error PLAIN: the connection closed before the end
+cut chunk: error SECURE: the connection closed before the end
 nonsense: error PLAIN: the response has a first line that is not valid
 endless head: error PLAIN: the response has a head that is not valid
 slow: error SECURE: it took too long
@@ -145,7 +145,7 @@ address: error this URL does not start with http:// or https://
 timeout: error this timeout is not valid
 true 0 photo.bin
 false nope ? false
-cut download: error PLAIN: the connection closed before the end of the response
+cut download: error PLAIN: the connection closed before the end
 false
 upload: 200 sum
 PUT 1024000 SUM

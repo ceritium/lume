@@ -1,0 +1,41 @@
+import mail
+
+def lines(m: mail.Message) -> [String]
+  m.encode.split("\r\n")
+end
+
+def fails?(m: mail.Message) -> Bool
+  begin
+    m.encode
+    false
+  rescue => e
+    true
+  end
+end
+
+test "a simple message is easy to read" do
+  all = lines(mail.Message.new("Ana <ana@example.com>", ["brais@example.com"], "Hello", "One\nTwo"))
+  assert all.take(3) == ["From: \"Ana\" <ana@example.com>", "To: brais@example.com", "Subject: Hello"]
+  assert all.include?("Content-Type: text/plain; charset=utf-8")
+  assert all[-2..-1] == ["One", "Two"]
+end
+
+test "nobody sees bcc" do
+  text = mail.Message.new("a@b.c", ["d@e.f"], "x", bcc: ["hidden@e.f"], cc: ["seen@e.f"]).encode
+  assert !text.include?("hidden")
+  assert text.include?("Cc: seen@e.f")
+end
+
+test "letters that are not of ASCII" do
+  assert mail.words("Mañá") == "=?UTF-8?B?TWHDscOh?="
+  assert mail.words("ñ" * 60).split("\r\n ").all? { |l| l.size <= 75 }
+end
+
+test "a text from outside cannot add headers" do
+  assert fails?(mail.Message.new("a@b.c", ["d@e.f"], "x\r\nBcc: all@e.f"))
+  assert fails?(mail.Message.new("a@b.c", ["d@e.f"], "ñ\nBcc: all@e.f"))
+  assert fails?(mail.Message.new("a@b.c", ["d@e.f\r\nBcc: all@e.f"], "x"))
+  assert fails?(mail.Message.new("a\nBcc: q@e.f <a@b.c>", ["d@e.f"], "x"))
+  assert fails?(mail.Message.new("a@b.c", ["d@e.f"], "x", headers: {"X-A" => "1\n2"}))
+  assert fails?(mail.Message.new("a@b.c", ["two@e.f, three@e.f"], "x"))
+end
