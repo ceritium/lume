@@ -20,6 +20,21 @@ Each package needs its `import`.
 
 Without an import there are `File`, `puts`, `gets`, `env`, `arguments`, `now`, `clock`, `random`, `sleep`, `exit` and `abort`.
 
+## Packages to add
+
+These do not come with Lume. `lume add csv` puts one in your [project](/docs/projects), and then it is `import csv`.
+
+| Package | What it does |
+| --- | --- |
+| [`web`](https://github.com/ceritium/lume/tree/main/packages/web) | A framework for websites, and a generator of them |
+| [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar) | Structs as rows of a database, as Active Record |
+| [`mail`](https://github.com/ceritium/lume/tree/main/packages/mail) | Sends emails |
+| [`image`](https://github.com/ceritium/lume/tree/main/packages/image) | Reads, changes and writes PNG and JPEG |
+| [`csv`](https://github.com/ceritium/lume/tree/main/packages/csv) | Reads and writes CSV |
+| [`zip`](https://github.com/ceritium/lume/tree/main/packages/zip) | Reads and writes zip files |
+| [`redis`](https://github.com/ceritium/lume/tree/main/packages/redis) | A client of Redis and Valkey |
+| [`ftp`](https://github.com/ceritium/lume/tree/main/packages/ftp) | Files in an FTP server, with TLS |
+
 ## Dates
 
 ```lume
@@ -89,4 +104,4 @@ net.open("example.com", 443, tls: true, timeout: 10.0) do |c|
 end
 ```
 
-There are also `write`, `read`, `read_bytes(size)` and `read_all`, with `Bytes`. `secure` goes on with TLS, for protocols that ask for it later. `packages/mail` in the repository is an example: it sends emails.
+There are also `write`, `read`, `read_bytes(size)` and `read_all`, with `Bytes`. `secure` goes on with TLS, for protocols that ask for it later. The package [mail](https://github.com/ceritium/lume/tree/main/packages/mail) is an example.
