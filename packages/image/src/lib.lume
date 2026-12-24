@@ -2,20 +2,58 @@
 require "./jpeg"
 require "./png"
 
+# Where the pixels are, from the top.
+enum Source
+  Rows(rows: [Bytes])
+  Jpeg(photo: Photo)
+end
+
 # A pixel is a number, 0xRRGGBBAA. Those with 00 at the end are transparent.
 struct Image
   width: Int
   height: Int
-  # Row by row from the top.
-  pixels: [Int]
+  source: Source
+
+  # The pixels of a row, with 4 bytes for each one.
+  def row(y: Int) -> Bytes
+    case source
+    when Rows(rows) then rows[y]
+    when Jpeg(photo) then photo.row(y, 0, width)
+    end
+  end
+
+  def part(y: Int, from: Int, to: Int) -> Bytes
+    case source
+    when Rows(rows) then rows[y][from * 4...to * 4]
+    when Jpeg(photo) then photo.row(y, from, to)
+    end
+  end
+
+  # All of them, which for a photo takes much more memory than one after another.
+  def rows -> [Bytes]
+    (0...height).map { |y| row(y) }
+  end
 
   # Outside of the image there is nothing, which is transparent.
   def at(x: Int, y: Int) -> Int
-    if x >= 0 && y >= 0 && x < width && y < height then pixels[y * width + x] else 0 end
+    if x >= 0 && y >= 0 && x < width && y < height then part(y, x, x + 1).big_endian(0, 4) else 0 end
+  end
+
+  # All of them, row by row.
+  def pixels -> [Int]
+    out: [Int] = []
+    height.times do |y|
+      line = row(y)
+      width.times { |x| out.push!(line.big_endian(x * 4, 4)) }
+    end
+    out
   end
 
   def opaque? -> Bool
-    pixels.all? { |p| p.bit_and(255) == 255 }
+    case source
+    when Rows(rows) then rows.all? { |row| (0...width).all? { |x| row[x * 4 + 3] == 255 } }
+    when Jpeg(photo) then true
+    end
   end
 
   # Exactly that size, so it can change its shape. Smaller ones have the average of the
@@ -23,9 +61,8 @@ struct Image
   def resize(to_width: Int, to_height: Int) -> Image
     raise "an image needs a width and a height" if to_width < 1 || to_height < 1
     return self if to_width == width && to_height == height
-    narrow = Image.new(to_width, height, scale(pixels, width, height, to_width))
-    turned = narrow.transpose
-    Image.new(to_height, to_width, scale(turned.pixels, height, to_width, to_height)).transpose
+    turned = from_rows(to_width, height, scale(self, to_width)).transpose
+    from_rows(to_height, to_width, scale(turned, to_height)).transpose
   end
 
   # The largest that fits there with its shape. It never grows.
@@ -53,41 +90,46 @@ struct Image
     if x < 0 || y < 0 || x + to_width > width || y + to_height > height
       raise "this part is out of the image, which has #{width}x#{height}"
     end
-    out: [Int] = []
-    to_height.times do |row|
-      start = (y + row) * width + x
-      to_width.times { |i| out.push!(pixels[start + i]) }
-    end
-    Image.new(to_width, to_height, out)
+    from_rows(to_width, to_height, (0...to_height).map { |i| part(y + i, x, x + to_width) })
   end
 
   # Rows in place of columns.
   def transpose -> Image
-    out: [Int] = []
-    width.times do |x|
-      i = x
-      height.times do |_|
-        out.push!(pixels[i])
-        i += width
+    lines = rows
+    out = (0...width).map do |x|
+      line: [Int] = []
+      i = x * 4
+      lines.each do |row|
+        line.push!(row[i])
+        line.push!(row[i + 1])
+        line.push!(row[i + 2])
+        line.push!(row[i + 3])
       end
+      line.to_bytes
     end
-    Image.new(height, width, out)
+    from_rows(height, width, out)
   end
 
   # As in a mirror.
   def flip -> Image
-    out: [Int] = []
-    height.times do |y|
-      last = (y + 1) * width - 1
-      width.times { |x| out.push!(pixels[last - x]) }
+    out = (0...height).map do |y|
+      row = row(y)
+      line: [Int] = []
+      width.times do |x|
+        i = (width - 1 - x) * 4
+        line.push!(row[i])
+        line.push!(row[i + 1])
+        line.push!(row[i + 2])
+        line.push!(row[i + 3])
+      end
+      line.to_bytes
     end
-    Image.new(width, height, out)
+    from_rows(width, height, out)
   end
 
   # A quarter of a turn, as a clock.
   def rotate -> Image
-    turned = Image.new(width, height, pixels)
-    upside_down(turned).transpose
+    from_rows(width, height, rows.reverse).transpose
   end
 
   def gray -> Image
@@ -95,23 +137,31 @@ struct Image
   end
 
   def map(&block: Int -> Int) -> Image
-    Image.new(width, height, pixels.map { |p| yield p })
+    out = (0...height).map do |y|
+      row = row(y)
+      line: [Int] = []
+      width.times { |x| line.push!(yield row.big_endian(x * 4, 4)) }
+      to_row(line)
+    end
+    from_rows(width, height, out)
   end
 
   # Puts another one on top, from that place. What does not fit is lost.
   def draw(other: Image, x: Int, y: Int) -> Image
-    out = pixels
-    other.height.times do |row|
-      other.width.times do |column|
-        to_x = x + column
-        to_y = y + row
-        if to_x >= 0 && to_y >= 0 && to_x < width && to_y < height
-          i = to_y * width + to_x
-          out[i] = blend(out[i], other.pixels[row * other.width + column])
-        end
+    out = (0...height).map do |to_y|
+      under = row(to_y)
+      next under if to_y < y || to_y >= y + other.height
+      over = other.row(to_y - y)
+      line: [Int] = []
+      width.times do |to_x|
+        p = under.big_endian(to_x * 4, 4)
+        column = to_x - x
+        p = blend(p, over.big_endian(column * 4, 4)) if column >= 0 && column < other.width
+        line.push!(p)
       end
+      to_row(line)
     end
-    Image.new(width, height, out)
+    from_rows(width, height, out)
   end
 
   def to_png -> Bytes
@@ -142,7 +192,26 @@ end
 
 def blank(width: Int, height: Int, color: Int = 0xffffffff) -> Image
   raise "an image needs a width and a height" if width < 1 || height < 1
-  Image.new(width, height, (0...width * height).map { |_| color })
+  row = to_row((0...width).map { |_| color })
+  from_rows(width, height, (0...height).map { |_| row })
+end
+
+# From numbers as those that `pixels` gives.
+def from_pixels(width: Int, height: Int, pixels: [Int]) -> Image
+  raise "an image needs a width and a height" if width < 1 || height < 1
+  raise "an image of #{width}x#{height} has #{width * height} pixels, not #{pixels.size}" if pixels.size != width * height
+  from_rows(width, height, (0...height).map { |y| to_row(pixels[y * width...(y + 1) * width]) })
+end
+
+def to_row(pixels: [Int]) -> Bytes
+  out: [Int] = []
+  pixels.each do |p|
+    out.push!(p.shift_right(24).bit_and(255))
+    out.push!(p.shift_right(16).bit_and(255))
+    out.push!(p.shift_right(8).bit_and(255))
+    out.push!(p.bit_and(255))
+  end
+  out.to_bytes
 end
 
 def open(path: String, max: Int = 100_000_000) -> Image
@@ -156,13 +225,8 @@ def read(data: Bytes, max: Int = 100_000_000) -> Image
   raise "this is not a PNG or JPEG image"
 end
 
-def upside_down(image: Image) -> Image
-  out: [Int] = []
-  image.height.times do |row|
-    start = (image.height - 1 - row) * image.width
-    image.width.times { |x| out.push!(image.pixels[start + x]) }
-  end
-  Image.new(image.width, image.height, out)
+def from_rows(width: Int, height: Int, rows: [Bytes]) -> Image
+  Image.new(width, height, Source.Rows(rows))
 end
 
 def at_least_1(n: Int) -> Int
@@ -185,13 +249,14 @@ def blend(under: Int, over: Int) -> Int
 end
 
 # Each row with another width.
-def scale(pixels: [Int], width: Int, height: Int, to: Int) -> [Int]
-  out: [Int] = []
-  return pixels if to == width
+def scale(image: Image, to: Int) -> [Bytes]
+  width = image.width
+  return image.rows if to == width
   # Positions have 16 bits after the point.
   step = width * 65536 / to
-  height.times do |y|
-    row = y * width
+  (0...image.height).map do |y|
+    row = image.row(y)
+    out: [Int] = []
     to.times do |x|
       from = x * step
       till = from + step
@@ -211,23 +276,23 @@ def scale(pixels: [Int], width: Int, height: Int, to: Int) -> [Int]
         start = i * 65536
         stop = start + 65536
         part = (if stop < till then stop else till end) - (if start > from then start else from end)
-        p = pixels[row + (if i < width then i else width - 1 end)]
+        p = (if i < width then i else width - 1 end) * 4
         # What is transparent has no color to give.
-        a = p.bit_and(255) * part
-        red += p.shift_right(24) * a
-        green += p.shift_right(16).bit_and(255) * a
-        blue += p.shift_right(8).bit_and(255) * a
+        a = row[p + 3] * part
+        red += row[p] * a
+        green += row[p + 1] * a
+        blue += row[p + 2] * a
         alpha += a
         total += part
         i += 1
       end
-      if alpha == 0
-        out.push!(0)
-      else
-        half = alpha / 2
-        out.push!(rgb((red + half) / alpha, (green + half) / alpha, (blue + half) / alpha, (alpha + total / 2) / total))
-      end
+      half = alpha / 2
+      by = if alpha == 0 then 1 else alpha end
+      out.push!((red + half) / by)
+      out.push!((green + half) / by)
+      out.push!((blue + half) / by)
+      out.push!((alpha + total / 2) / total)
     end
+    out.to_bytes
   end
-  out
 end
