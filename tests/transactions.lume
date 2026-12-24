@@ -1,0 +1,70 @@
+import sql
+
+def db -> sql.Db
+  sql.shared("sqlite::memory:")
+end
+
+def add(n: Int) -> Int
+  db.exec("insert into t values ($1)", n)
+end
+
+def all -> [String]
+  db.query("select n from t order by n").map { |r| r["n"] || "" }
+end
+
+db.script("create table t (n integer unique)")
+puts db == db, db == sql.open("sqlite::memory:")
+
+# What functions do inside goes through it, without giving them the connection.
+puts db.transaction { |t| add(1) + add(2) }
+begin
+  db.transaction do |t|
+    add(3)
+    t.exec("insert into t values (4)")
+    puts all
+    puts (1..4).par_map { |i| db.query("select n from t").size }
+    raise "no"
+  end
+rescue => e
+  puts e
+end
+puts all
+
+# One inside of another only undoes what is its own.
+db.transaction do |t|
+  add(5)
+  begin
+    db.transaction do |u|
+      add(6)
+      u.transaction { |v| add(7) }
+      add(5)
+    end
+  rescue => e
+    puts e
+  end
+  add(8)
+end
+puts all
+
+begin
+  db.transaction do |t|
+    puts [1, 2].par_map { |i| db.transaction { |u| add(i + 20) } }
+  end
+rescue => e
+  puts e
+end
+# After an error, the next ones start again.
+puts db.transaction { |t| add(9) }, all
+
+other = sql.shared("sqlite::memory:")
+db.close
+puts sql.shared("sqlite::memory:") == other
+begin
+  other.query("select 1")
+rescue => e
+  puts e
+end
+db.transaction do |t|
+  count = 0
+  puts 1 / count
+end

@@ -102,6 +102,7 @@ pub struct Ctx {
     pub error: Option<Failure>,
     /// The line of the last error that was rescued.
     rescued: i64,
+    transactions: Vec<sql::Transaction>,
 }
 pub struct Failure {
     line: i64,
@@ -192,6 +193,7 @@ impl Ctx {
             buffers: vec![],
             error: None,
             rescued: 0,
+            transactions: vec![],
         }
     }
     #[inline]

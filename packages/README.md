@@ -18,6 +18,7 @@ a version, change it in its `lume.toml`, merge, and from the root of an updated 
 
 These have no repository of their own yet, so they are not in the index:
 
+- `packages/ar` saves structs as rows of a database, as Active Record.
 - `packages/mail` sends emails.
 - `packages/ftp` reads and writes files in an FTP server, with TLS.
 - `packages/csv` reads and writes CSV.

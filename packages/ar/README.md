@@ -1,0 +1,68 @@
+# ar
+
+Active Record for Lume: structs that know how to find and save their rows, in SQLite and
+PostgreSQL. It does not need a web.
+
+```ruby
+import ar
+
+struct Post
+  include ar.Model
+  id: Int = 0
+  title: String
+
+  # has_many
+  def comments -> ar.Many[Comment]
+    Comment.many("post_id", id)
+  end
+end
+
+struct Comment
+  include ar.Model
+  id: Int = 0
+  post_id: Int = 0
+  text: String
+
+  # belongs_to
+  def post -> Post?
+    Post.find(post_id)
+  end
+end
+
+ar.migrate([
+  "create table posts (id #{ar.id}, title text not null)",
+  "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
+])
+
+post = Post.new(title: "Hello").save              # with its new id
+post.comments.create(Comment.new(text: "First"))  # puts post_id itself
+post.comments.count
+Post.where("title like $1 order by id", "H%")     # [Post]
+post.delete
+```
+
+- **The database** is the one of `DATABASE_URL`, such as `sqlite:blog.db` or
+  `postgres://user@host/blog`, which is opened the first time. A model in another one says it
+  with `def self.database -> sql.Db`.
+- **The table** of `BlogPost` is `blog_posts`. With another name, `def self.table_name -> String`.
+- **The type** has `all`, `find`, `first`, `where`, `count`, `create` and `transaction`. The
+  conditions are SQL, and values go apart.
+- **Each value** has `save`, which gives it back as it was saved, and `delete`. `save` writes all
+  the fields, so the last one to save wins.
+- **`ar.Many`** has `all`, `find`, `first`, `where`, `count`, `empty?`, `create`, `delete_all`,
+  `each` and `map`, and never reaches the rows of others. Each call asks the database.
+- A list or a struct inside of another is a column of text with JSON.
+
+```ruby
+Post.transaction do
+  post = Post.new(title: "Both").save
+  post.comments.create(Comment.new(text: "or none"))
+end
+```
+
+An error undoes everything that the block did. One transaction inside of another only undoes
+what is its own.
+
+`ar.Table[Post].new(db, "posts")` does the same for a database that you give it, also with
+structs that are not models: `insert`, `update`, `delete`, `find`, `where`, and `insert_new`,
+which gives nil if a `unique` of the table refuses the row.

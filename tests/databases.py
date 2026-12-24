@@ -113,7 +113,11 @@ try:
         models = subprocess.run([LUME, "test", "tests/table.lume"], cwd="../packages/web", env=dict(os.environ, TEST_DATABASE=f"postgres://lume@/models?host={tmp}"), capture_output=True, text=True)
         if models.returncode or "5 passed" not in models.stdout:
             sys.exit(f"packages/web with PostgreSQL: {models.stdout}{models.stderr}")
-        # And a site that it generates.
+        subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", "records"], check=True)
+        records = subprocess.run([LUME, "test", "tests/model.lume"], cwd="../packages/ar", env=dict(os.environ, DATABASE_URL=f"postgres://lume@/records?host={tmp}"), capture_output=True, text=True)
+        if records.returncode or "4 passed" not in records.stdout:
+            sys.exit(f"packages/ar with PostgreSQL: {records.stdout}{records.stderr}")
+        # And a site that packages/web generates.
         web = os.path.abspath("../packages/web")
         for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"], ["generate", "accounts"], ["generate", "task", "name:String", "user:User"], ["generate", "step", "name:String", "done:Bool", "task:Task"]):
             subprocess.run([LUME, "run", f"{web}/src/main.lume", *args], cwd=tmp if args[0] == "new" else f"{tmp}/site", check=True, stdout=subprocess.DEVNULL)

@@ -37,6 +37,44 @@ Values always go apart from the text of the query, as `$1`, `$2`, so nobody can 
 
 `query` gives every row and `first` one, or `nil`. A row is a hash of strings, and `from_rows` turns them into a type of yours.
 
+## Transactions
+
+An error undoes what a transaction did. Everything that its block does with that database goes through it, also in the functions that it calls and in the tasks that it starts. `sql.shared` gives the same database for the same address, so nobody has to pass it around:
+
+```lume
+import sql
+
+def database -> sql.Db
+  sql.shared("sqlite::memory:")
+end
+
+def add(name: String)
+  database.exec("insert into names values ($1)", name)
+end
+
+database.script("create table names (name text not null)")
+begin
+  database.transaction do |t|
+    add("Ana")
+    raise "not today"
+  end
+rescue => e
+  puts e
+end
+puts database.query("select * from names").size
+```
+
+```output
+not today
+0
+```
+
+One inside of another only undoes what is its own.
+
+## Models
+
+The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record: with `include ar.Model`, a struct has `Post.all`, `Post.find(3)`, `post.save` and `post.comments`.
+
 ## The fields of a struct
 
 `to_row` is the other way: the values of a struct as text, without those that are `nil`. `fields` says which ones a type has, by their names. With both, a function can write the form, the table or the CSV of any struct, which is a `Record`:

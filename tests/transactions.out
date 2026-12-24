@@ -1,0 +1,15 @@
+true
+false
+2
+["1", "2", "3", "4"]
+[4, 4, 4, 4]
+no
+["1", "2"]
+sql: UNIQUE constraint failed: t.n
+["1", "2", "5", "8"]
+sql: a task that starts inside of a transaction cannot start another
+1
+["1", "2", "5", "8", "9"]
+false
+sql: the database is closed
+error: line 69: division by zero

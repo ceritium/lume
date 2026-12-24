@@ -30,6 +30,8 @@ struct Group {
     keep: bool,
     kept: Vec<(Vec<Chunk>, usize)>,
     failed: Option<Option<Failure>>,
+    /// Those that the caller is in.
+    transactions: Vec<crate::sql::Transaction>,
 }
 unsafe impl Send for Group {}
 struct State {
@@ -71,7 +73,7 @@ fn lock() -> MutexGuard<'static, State> {
 fn take(groups: &mut [Group], only: Option<u64>) -> Option<Piece> {
     let g = groups.iter_mut().find(|g| g.next < g.pieces && only.is_none_or(|id| g.id == id))?;
     let bound = |i: i64| (i as i128 * g.n as i128 / g.pieces as i128) as i64;
-    let piece = Piece { group: g.id, task: g.task, env: g.env, from: bound(g.next), to: bound(g.next + 1) };
+    let piece = Piece { group: g.id, task: g.task, env: g.env, from: bound(g.next), to: bound(g.next + 1), transactions: g.transactions.clone() };
     g.next += 1;
     Some(piece)
 }
@@ -122,16 +124,18 @@ struct Piece {
     env: *const u64,
     from: i64,
     to: i64,
+    transactions: Vec<crate::sql::Transaction>,
 }
 impl Piece {
-    fn run(&self) -> (i64, Ctx) {
+    fn run(&mut self) -> (i64, Ctx) {
         let mut ctx = Ctx::new();
+        ctx.transactions = std::mem::take(&mut self.transactions);
         let status = unsafe { (self.task)(&mut ctx, self.env, self.from, self.to) };
         (status, ctx)
     }
 }
 /// Runs it without the lock.
-fn run(state: MutexGuard<'static, State>, p: Piece) -> MutexGuard<'static, State> {
+fn run(state: MutexGuard<'static, State>, mut p: Piece) -> MutexGuard<'static, State> {
     drop(state);
     let (status, ctx) = p.run();
     let mut state = lock();
@@ -180,14 +184,14 @@ pub(crate) fn parallel(ctx: &mut Ctx, n: i64, task: Task, env: *const u64, singl
     static LAST: AtomicU64 = AtomicU64::new(0);
     let id = LAST.fetch_add(1, Ordering::Relaxed);
     let depth = DEPTH.replace(DEPTH.get() + 1);
-    let group = Group { id, task, env, n, pieces, next: 0, left: pieces, keep, kept: vec![], failed: None };
+    let group = Group { id, task, env, n, pieces, next: 0, left: pieces, keep, kept: vec![], failed: None, transactions: crate::sql::inherited(&ctx.transactions) };
     OWN.with_borrow_mut(|own| own.push(group));
     let own = || depth > DEEP && !FREE.load(Ordering::Relaxed);
     let mut group = None;
     // The groups of the tasks that a piece starts have ended when it does, so this
     // is the last one, unless some task had to share them all.
     while own() {
-        let Some(piece) = OWN.with_borrow_mut(|own| take(own, Some(id))) else {
+        let Some(mut piece) = OWN.with_borrow_mut(|own| take(own, Some(id))) else {
             group = OWN.with_borrow_mut(|own| own.pop_if(|g| g.id == id));
             break;
         };

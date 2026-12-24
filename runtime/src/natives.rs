@@ -581,8 +581,18 @@ natives! {
         match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }
     }
     rt_n_sql_close(c) { crate::sql::close(c.int(0)); 0 }
+    rt_n_sql_shared(c) {
+        let id = crate::sql::shared(c.str(0));
+        match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }
+    }
+    rt_n_sql_enter(c) { let (pool, pinned) = (c.int(0), c.int(1)); crate::sql::enter(c.ctx, pool, pinned); 0 }
+    rt_n_sql_leave(c) { crate::sql::leave(c.ctx); 0 }
+    rt_n_sql_inside(c) {
+        let id = crate::sql::inside(c.ctx, c.int(0));
+        match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }
+    }
     rt_n_sql_script(c) {
-        let done = crate::sql::script(c.int(0), c.str(1));
+        let done = crate::sql::script(c.ctx, c.int(0), c.str(1));
         match crate::sql::answer(&mut c, done) { Ok(()) => 0, Err(e) => e }
     }
     rt_n_sql_query(c) {

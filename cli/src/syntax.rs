@@ -394,6 +394,8 @@ pub struct File {
     pub structs: Vec<StructDef>,
     /// Their lines and names. Their methods are in `defs`.
     pub interfaces: Vec<(u32, String)>,
+    /// The interfaces that include Record.
+    pub records: Vec<String>,
     pub defs: Vec<Def>,
     pub main: Body,
     pub requires: Vec<(u32, String)>,
@@ -874,10 +876,14 @@ impl Parser {
         let name = self.constant("a name for the interface")?;
         let before = file.defs.len();
         self.end_of_statement()?;
+        let mut includes = vec![];
         loop {
             self.newlines();
             if self.kw("end") {
                 break;
+            }
+            if self.include(&mut includes)? {
+                continue;
             }
             if !self.kw("def") {
                 return self.unexpected("the first line of a method or 'end'");
@@ -888,9 +894,6 @@ impl Parser {
             self.newlines();
             // Without a body, what comes next is another method or the end of the interface.
             if !self.is_kw("def") && !self.is_kw("end") {
-                if d.on_type {
-                    return err(d.line, "an interface can only give methods of values, not of the type");
-                }
                 d.body = Some(self.body(&["end"])?);
                 self.next();
                 self.end_of_statement()?;
@@ -901,6 +904,12 @@ impl Parser {
         }
         if file.defs.len() == before {
             return err(line, format!("interface {name} needs at least one method"));
+        }
+        if let Some(i) = includes.iter().find(|i| i.name != "Record") {
+            return err(i.line, format!("an interface can only include Record, which asks for a struct that can be JSON, and not {}", i.name));
+        }
+        if !includes.is_empty() {
+            file.records.push(name.clone());
         }
         file.interfaces.push((line, name));
         Ok(())
