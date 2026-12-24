@@ -39,7 +39,7 @@ Values always go apart from the text of the query, as `$1`, `$2`, so nobody can 
 
 ## The fields of a struct
 
-`to_row` is the other way: the values of a struct as text, without those that are `nil`. `fields` says which ones a type has. With both, a function can write the form, the table or the CSV of any struct, which is a `Record`:
+`to_row` is the other way: the values of a struct as text, without those that are `nil`. `fields` says which ones a type has, by their names. With both, a function can write the form, the table or the CSV of any struct, which is a `Record`:
 
 ```lume
 struct Note
@@ -50,15 +50,15 @@ end
 
 def lines(record: Record) -> [String]
   row = record.to_row
-  Record.fields.map { |f| "#{f.name} (#{f.type}): #{row[f.name] || "nothing"}" }
+  Record.fields.map { |name, f| "#{name} (#{f.type}): #{row[name] || "nothing"}" }
 end
 
-puts Note.fields[2]
+puts Note.fields["price"]
 puts lines(Note.new(3, "milk", nil))
 ```
 
 ```output
-{name: "price", type: "Float", optional: true}
+{type: "Float", optional: true}
 ["id (Int): 3", "text (String): milk", "price (Float): nothing"]
 ```
 

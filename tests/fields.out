@@ -1,11 +1,14 @@
-{name: "id", type: "Int", optional: false}
-{name: "text", type: "String", optional: false}
-{name: "price", type: "Float", optional: true}
-{name: "done", type: "Bool", optional: false}
-{name: "tags", type: "[String]", optional: false}
-{name: "place", type: "Place", optional: true}
-{name: "color", type: "Color", optional: false}
-{name: "fields", type: "Int", optional: false}
+id {type: "Int", optional: false}
+text {type: "String", optional: false}
+price {type: "Float", optional: true}
+done {type: "Bool", optional: false}
+tags {type: "[String]", optional: false}
+place {type: "Place", optional: true}
+color {type: "Color", optional: false}
+fields {type: "Int", optional: false}
+{type: "Float", optional: true}
+nil
+["id", "text", "price", "done", "tags", "place", "color", "fields"]
 {"id" => "1", "text" => "añ\"o", "price" => "2.0", "done" => "1", "tags" => "[\"a\",\"b\"]", "place" => "{\"city\":\"Vigo\"}", "color" => "{\"type\":\"Custom\",\"code\":3}", "fields" => "7"}
 {"id" => "-2", "text" => "", "done" => "0", "tags" => "[]", "color" => "\"Red\"", "fields" => "7"}
 true
@@ -15,7 +18,7 @@ id:Int=1 text:String=añ"o price:Float?=2.0 done:Bool=1 tags:[String]=["a","b"] 
 city:String=A Coruña
 0
 true
-[{name: "one", type: "Int", optional: false}, {name: "other", type: "Int", optional: true}]
+{"one" => {type: "Int", optional: false}, "other" => {type: "Int", optional: true}}
 {"one" => "3"}
 mine
 5

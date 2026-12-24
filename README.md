@@ -358,7 +358,7 @@ that are nil. So a function can write a form or a table for any `Record`:
 
     def lines(record: Record) -> [String]
       row = record.to_row
-      Record.fields.map { |f| "#{f.name} (#{f.type}): #{row[f.name] || "nothing"}" }
+      Record.fields.map { |name, f| "#{name} (#{f.type}): #{row[name] || "nothing"}" }
     end
 
 A constant has its whole name in capitals, and any function of any file sees it. Its value is

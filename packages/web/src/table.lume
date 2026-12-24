@@ -45,19 +45,19 @@ struct Table[Record]
 
   def add(record: Record, ending: String) -> {String => String}?
     row = record.to_row
-    fields = Record.fields.select { |f| f.name != "id" || row["id"] != "0" }
-    names = fields.map(&.name)
+    fields = Record.fields.select { |name, f| name != "id" || row["id"] != "0" }
+    names = fields.keys
     places = (1..names.size).map { |i| "$#{i}" }
-    values = fields.map { |f| value_of(f.type, row[f.name]) }
+    values = fields.map { |name, f| value_of(f.type, row[name]) }
     db.first("insert into #{quoted(name)} (#{names.map { |c| quoted(c) }.join(", ")}) values (#{places.join(", ")})#{ending} returning *", *values)
   end
 
   # Writes all the fields. False if the row is not there any more.
   def update(record: Record) -> Bool
     row = record.to_row
-    fields = Record.fields.select { |f| f.name != "id" }
-    names = fields.map(&.name)
-    values = fields.map { |f| value_of(f.type, row[f.name]) }
+    fields = Record.fields.select { |name, f| name != "id" }
+    names = fields.keys
+    values = fields.map { |name, f| value_of(f.type, row[name]) }
     id = row["id"] || raise("#{name}: only a struct with an id can be updated")
     values.push!(value_of("Int", id))
     sets = (1..names.size).map { |i| "#{quoted(names[i - 1])} = $#{i}" }

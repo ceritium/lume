@@ -2725,7 +2725,7 @@ impl<'a> Checker<'a> {
         all.extend(self.args(line, n.name, "", &params, args, false, &mut Types::new())?);
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
     }
-    /// The name and the type of each field.
+    /// The type of each field, by its name.
     fn fields(&mut self, line: u32, of: &Ty) -> Res<TExpr> {
         let fields = match of {
             Ty::Struct(_, fields) => &fields[..],
@@ -2737,13 +2737,13 @@ impl<'a> Checker<'a> {
         let text = |s: String| Kind::Str(vec![StrPart::Lit(s)]);
         let one = |(name, ty): &(Option<String>, Ty)| {
             let (ty, optional) = if let Ty::Opt(t) = ty { (&**t, true) } else { (ty, false) };
-            let parts = vec![named("name", text(name.clone().unwrap_or_default())), named("type", text(ty.to_string())), named("optional", Kind::Bool(optional))];
-            Expr { line, kind: Kind::Tuple(parts) }
+            let parts = vec![named("type", text(ty.to_string())), named("optional", Kind::Bool(optional))];
+            (Expr { line, kind: text(name.clone().unwrap_or_default()) }, Expr { line, kind: Kind::Tuple(parts) })
         };
-        let list = Expr { line, kind: Kind::Array(fields.iter().map(one).collect()) };
-        let parts = [("name", Ty::Str), ("type", Ty::Str), ("optional", Ty::Bool)];
+        let all = Expr { line, kind: Kind::Hash(fields.iter().map(one).collect()) };
+        let parts = [("type", Ty::Str), ("optional", Ty::Bool)];
         let each = Ty::Tuple(parts.into_iter().map(|(n, t)| (Some(n.to_string()), t)).collect());
-        self.expr(&list, Some(&Ty::Array(bx2(each))))
+        self.expr(&all, Some(&Ty::Hash(bx2(Ty::Str), bx2(each))))
     }
     fn convert(&mut self, line: u32, name: &str, ty: Ty, from: &Expr) -> Res<TExpr> {
         if let Some(bad) = no_json(&ty, &mut vec![]) {

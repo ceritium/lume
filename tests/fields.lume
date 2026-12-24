@@ -46,14 +46,15 @@ end
 
 def inputs(record: Record) -> String
   row = record.to_row
-  Record.fields.map { |f| "#{f.name}:#{f.type}#{if f.optional then "?" else "" end}=#{row[f.name] || "-"}" }.join(" ")
+  Record.fields.map { |name, f| "#{name}:#{f.type}#{if f.optional then "?" else "" end}=#{row[name] || "-"}" }.join(" ")
 end
 
 def copy(record: Record) -> Record
   Record.from_row(record.to_row)
 end
 
-Note.fields.each { |f| puts f }
+Note.fields.each { |name, f| puts "#{name} #{f}" }
+puts Note.fields["price"], Note.fields["nope"], Note.fields.keys
 full = Note.new(1, "añ\"o", 2.0, true, ["a", "b"], Place.new("Vigo"), Color.Custom(3))
 bare = Note.new(-2, "", nil, false, [], nil, Color.Red)
 puts full.to_row
