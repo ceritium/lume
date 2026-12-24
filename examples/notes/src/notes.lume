@@ -1,0 +1,11 @@
+require "./accounts"
+import ar
+
+struct Note
+  include ar.Model
+  id: Int = 0
+  ar.belongs_to user: User
+  #=> user_id: Int = 0
+  #=> def user -> User?
+  text: String
+end

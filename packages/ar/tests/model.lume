@@ -116,6 +116,13 @@ test "transactions reach every model" do
   assert Post.transaction { Post.new(title: "kept").save }.id > 0
 end
 
+test "rows that cannot repeat, and orders" do
+  ar.database.script("create unique index titles on posts (title)")
+  assert Post.create_new(Post.new(title: "only")) != nil
+  assert Post.create_new(Post.new(title: "only")) == nil
+  assert Post.all(order: "id desc").first == Post.where("title = $1", "only").first
+end
+
 test "names of tables" do
   assert Comment.table_name == "comments"
   assert BlogEntry.table_name == "diary"

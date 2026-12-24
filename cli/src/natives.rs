@@ -123,6 +123,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "sql_pin", &["Int"], "Int", "rt_n_sql_pin"),
     n("Runtime", "sql_close", &["Int"], "Nil", "rt_n_sql_close"),
     n("Runtime", "sql_shared", &["String"], "Int", "rt_n_sql_shared"),
+    n("Runtime", "sql_main", &["Int"], "Int", "rt_n_sql_main"),
     n("Runtime", "sql_enter", &["Int", "Int"], "Nil", "rt_n_sql_enter"),
     n("Runtime", "sql_leave", &[], "Nil", "rt_n_sql_leave"),
     n("Runtime", "sql_inside", &["Int"], "Int", "rt_n_sql_inside"),

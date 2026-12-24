@@ -44,7 +44,12 @@ def add_resource(r: Resource)
     "tests/support/ask.lume" => helper,
   }
   parent = r.parent
+  if r.owned
+    changes["src/models/user.lume"] = with_many(File.read("src/models/user.lume"), "User", r, "src/models/user.lume")
+  end
   if parent
+    model = "src/models/#{parent.row}.lume"
+    changes[model] = with_many(File.read(model), parent.type, r, model)
     file = "src/routes/#{parent.rows}.lume"
     page = "src/views/#{parent.rows}/show.html.elume"
     changes[file] = with_routes(File.read(file), "./#{r.rows}", child_routes(r, parent), file)

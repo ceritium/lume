@@ -155,7 +155,7 @@ impl Console {
         // Nothing is installed unless the whole program still type checks.
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
         let (all, main) = check::check(&prog, &body, &globals, true)?;
-        let funcs: BTreeMap<_, _> = all.iter().filter(|f| !f.1.sig.open()).collect();
+        let funcs: BTreeMap<_, _> = all.iter().filter(|f| !f.1.open).collect();
         // Their values are inside of the functions that use them.
         let constant_changed = prog.constants.iter().any(|(n, c)| self.prog.constants.get(n).is_some_and(|old| old != c));
         let signature_changed = constant_changed
@@ -202,7 +202,7 @@ impl Console {
         for name in defined.iter().filter(|n| !self.quiet && !self.prog.defs[*n].is_default() && !n.starts_with(syntax::RENDER) && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
             // Of a function with many versions, the one for any type.
             let mine = || all.values().filter(|f| f.def == *name);
-            if let Some(f) = mine().find(|f| f.sig.open()).or(mine().next()) {
+            if let Some(f) = mine().find(|f| f.open).or(mine().next()) {
                 say(format!("=> {}", describe(name, &f.sig)));
             }
         }

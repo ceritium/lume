@@ -200,7 +200,8 @@ so that a site is a single file:
     db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
     db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
 
-`sql.shared(address)` always gives the same database, so it does not have to be a parameter, and
+`sql.connect(address)` opens the database of the program when it starts, and `sql.main` gives it
+anywhere, so it does not have to be a parameter. `sql.shared(address)` does the same for others, and
 what a function does inside of `db.transaction` goes through the transaction, whoever opened it.
 
 Types convert to JSON and from it, and also from the rows of a query:
@@ -491,8 +492,9 @@ generate note title:String text:Text` adds a table with its pages and its test.
 `lume touches` lists the functions that reach outside of the program, with the first call that
 leads there, and what each package can reach. The rest only compute:
 
-    src/routes.lume:59  add  databases (web.Table.insert), files (notes)
-    package web  databases, files
+    src/routes.lume:59  add  databases (ar.Table.insert), files (notes)
+    package ar  databases, environment
+    package web  files
 
 There are no options. As in gofmt, you decide where lines end, and the rest is
 decided: indentation, spaces, a blank line around each definition, comments side by

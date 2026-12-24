@@ -1,24 +1,23 @@
+require "./notes"
+import ar
 import crypto
-import sql
-import web
 
 struct User
-  id: Int
+  include ar.Model
+  id: Int = 0
   name: String
   password: String
-end
-
-def users(db: sql.Db) -> web.Table[User]
-  web.Table[User].new(db, "users")
+  ar.has_many notes: Note
+  #=> def notes -> ar.Many[Note]
 end
 
 # Nothing if somebody has that name.
-def sign_up(db: sql.Db, name: String, password: String) -> User?
-  users(db).insert_new(User.new(0, name, crypto.hash_password(password)))
+def sign_up(name: String, password: String) -> User?
+  User.create_new(User.new(name: name, password: crypto.hash_password(password)))
 end
 
-def log_in(db: sql.Db, name: String, password: String) -> User?
-  user = users(db).first("name = $1", name)
+def log_in(name: String, password: String) -> User?
+  user = User.first("name = $1", name)
   if user
     return user if crypto.password?(password, user.password)
   else

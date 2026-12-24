@@ -12,7 +12,7 @@ pub fn compile_file<M: Module>(be: &mut Backend<M>, path: &Path, src: &str, file
     let mut prog = Program::default();
     let body = files.main(src, path.parent().unwrap_or(Path::new("")), &mut prog)?;
     let (funcs, main) = check::check(&prog, &body, &[], false)?;
-    for (name, f) in funcs.iter().filter(|f| !f.1.sig.open()) {
+    for (name, f) in funcs.iter().filter(|f| !f.1.open) {
         be.funcs.insert(name.clone(), (Callee::Direct(None), f.sig.clone()));
     }
     let id = be.declare("main", &main.sig);

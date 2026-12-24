@@ -179,4 +179,17 @@ LIMIT = 10
 double_limit
 LIMIT = "text"
 LIMIT
+interface Counted
+def self.many -> Int
+2
+end
+def self.twice -> Int
+Counted.many * 2
+end
+end
+struct Pouch
+include Counted
+size: Int
+end
+Pouch.twice
 :quit

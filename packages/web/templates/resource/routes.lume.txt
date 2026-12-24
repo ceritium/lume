@@ -28,16 +28,13 @@ def save_ROW(c: web.ContextPARAMS, id: Int?) -> http.Response
   end
   ROW, form = read_ROW(c.form, id || 0GIVEN)
   return c.html(render("../views/ROWS/form", c: cVIEW, id: id || 0, form: form), 422) if !form.ok?
-  if id
-    ROWS(c.db).update(ROW)
-  else
-    ROW = ROWS(c.db).insert(ROW)
-  end
+  ROW = ROW.save
   c.redirect("PATH/#{ROW.id}", notice: "Saved")
 end
 
 def delete_ROW(c: web.ContextPARAMS, id: Int) -> http.Response
-  return c.not_found if FIND == nil
-  ROWS(c.db).delete(id)
+  ROW = FIND
+  return c.not_found if ROW == nil
+  ROW.delete
   c.redirect("PATH", notice: "Deleted")
 end

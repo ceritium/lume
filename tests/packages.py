@@ -69,6 +69,11 @@ expect("only declared packages", lume("run", ok=False), "unknown package 'words'
 shutil.copytree("../packages/web", f"{tmp}/web")
 write("index/packages/web.toml", f'git = "{url("web")}"\n')
 commit("index")
+shutil.copytree("../packages/ar", f"{tmp}/ar")
+write("index/packages/ar.toml", f'git = "{url("ar")}"\n')
+commit("index")
+commit("ar")
+run("git", "tag", "v" + read("ar/lume.toml").split('version = "')[1].split('"')[0], cwd="ar")
 version = read("web/lume.toml").split('version = "')[1].split('"')[0]
 def tag_web(version):
     commit("web")
@@ -79,11 +84,12 @@ expect("unknown command", lume("exec", "nope", cwd="x", ok=False), "there is no 
 expect("new site", lume("exec", "web", "new", "blog", cwd="x"), "Created blog")
 if os.path.exists(f"{tmp}/x/lume.lock"):
     sys.exit("lume exec left a lock outside of a project")
-expect("version of the site", read("x/blog/lume.toml"), f'web = "{version}"')
+expect("version of the site", read("x/blog/lume.toml"), 'web = "0.2"')
 expect("resource", lume("exec", "web", "generate", "blog_post", "title:String", "text:Text", "order:Int", "price:Float", "public:Bool", cwd="x/blog"), "http://localhost:3000/blog_posts")
 expect("accounts", lume("exec", "web", "generate", "accounts", cwd="x/blog"), "The resources now ask for an account")
 lume("exec", "web", "generate", "box", "open:Bool", cwd="x/blog")
 expect("owned", lume("exec", "web", "generate", "reply", "text:Text", "blog_post:BlogPost", "user:User", cwd="x/blog"), "Each user only sees their own.")
+expect("relations", read("x/blog/src/models/blog_post.lume"), "  ar.has_many replies: Reply\n  #=> def replies -> ar.Many[Reply]\nend")
 expect("nested twice", lume("exec", "web", "generate", "vote", "up:Bool", "reply:Reply", cwd="x/blog"), "the page of a reply")
 expect("two parents", lume("exec", "web", "generate", "y", "a:Int", "box:Box", "reply:Reply", cwd="x/blog", ok=False), "can belong to one other")
 for name in ("edit", "int", "string"):
@@ -104,7 +110,7 @@ if read("x/blog/src/routes.lume") != before:
 expect("style of the site", lume("fmt", "--check", cwd="x/blog") + "ok", "ok")
 if (tests := lume("test", cwd="x/blog")).count("1 passed") != 7 or "4 passed" not in tests:
     sys.exit(f"tests of the site:\n{tests}")
-expect("console of the site", run("sh", "-c", f"echo 'blog_posts(db).count' | {LUME} console", cwd="x/blog"), "=> 0\n")
+expect("console of the site", run("sh", "-c", f"echo 'BlogPost.count' | {LUME} console", cwd="x/blog"), "=> 0\n")
 # Through a link, as when it is installed in a folder of the PATH.
 os.symlink(LUME, f"{tmp}/x/lume")
 expect("build with a link", run(f"{tmp}/x/lume", "build", cwd="x/blog"), "Built build/blog")

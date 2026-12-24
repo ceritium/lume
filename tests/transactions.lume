@@ -64,6 +64,8 @@ begin
 rescue => e
   puts e
 end
+sql.connect("sqlite::memory:").script("create table kept (n integer)")
+puts sql.main.exec("insert into kept values (1)"), sql.main == sql.shared("sqlite::memory:")
 db.transaction do |t|
   count = 0
   puts 1 / count

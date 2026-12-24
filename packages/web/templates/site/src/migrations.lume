@@ -1,8 +1,7 @@
-import sql
-import web
+import ar
 
 # Each one runs once, in this order: add yours at the end, and do not change those that ran.
-def migrations(db: sql.Db) -> [String]
+def migrations -> [String]
   [
   ]
 end

@@ -1,11 +1,11 @@
 require "../src/routes"
+import ar
 import http
-import sql
 import web
 
-db = sql.open("sqlite::memory:")
-db.migrate(migrations)
-app = web.app(db, assets: http.embed("../public"))
+ar.connect("sqlite::memory:")
+ar.migrate(migrations)
+app = web.app(assets: http.embed("../public"))
 ana = {"user" => "1"}
 eva = {"user" => "2"}
 

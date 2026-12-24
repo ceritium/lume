@@ -21,8 +21,9 @@ interface Model
     Table[Model].new(Model.database, Model.table_name)
   end
 
-  def self.all -> [Model]
-    Model.table.all
+  # `order` is SQL from the program: Post.all(order: "id desc")
+  def self.all(order: String = "id") -> [Model]
+    Model.table.where("1 = 1 order by #{order}")
   end
 
   # SQL with the values apart, which can end with an order: where("price > $1 order by id", 3)
@@ -45,6 +46,11 @@ interface Model
   # Gives it back as it was saved, with its id.
   def self.create(record: Model) -> Model
     Model.table.insert(record)
+  end
+
+  # Nothing if there is one that a `unique` of the table does not allow to repeat.
+  def self.create_new(record: Model) -> Model?
+    Model.table.insert_new(record)
   end
 
   # The rows whose column `key` is `id`, for a method such as `comments` of a post.
@@ -71,10 +77,14 @@ interface Model
   end
 end
 
-# The one that DATABASE_URL says, such as sqlite:blog.db or postgres://user@host/name. It
-# is opened the first time.
+# Says where the tables are, when the program starts: sqlite:blog.db or
+# postgres://user@host/name. Without it, DATABASE_URL does.
+def connect(address: String) -> sql.Db
+  sql.connect(address)
+end
+
 def database -> sql.Db
-  sql.shared(env("DATABASE_URL") || raise("DATABASE_URL is missing, for example sqlite:site.db"))
+  sql.main
 end
 
 # Runs the steps that the database does not have yet. Only add new ones at the end.

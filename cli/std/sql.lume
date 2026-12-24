@@ -120,6 +120,21 @@ def shared(address: String) -> Db
   Db.new(Runtime.sql_shared(address), !address.starts_with?("sqlite:"))
 end
 
+# Opens the database of the program, which `main` gives from then on. Once, when it starts.
+def connect(address: String) -> Db
+  db = shared(address)
+  # Negative for PostgreSQL.
+  Runtime.sql_main(if db.postgres then -db.id else db.id end)
+  db
+end
+
+# The one of `connect` or, without it, the one that DATABASE_URL says.
+def main -> Db
+  id = Runtime.sql_main(0)
+  return connect(env("DATABASE_URL") || raise("there is no database: use connect, or DATABASE_URL, for example sqlite:site.db")) if id == 0
+  Db.new(id.abs, id < 0)
+end
+
 # The address is sqlite:path, sqlite::memory: or postgres://user@host/name.
 def open(address: String) -> Db
   Db.new(Runtime.sql_open(address), !address.starts_with?("sqlite:"))

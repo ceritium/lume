@@ -41,6 +41,8 @@ pub fn is_standard(name: &str) -> bool {
 pub struct Loader {
     /// Names to show in errors. The first one is the main file or the console.
     pub names: Vec<String>,
+    /// The main file, if others can require it too.
+    pub entry: Option<PathBuf>,
     ids: HashMap<PathBuf, u32>,
     /// The file that each package starts with.
     loaded: HashMap<String, u32>,
@@ -157,6 +159,7 @@ impl Loader {
             self.names.push(String::new());
         }
         self.ids.clear();
+        self.ids.extend(self.entry.iter().filter_map(|p| Some((p.canonicalize().ok()?, 0))));
         prog.added.clear();
         prog.added_types.clear();
         let mut file = parse(src, 0, &dir.display().to_string())?;

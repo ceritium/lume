@@ -1,4 +1,5 @@
 require "./support/ask"
+import ar
 import http
 import web
 
@@ -32,7 +33,7 @@ test "a session ends" do
   assert send(app, "/account/logout", {}, session).status == 303
   assert !welcome?(app, session)
   old = visitor(app)
-  app.db.exec("update sessions set expires = 1")
+  ar.database.exec("update sessions set expires = 1")
   assert !welcome?(app, old)
 end
 
