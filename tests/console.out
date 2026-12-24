@@ -74,3 +74,9 @@ error: line 1: Box already exists with other fields; restart the console to chan
 => 10
 => 4
 => (Int -> Int)
+=> Doubled#twice() -> Int
+=> Crate#twice() -> Int
+=> 8
+=> Doubled#twice() -> Int
+=> Crate#twice() -> Int
+=> 800

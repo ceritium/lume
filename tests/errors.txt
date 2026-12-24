@@ -174,7 +174,7 @@ def f(a: Int = "x")\nend~line 1: expected Int, found String
 def f(a: Int, b: Int = a)\nend~unknown name 'a'
 x = 1\ndef f(a: Int = x)\nend\nf~line 2: unknown name 'x'
 def f(a: Int = 1, b: Int)\nend\nf(3)~f is missing 'b: Int'
-interface A\ndef f(a: Int = 1)\nend~the methods of an interface cannot have default values
+interface A\ndef f(a: Int = 1)\nend~the methods of an interface without a body cannot have default values
 def f(a: T? = nil)\nend\nf~nothing in this call to f says what T is
 def f(a: Int = 1 / 0)\nend\nf~error: line 1: division by zero
 import http\nhttp.serve(0, "h", 1, 2, 3) { |r| http.text("") }~http.serve takes 4 arguments, found 5
@@ -236,3 +236,11 @@ puts 0x~line 1: 0x is not a number
 puts 0b12~line 1: 0b12 is not a number
 puts 0xffffffffffffffffff~line 1: 0xffffffffffffffffff does not fit in Int
 puts "a\\d"~line 1: \d is not valid in a string; for a \ write \\
+interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\nend~line 8: A cannot be Priced: A has no method 'price'
+interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\ninclude Priced\nprice: Float\nend~line 9: Priced is already included
+interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\nprice: Float\nend\ndef f(x: Priced) -> Float\nx.tax\nend\nf(A.new(1.0))~line 13: A cannot be Priced: A has no method 'tax' (write include Priced in A to have it)
+interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\nprice: Float\ndef tax -> Int\n1\nend\nend~line 8: A cannot be Priced: 'tax' has to return Float, and it returns Int
+interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\ninterface Q\ndef tax -> Float\n1.0\nend\nend\nstruct A\ninclude Priced\ninclude Q\nprice: Float\nend~line 14: Priced and Q both have 'tax': write one in A
+struct B\nx: Int\nend\nenum A\ninclude B\nC\nend~line 5: include needs an interface, and B is not one
+interface P\ndef price -> Float\ndef tax -> Float\ncost * 0.2\nend\nend~line 4: unknown name 'cost'
+interface Q\ndef self.make -> Int\n1\nend\nend~line 2: an interface can only give methods of values

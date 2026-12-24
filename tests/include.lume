@@ -1,0 +1,92 @@
+# An interface can give methods that use the ones it asks for.
+interface Priced
+  def price -> Float
+
+  # The signature of the next one goes on its own line, and the body after it.
+  def with_tax(rate: Float = 0.21) -> Float
+    price * (1.0 + rate)
+  end
+
+  def cheaper(other: Priced) -> Priced
+    best: Priced? = nil
+    best = if other.price < price then other else self end
+    best || self
+  end
+
+  def label -> String
+    "#{with_tax.round} euros"
+  end
+end
+
+interface Counter
+  def count -> Int
+  def add!(n: Int)
+
+  def twice!(n: Int)
+    add!(n)
+    add!(n)
+  end
+end
+
+struct Book
+  include Priced
+  title: String
+  price: Float
+
+  # Its own comes first.
+  def label -> String
+    "#{title}: #{with_tax(0.04)}"
+  end
+end
+
+enum Ticket
+  include Priced
+  Child
+  Adult(name: String)
+
+  def price -> Float
+    case self
+    when Child then 5.0
+    when Adult(_) then 10.0
+    end
+  end
+end
+
+struct Basket[T]
+  include Counter
+  include Priced
+  items: [T]
+  count: Int = 0
+
+  def add!(n: Int)
+    self.count += n
+  end
+
+  def price -> Float
+    count.to_f * 2.0
+  end
+end
+
+# A field with that name is not an include.
+struct Options
+  include: Int
+end
+
+def total(list: [Priced]) -> Float
+  list.map { |x| x.with_tax(0.5) }.sum
+end
+
+book = Book.new("Emma", 10.0)
+puts book.with_tax
+puts book.label
+puts book.cheaper(Book.new("Ulises", 8.0))
+puts Ticket.Child.label
+puts Ticket.Adult("Ana").cheaper(Ticket.Child)
+puts total([book, book])
+puts total([Ticket.Child])
+basket = Basket.new(["a"])
+basket.twice!(3)
+puts basket
+puts basket.with_tax
+puts basket.cheaper(Basket.new(["b"]))
+puts Options.new(include: 3)

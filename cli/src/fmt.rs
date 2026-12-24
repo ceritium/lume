@@ -227,7 +227,7 @@ fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
                     ends += usize::from(!close(items, &mut open, i));
                     continue;
                 }
-                "def" if open.last().is_some_and(|o| o.1 == Pair::Interface) => continue,
+                "def" if open.last().is_some_and(|o| o.1 == Pair::Interface) && !has_body(items, i) => continue,
                 "do" if before.is_some_and(|p| items[p].is("parallel")) => Pair::Body,
                 "do" => Pair::Block,
                 "case" => Pair::Case,
@@ -241,6 +241,18 @@ fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
         open.push((i, kind));
     }
     (open, ends)
+}
+/// Whether the method of an interface at `i` has a body: after its line there is something
+/// other than the next method or the end.
+fn has_body(items: &[Item], i: usize) -> bool {
+    let mut depth = 0;
+    for item in items[i + 1..].iter().filter(|i| !i.comment) {
+        if depth == 0 && item.breaks > 0 {
+            return !item.any(&["def", "end"]);
+        }
+        depth += i32::from(item.any(&["(", "[", "{"])) - i32::from(item.any(&[")", "]", "}"]));
+    }
+    false
 }
 fn close(items: &mut [Item], open: &mut Vec<(usize, Pair)>, i: usize) -> bool {
     let start = open.pop();
