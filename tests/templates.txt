@@ -38,3 +38,4 @@ a\n<%# locals: (a: Int) %>~2: the locals go before everything else
 <%= yield %>\n<%= render "t" %>~2: render 
 <title><%= render "t" %></title>~1: a template can only go where there can be tags
 <%= render "none" %>~1: cannot read 
+<p><%= time.now.unix %></p>~1: unknown name 'time': for the package, write import time in this file, or <% import time %> in a template

@@ -236,6 +236,9 @@ puts 0x~line 1: 0x is not a number
 puts 0b12~line 1: 0b12 is not a number
 puts 0xffffffffffffffffff~line 1: 0xffffffffffffffffff does not fit in Int
 puts "a\\d"~line 1: \d is not valid in a string; for a \ write \\
+puts time.now~line 1: unknown name 'time': for the package, write import time in this file
+raise "a", "b"~raise takes one value
+puts a: 3~the values of puts have no names
 interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\nend~line 8: A cannot be Priced: A has no method 'price'
 interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\ninclude Priced\nprice: Float\nend~line 9: Priced is already included
 interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\nprice: Float\nend\ndef f(x: Priced) -> Float\nx.tax\nend\nf(A.new(1.0))~line 13: A cannot be Priced: A has no method 'tax' (write include Priced in A to have it)

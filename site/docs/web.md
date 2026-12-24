@@ -88,6 +88,8 @@ http.serve(3000) { |req| handle(req) }
 http.html(render("views/hello", name: "Ana"))
 ```
 
+A template is a file as any other, so it has its own packages: `<% import time %>`.
+
 The compiler follows the HTML. A tag without its end, a local that is missing and a value that can be `nil` are errors with their line. It also escapes each value for the place where it is: text, attribute, address, `<script>` or `<style>`.
 
 ## Sessions and forms
