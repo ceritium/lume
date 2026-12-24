@@ -1,6 +1,6 @@
 """Talks to an HTTP server, in memory and as a binary, also with requests that
 are wrong or cut short."""
-import hashlib, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 LUME = "../target/release/lume"
 tmp = tempfile.mkdtemp(prefix="lume-http-")
 SOURCE = os.path.join(tmp, "server.lume")
@@ -24,6 +24,8 @@ def handle(req: http.Request, greeting: String) -> http.Response
       return http.text(file.path)
     end
     http.not_found
+  when "/long" then http.compressed(req) { http.text("ñandú " * 1000) }
+  when "/bytes" then http.bytes("image/png", req.bytes)
   when "/fail" then http.text("#{[1][req.query.size + 5]}")
   when "/split" then http.redirect("/a\\r\\nset-cookie: stolen=1")
   when "/status" then http.respond(1, "text/plain", "")
@@ -85,6 +87,13 @@ def check(port):
     expect("default", get(port, "/hello")[2], b"Hola you")
     expect("form", get(port, "/echo", "X-Test: t\r\nContent-Type: application/x-www-form-urlencoded\r\n", "POST", b"a=1&b=%C3%B1&a=2")[2],
            'POST {"a" => "2", "b" => "ñ"} 16 t'.encode())
+    long = "ñandú ".encode() * 1000
+    for accepts, packed in [("deflate, GZIP;q=0.5, br", True), ("br", False), ("gzip;q=0", False)]:
+        _, head, body = get(port, "/long", f"Accept-Encoding: {accepts}\r\n")
+        expect("gzip " + accepts, ("content-encoding: gzip" in head, "vary: accept-encoding" in head), (packed, True))
+        expect("text with " + accepts, gzip.decompress(body) if packed else body, long)
+    expect("bytes", get(port, "/bytes", "", "POST", bytes(range(256)))[2], bytes(range(256)))
+    expect("text as bytes", get(port, "/bytes", "", "POST", b"abc")[2], b"abc")
     photo = bytes(range(256)) * 2000 + b"\r\n--b\r\n"
     sent = multipart((b'name="a"', "ñ\r\n".encode()), (b'name="f"; filename="../x.png"\r\nContent-Type: image/png', photo),
                      (b'name="f"; filename="empty"', b""), (b'name="none"; filename=""', b""))
@@ -153,8 +162,8 @@ for command in [[lume, "run", SOURCE], [binary]]:
     log = server.stderr.read()
     expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 5)
     expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
-    expect("line inside of a middleware", 'error: GET "/broken": line 41: index 3' in log, True)
-    expect("line of the error", 'error: GET "/fail": line 15: index 5 out of bounds for array of size 1' in log, True)
+    expect("line inside of a middleware", 'error: GET "/broken": line 43: index 3' in log, True)
+    expect("line of the error", 'error: GET "/fail": line 17: index 5 out of bounds for array of size 1' in log, True)
 # The limits of each program: what is in memory and what goes to files.
 with open(SOURCE, "w") as f:
     f.write("""import http

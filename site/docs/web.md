@@ -149,4 +149,6 @@ puts res.status
 puts res.body if res.ok?
 ```
 
+`res.bytes` has a body that is not text, such as an image, and `http.download` puts it in a file.
+
 A status such as 404 is not an error. No answer, or a certificate that is not valid, is.

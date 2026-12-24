@@ -238,6 +238,9 @@ arrive. A server can change both:
 
     http.serve(3000, max_body: 100_000, max_upload: 2_000_000_000) { |req| ... }
 
+`http.bytes("image/png", data)` answers with what is not text, `req.bytes` receives it, and
+`http.compressed(req) { ... }` sends text with gzip to those who can read it.
+
 The same package makes requests, also with HTTPS:
 
     res = http.get("https://api.example.com/orders", {"accept" => "application/json"})
@@ -245,6 +248,7 @@ The same package makes requests, also with HTTPS:
     http.post(url, order.to_json, {"content-type" => "application/json"}, timeout: 5.0)
     http.download("https://example.com/photo.png", "photo.png", max: 5_000_000)
     http.upload("https://example.com/files/photo.png", "photo.png")      # with PUT
+    logo = http.get("https://example.com/logo.png").bytes
 
 `max` is the largest body that it accepts, in bytes. `http.sniff("photo.png")` is what a
 file is by its first bytes, such as `image/png`: what others say of their files can be false.
@@ -448,8 +452,7 @@ files, databases, network or time zones.
 ## Not there yet
 
 - Channels, interfaces outside of parameters.
-- The HTTP client has no HTTP/2 or compression.
-  The text that it receives has to be UTF-8.
+- The HTTP client has no HTTP/2, and text that is not UTF-8 is only bytes.
 - `parallel` blocks may only contain spawns.
 - Tasks cannot share data that changes, so a server keeps it in a database.
 - The console never frees replaced functions or values of its variables.

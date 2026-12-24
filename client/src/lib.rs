@@ -376,7 +376,7 @@ fn save(from: &mut impl BufRead, head: &Head, path: &str, max: u64) -> std::io::
 struct Request<'a> {
     verb: &'a str,
     url: &'a str,
-    data: &'a str,
+    data: &'a [u8],
     /// A file to send instead of `data`, if it is not empty.
     upload: &'a str,
     /// Names and values.
@@ -388,8 +388,9 @@ struct Request<'a> {
     max: i64,
 }
 
-/// The status, the body and the file of the response, and then its headers.
-fn request(r: Request) -> Result<Vec<String>, String> {
+/// The status, the body and the file of the response, and then its headers. And the body
+/// again as it is, when it is not text.
+fn request(r: Request) -> Result<(Vec<String>, Vec<u8>), String> {
     let Request { verb, url, data, upload, headers, timeout, path, max } = r;
     let max = u64::try_from(max).unwrap_or(u64::MAX);
     let url = parse(url)?;
@@ -410,10 +411,15 @@ fn request(r: Request) -> Result<Vec<String>, String> {
         }
         given.push(name);
     }
+    // Who asks for a format wants it as it is, and so does a file.
+    let unpack = path.is_empty() && !given.iter().any(|g| g == "accept-encoding" || g == "range");
     for (name, value) in [("host", url.authority.as_str()), ("accept", "*/*"), ("user-agent", "lume")] {
         if !given.iter().any(|g| g == name) {
             text += &format!("{name}: {value}\r\n");
         }
+    }
+    if unpack {
+        text += "accept-encoding: gzip\r\n";
     }
     let unreadable = |e: Error| match e.kind() {
         ErrorKind::NotFound => format!("{upload}: not found"),
@@ -428,20 +434,20 @@ fn request(r: Request) -> Result<Vec<String>, String> {
         text += &format!("content-length: {size}\r\n");
     }
     text += "\r\n";
-    text += data;
+    let first = [text.as_bytes(), data].concat();
     // Without the path, which can have secrets.
     let place = |e: String| format!("{}: {e}", url.authority);
     // The server may close it at the same moment, and only these can be sent twice.
     let repeatable = ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"].contains(&verb);
     let mut old = if repeatable { reuse(&url, until) } else { None };
-    let (head, memory, file) = loop {
+    let (mut head, mut memory, file) = loop {
         let again = old.is_some();
         let mut stream = match old.take() {
             Some(s) => s,
             None => dial(&url.host, url.port, url.secure, until).map_err(place)?,
         };
         let mut send = || {
-            stream.write_all(text.as_bytes())?;
+            stream.write_all(&first)?;
             if let Some(file) = &mut sending {
                 file.rewind()?;
                 if std::io::copy(&mut file.take(size), &mut stream)? < size {
@@ -480,20 +486,34 @@ fn request(r: Request) -> Result<Vec<String>, String> {
         // A server can answer and close before it reads everything.
         break received.map_err(|e| place(why(sent.err().unwrap_or(e))))?;
     };
-    let mut parts = vec![head.status.to_string(), String::from_utf8_lossy(&memory).into_owned(), file.into()];
+    let packed = |h: &(String, String)| h.0 == "content-encoding" && ["gzip", "x-gzip"].contains(&h.1.to_ascii_lowercase().as_str());
+    if unpack && !memory.is_empty() && head.headers.iter().any(packed) {
+        let most = usize::try_from(max).unwrap_or(usize::MAX);
+        memory = lume_runtime::deflate::gunzip(&memory, most).map_err(|e| place(e.into()))?;
+        head.headers.retain(|h| h.0 != "content-encoding" && h.0 != "content-length");
+    }
+    let (text, content) = match String::from_utf8(memory) {
+        Ok(text) => (text, vec![]),
+        Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), e.into_bytes()),
+    };
+    let mut parts = vec![head.status.to_string(), text, file.into()];
     parts.extend(head.headers.into_iter().flat_map(|(name, value)| [name, value]));
-    Ok(parts)
+    Ok((parts, content))
 }
 
 lume_runtime::natives! {
     rt_n_http_request(c) {
         let headers = c.strs(3);
         let request = waiting(|| request(Request {
-            verb: c.str(0), url: c.str(1), data: c.str(2), headers: &headers, timeout: f64::from_bits(c.int(4) as u64),
+            verb: c.str(0), url: c.str(1), data: c.bytes(2), headers: &headers, timeout: f64::from_bits(c.int(4) as u64),
             path: c.str(5), upload: c.str(6), max: c.int(7),
         }));
         match request {
-            Ok(parts) => c.ret_strs(parts.iter().map(|s| s.as_str())),
+            Ok((parts, content)) => {
+                c.ret_strs(parts.iter().map(|s| s.as_str()));
+                let content = c.new_bytes(&content);
+                c.set(1, content)
+            }
             Err(e) => c.fail(e),
         }
     }

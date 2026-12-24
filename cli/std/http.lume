@@ -16,6 +16,13 @@ struct Request
   # Who asks. Behind a proxy of a private network it is who the proxy says, in
   # X-Forwarded-For, which nobody else can use to look like another.
   remote_ip: String = ""
+  # Only when the body is not text.
+  content: Bytes = "".bytes
+
+  # The body as it came.
+  def bytes -> Bytes
+    if content.size > 0 then content else body.bytes end
+  end
 
   # The first file of a field. One that accepts several has them all in `files`.
   def file(field: String) -> Upload?
@@ -65,6 +72,13 @@ struct Response
   file: String?
   # Each one is a Set-Cookie header.
   cookies: [String]
+  # Sent instead of the body too. In a response from another server, only when it is not text.
+  content: Bytes = "".bytes
+
+  # The body as it came.
+  def bytes -> Bytes
+    if content.size > 0 then content else body.bytes end
+  end
 
   def ok? -> Bool
     status >= 200 && status < 300
@@ -98,6 +112,11 @@ end
 
 def json(body: String) -> Response
   respond(200, "application/json", body)
+end
+
+# For what is not text and not in a file, such as an image that the program makes.
+def bytes(type: String, content: Bytes) -> Response
+  Response.new(200, {"content-type" => type}, "", nil, [], content)
 end
 
 def not_found -> Response
@@ -157,6 +176,30 @@ end
 
 def router(req: Request) -> Router
   Router.new(req.verb, req.path.split("/"))
+end
+
+# Sends text with gzip to those who can read it. Not files, nor what is small.
+def compressed(req: Request, &block: -> Response) -> Response
+  response = yield
+  type = response.headers["content-type"] || ""
+  kinds = ["text/", "application/json", "application/xml", "application/rss+xml", "application/atom+xml", "image/svg+xml"]
+  return response if response.file || response.content.size > 0 || response.headers["content-encoding"]
+  return response if !kinds.any? { |k| type.starts_with?(k) } || response.body.bytes.size < 1000
+  old = response.headers["vary"]
+  response.headers["vary"] = if old then "#{old}, accept-encoding" else "accept-encoding" end
+  return response unless gzip?(req.headers["accept-encoding"] || "")
+  response.content = Runtime.zlib_compress(response.body.bytes, "gzip")
+  response.body = ""
+  response.headers["content-encoding"] = "gzip"
+  response
+end
+
+# "gzip;q=0" says that it does not want it.
+def gzip?(accepts: String) -> Bool
+  accepts.downcase.split(",").any? do |a|
+    parts = a.replace(" ", "").split(";")
+    parts[0] == "gzip" && !(parts[1..-1].any? { |p| p.starts_with?("q=") && (p[2..-1].to_f || 0.0) == 0.0 })
+  end
 end
 
 # Prints a line for each request: GET /orders 200 3 ms
@@ -243,8 +286,10 @@ end
 # The client, in client/src/lib.rs. A status such as 404 is not an error, and
 # redirects are not followed: their address is in headers["location"]. `timeout`
 # is in seconds, for the whole request. A body of more than `max` bytes is an error.
-def request(verb: String, url: String, body: String = "", headers: {String => String} = {}, timeout: Float = 30.0, max: Int? = nil) -> Response
-  received(Runtime.http_request(verb, url, body, pairs(headers), timeout, "", "", max || -1))
+# `content` is for what is not text, instead of `body`.
+def request(verb: String, url: String, body: String = "", headers: {String => String} = {}, timeout: Float = 30.0, max: Int? = nil, content: Bytes = "".bytes) -> Response
+  sent = if content.size > 0 then content else body.bytes end
+  received(Runtime.http_request(verb, url, sent, pairs(headers), timeout, "", "", max || -1))
 end
 
 def get(url: String, headers: {String => String} = {}, timeout: Float = 30.0, max: Int? = nil) -> Response
@@ -270,13 +315,13 @@ end
 # Saves the body as it arrives, also when it is not text. Without an `ok?` status
 # there is no file, and the body is in the response.
 def download(url: String, path: String, headers: {String => String} = {}, timeout: Float = 300.0, max: Int? = nil) -> Response
-  received(Runtime.http_request("GET", url, "", pairs(headers), timeout, path, "", max || -1))
+  received(Runtime.http_request("GET", url, "".bytes, pairs(headers), timeout, path, "", max || -1))
 end
 
 # Sends a file as the body, without reading it whole into memory.
 def upload(url: String, path: String, headers: {String => String} = {}, verb: String = "PUT", timeout: Float = 300.0) -> Response
   raise "http.upload needs a file" if path.empty?
-  received(Runtime.http_request(verb, url, "", pairs(headers), timeout, "", path, -1))
+  received(Runtime.http_request(verb, url, "".bytes, pairs(headers), timeout, "", path, -1))
 end
 
 # What a file is by its first bytes, for files from others: their name and what a
@@ -303,9 +348,10 @@ def pairs(headers: {String => String}) -> [String]
 end
 
 # Its status, body and file, and then the names and values of its headers.
-def received(parts: [String]) -> Response
+def received(all: {[String], Bytes}) -> Response
+  parts = all[0]
   file = if parts[2].empty? then nil else parts[2] end
-  response = Response.new(parts[0].to_i || 0, {}, parts[1], file, [])
+  response = Response.new(parts[0].to_i || 0, {}, parts[1], file, [], all[1])
   i = 3
   while i < parts.size
     if parts[i] == "set-cookie"

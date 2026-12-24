@@ -2,7 +2,7 @@
 //! arena, which is freed once the response is sent.
 use crate::natives::{url_decode, Call};
 use crate::multipart::{self, Form, Upload};
-use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
+use crate::{bytes_ref, new_bytes, new_str, rt_array_new, rt_hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -301,6 +301,7 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
     };
     let kind = r.header("content-type").unwrap_or("");
     let body = String::from_utf8_lossy(&r.body);
+    let content: &[u8] = if matches!(body, std::borrow::Cow::Owned(_)) { &r.body } else { &[] };
     let mut fields = r.form.fields.clone();
     if kind.starts_with("application/x-www-form-urlencoded") {
         fields.extend(pairs(&body));
@@ -314,9 +315,10 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         hash(ctx, fields.into_iter()),
         uploads(ctx, &r.form.files),
         new_str(ctx, &[&stream.peer_addr().map_or(String::new(), |a| remote_ip(a.ip(), r.header("x-forwarded-for").unwrap_or("")))]) as u64,
+        new_bytes(ctx, &[content]) as u64,
     ];
-    // status, headers, body, whether there is a file, file, cookies
-    let mut out = [0u64; 6];
+    // status, headers, body, whether there is a file, file, cookies, content
+    let mut out = [0u64; 7];
     if (job.handler)(ctx, job.env, request.as_ptr(), out.as_mut_ptr()) != 0 {
         let why = ctx.error.take().map_or(String::new(), |e| e.to_string());
         return failed(ctx, stream, why);
@@ -348,7 +350,8 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
     let keep = r.keep && !stopping();
     let no_body = head_only || status == 204 || status == 304;
     if out[3] == 0 {
-        let mut body = str_ref(out[2] as *const usize).as_bytes();
+        let content = bytes_ref(out[6] as *const usize);
+        let mut body = if content.is_empty() { str_ref(out[2] as *const usize).as_bytes() } else { content };
         let size = body.len() as u64;
         return send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut body) }) && keep;
     }
