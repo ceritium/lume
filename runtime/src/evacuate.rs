@@ -302,7 +302,9 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
     (ctx.ptr, ctx.end) = l.free;
     ctx.next_size = MIN_QUOTA.min(max_chunk());
 
-    let slots = { let layout = Layout::new(layout); layout.list(layout.main).slots };
+    // Not from `main`, which is only a number for a type that contains itself.
+    let one = Layout::new(layout);
+    let Some((_, Pointer::List(List { slots, .. }))) = one.pointers(one.main).0.pop() else { unreachable!("a map gives a list") };
     // Without a capacity, its elements stay where they are.
     let mut new = Array::of(results.len - l.done, 0, results.data.add(l.done * slots));
     let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0 };

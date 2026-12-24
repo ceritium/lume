@@ -1,0 +1,5 @@
+10
+112
+5000
+12538436
+[Node(items: [Leaf(value: 1), Node(items: [], name: "in")], name: "node 1"), Node(items: [Leaf(value: 2), Node(items: [], name: "in")], name: "node 2")]
