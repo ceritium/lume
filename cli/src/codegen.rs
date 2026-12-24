@@ -60,6 +60,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_buf_depth", &[PTR], &[I64]),
     ("rt_rescue", &[PTR, I64], &[PTR]),
     ("rt_to_json", &[PTR, PTR, PTR, I64, PTR], &[I64]),
+    ("rt_to_row", &[PTR, PTR, PTR, I64, PTR], &[I64]),
     ("rt_from_json", &[PTR, PTR, PTR, I64, PTR], &[I64]),
     ("rt_from_rows", &[PTR, PTR, PTR, I64, PTR], &[I64]),
     ("rt_serve", &[PTR, I64, PTR, I64, I64, I64, PTR, PTR], &[I64]),
@@ -1435,10 +1436,10 @@ impl<M: Module> Gen<'_, '_, M> {
             }
             TKind::Convert(symbol, a) => {
                 let vals = self.expr(a);
-                let to_json = *symbol == "rt_to_json";
-                let shape = describe(if to_json { &a.ty } else { &e.ty });
+                let writes = ["rt_to_json", "rt_to_row"].contains(symbol);
+                let shape = describe(if writes { &a.ty } else { &e.ty });
                 let (shape, out) = (self.str_lit(&shape), self.slot(8 * e.ty.slots().max(1) as u32));
-                let value = if to_json {
+                let value = if writes {
                     let p = self.slot(8 * vals.len().max(1) as u32);
                     self.store_all(&vals, p, 0);
                     p

@@ -185,6 +185,9 @@ fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
     }
     match ty {
         Ty::Struct(n, fields) => {
+            if out.contains("to_json") {
+                out.insert("to_row".into());
+            }
             out.extend(fields.iter().filter_map(|f| f.0.clone()));
             out.extend(inside(prog, &format!("{}#", n.base())));
         }
@@ -198,7 +201,7 @@ fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
 fn on_type(prog: &Program, name: &str) -> BTreeSet<String> {
     let mut out = inside(prog, &format!("{name}."));
     match prog.structs.get(name) {
-        Some(s) if s.variants.is_empty() => out.extend(["new", "from_json", "from_row"].map(String::from)),
+        Some(s) if s.variants.is_empty() => out.extend(["new", "from_json", "from_row", "fields"].map(String::from)),
         Some(s) => out.extend(s.variants.iter().map(|v| v.0.clone())),
         // Those of a String are for its values.
         None if !["Runtime", "String", "Float"].contains(&name) => out.extend(natives(name)),

@@ -521,6 +521,43 @@ pub unsafe extern "C" fn rt_to_json(ctx: &mut Ctx, shape: *const usize, value: *
         Err(e) => Call::new(ctx, line).fail(format!("json: {e}")),
     }
 }
+/// The inverse of `read_row`: what is nil is missing.
+unsafe fn write_row(ctx: &mut Ctx, all: &Shapes, mut v: *const u64) -> Result<u64, String> {
+    let Shape::Fields(_, fields) = all.get(&all.main) else { return Err("only a struct can become a row".into()) };
+    let row = rt_hash_new(ctx, fields.len(), 2);
+    for (name, shape) in fields {
+        let (kind, at) = if let Shape::Opt(t) = shape { (&**t, v.add(1)) } else { (shape, v) };
+        if !matches!(shape, Shape::Opt(_)) || *v != 0 {
+            let value = match kind {
+                Shape::Str => *at,
+                _ => {
+                    let mut text = String::new();
+                    match kind {
+                        Shape::Float => _ = write!(text, "{:?}", f64::from_bits(*at)),
+                        Shape::Bool => _ = write!(text, "{}", *at),
+                        _ => write_value(all, 0, kind, at, &mut text)?,
+                    }
+                    new_str(ctx, &[&text]) as u64
+                }
+            };
+            let key = new_str(ctx, &[name]) as u64;
+            *rt_hash_entry(ctx, &mut *row, key, 1, 2).add(1) = value;
+        }
+        v = v.add(shape.slots());
+    }
+    Ok(row as u64)
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_to_row(ctx: &mut Ctx, shape: *const usize, value: *const u64, line: i64, out: *mut u64) -> i64 {
+    let all = Shapes::new(shape);
+    match write_row(ctx, &all, value) {
+        Ok(row) => {
+            *out = row;
+            0
+        }
+        Err(e) => Call::new(ctx, line).fail(format!("row: {e}")),
+    }
+}
 #[no_mangle]
 pub unsafe extern "C" fn rt_from_json(ctx: &mut Ctx, shape: *const usize, text: *const usize, line: i64, out: *mut u64) -> i64 {
     let all = Shapes::new(shape);

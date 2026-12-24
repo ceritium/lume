@@ -111,7 +111,7 @@ try:
         # The tables of the web framework, which its own tests try with SQLite.
         subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", "models"], check=True)
         models = subprocess.run([LUME, "test", "tests/table.lume"], cwd="../packages/web", env=dict(os.environ, TEST_DATABASE=f"postgres://lume@/models?host={tmp}"), capture_output=True, text=True)
-        if models.returncode or "4 passed" not in models.stdout:
+        if models.returncode or "5 passed" not in models.stdout:
             sys.exit(f"packages/web with PostgreSQL: {models.stdout}{models.stderr}")
         # And a site that it generates.
         web = os.path.abspath("../packages/web")

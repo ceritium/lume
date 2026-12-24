@@ -284,7 +284,7 @@ fn host(name: &str) -> Host {
         rt_buf_start(_) rt_buf_int(_ _) rt_buf_float(_ _) rt_buf_bool(_ _) rt_buf_str(_ _ _)
         rt_buf_finish(_) rt_buf_print(_) rt_buf_show(_) rt_buf_depth(_)
         rt_clock() rt_error(_ _ _ _ _) rt_raise(_ _ _) rt_blame(_ _) rt_error_line(_) rt_rescue(_ _)
-        rt_to_json(_ _ _ _ _) rt_from_json(_ _ _ _ _) rt_from_rows(_ _ _ _ _)
+        rt_to_json(_ _ _ _ _) rt_to_row(_ _ _ _ _) rt_from_json(_ _ _ _ _) rt_from_rows(_ _ _ _ _)
     }
     match rt::NATIVES.iter().find(|n| n.0 == name) {
         _ if name == "rt_parallel" => Host::Parallel,

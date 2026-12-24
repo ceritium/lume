@@ -21,7 +21,7 @@ maybe: Int? = nil
 CASES = [
     ("orders.rev", "orders.reverse"),
     ("orders.group", "orders.group_by"),
-    ("orders[0].", ["id", "paid?", "to_json", "to_s", "total"]),
+    ("orders[0].", ["id", "paid?", "to_json", "to_row", "to_s", "total"]),
     ("orders.map { |o| o.tot", "orders.map { |o| o.total"),
     ("orders.each do |order| ord", ["order", "orders"]),
     ("orders.map(&.tot", "orders.map(&.total"),
@@ -105,7 +105,7 @@ try:
         press(tty, "\t\t", lambda s: result(s, text, want) == want and (want != text or "\x07" in s))
         press(tty, CLEAR, lambda s: s.endswith("lume> "))
     ask(tty, "def first(order: Order)")
-    press(tty, "order.to\t\t", lambda s: re.search(r"to_json +to_s +total", s))
+    press(tty, "order.to\t\t", lambda s: re.search(r"to_json +to_row +to_s +total", s))
     press(tty, "tal\r", lambda s: s.endswith("... "))
     ask(tty, "end")
     seen = ask(tty, 'Order.new(7, 1.5) # new')

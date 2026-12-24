@@ -1,0 +1,26 @@
+{name: "id", type: "Int", optional: false}
+{name: "text", type: "String", optional: false}
+{name: "price", type: "Float", optional: true}
+{name: "done", type: "Bool", optional: false}
+{name: "tags", type: "[String]", optional: false}
+{name: "place", type: "Place", optional: true}
+{name: "color", type: "Color", optional: false}
+{name: "fields", type: "Int", optional: false}
+{"id" => "1", "text" => "añ\"o", "price" => "2.0", "done" => "1", "tags" => "[\"a\",\"b\"]", "place" => "{\"city\":\"Vigo\"}", "color" => "{\"type\":\"Custom\",\"code\":3}", "fields" => "7"}
+{"id" => "-2", "text" => "", "done" => "0", "tags" => "[]", "color" => "\"Red\"", "fields" => "7"}
+true
+true
+14
+id:Int=1 text:String=añ"o price:Float?=2.0 done:Bool=1 tags:[String]=["a","b"] place:Place?={"city":"Vigo"} color:Color={"type":"Custom","code":3} fields:Int=7
+city:String=A Coruña
+0
+true
+[{name: "one", type: "Int", optional: false}, {name: "other", type: "Int", optional: true}]
+{"one" => "3"}
+mine
+5
+inf
+changed
+añ"o
+6000
+[{"one" => "x1"}, {"one" => "x2"}, {"one" => "x3"}]

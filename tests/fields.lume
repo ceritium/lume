@@ -1,0 +1,72 @@
+# The fields of a struct as data, and its values as a row.
+enum Color
+  Red
+  Custom(code: Int)
+end
+
+struct Place
+  city: String
+end
+
+struct Note
+  id: Int
+  text: String
+  price: Float?
+  done: Bool
+  tags: [String]
+  place: Place?
+  color: Color
+  fields: Int = 7
+
+  def twice -> Int
+    fields * 2
+  end
+end
+
+struct Empty
+end
+
+struct Pair[T]
+  one: T
+  other: T?
+end
+
+# With a type and a value of its own.
+struct Own
+  a: Int
+
+  def self.fields -> String
+    "mine"
+  end
+
+  def to_row -> Int
+    a
+  end
+end
+
+def inputs(record: Record) -> String
+  row = record.to_row
+  Record.fields.map { |f| "#{f.name}:#{f.type}#{if f.optional then "?" else "" end}=#{row[f.name] || "-"}" }.join(" ")
+end
+
+def copy(record: Record) -> Record
+  Record.from_row(record.to_row)
+end
+
+Note.fields.each { |f| puts f }
+full = Note.new(1, "añ\"o", 2.0, true, ["a", "b"], Place.new("Vigo"), Color.Custom(3))
+bare = Note.new(-2, "", nil, false, [], nil, Color.Red)
+puts full.to_row
+puts bare.to_row
+puts copy(full) == full, copy(bare) == bare, full.twice
+puts inputs(full), inputs(Place.new("A Coruña"))
+puts Empty.fields.size, Empty.new.to_row.empty?
+puts Pair[Int].fields, Pair[Int].new(3, nil).to_row
+puts Own.fields, Own.new(5).to_row
+puts copy(Pair[Float].new(1.0 / 0.0, 1e300)).one
+row = full.to_row
+row["text"] = "changed"
+puts Note.from_row(row).text, full.text
+puts (1..1000).par_map { |i| Note.new(i, "n#{i}", nil, i % 2 == 0, ["#{i}"], nil, Color.Red).to_row.size }.sum
+rows = (1..3).map { |i| Pair[String].new("x#{i}", nil).to_row }
+puts rows

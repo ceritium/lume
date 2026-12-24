@@ -2475,6 +2475,12 @@ impl<'a> Checker<'a> {
                 return self.convert(line, name, ty, e);
             }
         }
+        if let ("fields", Kind::Const(n) | Kind::Generic(n, _), [], None) = (name, &recv.kind, args, block) {
+            if !self.prog.defs.contains_key(&format!("{}.fields", self.full(n, line))) {
+                let ty = self.ty(&type_named(recv).unwrap(), line)?;
+                return self.fields(line, &ty);
+            }
+        }
         if let Kind::Const(n) | Kind::Generic(n, _) = &recv.kind {
             let short = n;
             let n = &self.full(n, line);
@@ -2588,6 +2594,12 @@ impl<'a> Checker<'a> {
                 return err(line, format!("{bad} cannot be written as JSON"));
             }
             return ok(Ty::Str, TKind::Convert("rt_to_json", bx(r)));
+        }
+        if name == "to_row" && args.is_empty() && block.is_none() && (matches!(r.ty, Ty::Struct(..)) || basic(&r.ty, "Record")) {
+            if let Some(bad) = no_json(&r.ty, &mut vec![]) {
+                return err(line, format!("{bad} cannot be written in a row"));
+            }
+            return ok(Ty::Hash(bx2(Ty::Str), bx2(Ty::Str)), TKind::Convert("rt_to_row", bx(r)));
         }
         if name == "to_s" && args.is_empty() && !matches!(r.ty, Ty::Nil | Ty::Never) {
             return ok(Ty::Str, TKind::ToStr(bx(r)));
@@ -2712,6 +2724,26 @@ impl<'a> Checker<'a> {
         let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
         all.extend(self.args(line, n.name, "", &params, args, false, &mut Types::new())?);
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
+    }
+    /// The name and the type of each field.
+    fn fields(&mut self, line: u32, of: &Ty) -> Res<TExpr> {
+        let fields = match of {
+            Ty::Struct(_, fields) => &fields[..],
+            // Never runs: each type has a version of its own.
+            Ty::Var(n) if n == "Record" => &[],
+            _ => return err(line, format!("{of} is not a struct, so it has no fields")),
+        };
+        let named = |n: &str, kind| (Some(n.to_string()), Expr { line, kind });
+        let text = |s: String| Kind::Str(vec![StrPart::Lit(s)]);
+        let one = |(name, ty): &(Option<String>, Ty)| {
+            let (ty, optional) = if let Ty::Opt(t) = ty { (&**t, true) } else { (ty, false) };
+            let parts = vec![named("name", text(name.clone().unwrap_or_default())), named("type", text(ty.to_string())), named("optional", Kind::Bool(optional))];
+            Expr { line, kind: Kind::Tuple(parts) }
+        };
+        let list = Expr { line, kind: Kind::Array(fields.iter().map(one).collect()) };
+        let parts = [("name", Ty::Str), ("type", Ty::Str), ("optional", Ty::Bool)];
+        let each = Ty::Tuple(parts.into_iter().map(|(n, t)| (Some(n.to_string()), t)).collect());
+        self.expr(&list, Some(&Ty::Array(bx2(each))))
     }
     fn convert(&mut self, line: u32, name: &str, ty: Ty, from: &Expr) -> Res<TExpr> {
         if let Some(bad) = no_json(&ty, &mut vec![]) {
