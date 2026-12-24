@@ -1,11 +1,34 @@
 # Rows of a table as values of a struct that know how to save themselves. See README.md.
 require "./many"
-require "./relations"
 require "./table"
 import sql
 
 interface Model
   include Record
+
+  # The rows of another table whose column says this one: `has_many comments: Comment` in a
+  # Post, for the comments with its id in `post_id`.
+  macro has_many(rows: Row)
+    def rows -> Many[Row]
+      Row.many(key_of(Model.name), id)
+    end
+  end
+
+  # The only one, or nil: `has_one profile: Profile` in a User.
+  macro has_one(row: Row)
+    def row -> Row?
+      Row.many(key_of(Model.name), id).first
+    end
+  end
+
+  # A column with the id of a row of another table: `belongs_to post: Post` in a Comment.
+  macro belongs_to(row: Row)
+    row_id: Int = 0
+
+    def row -> Row?
+      Row.find(row_id)
+    end
+  end
 
   # Where the table is. A model with its own `def self.database` can live in another one.
   def self.database -> sql.Db
@@ -90,6 +113,11 @@ end
 # Runs the steps that the database does not have yet. Only add new ones at the end.
 def migrate(steps: [String])
   database.migrate(steps)
+end
+
+# The column that says which Post something belongs to: post_id
+def key_of(name: String) -> String
+  "#{snake(name)}_id"
 end
 
 # BlogPost as blog_post

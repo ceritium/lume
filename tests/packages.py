@@ -89,7 +89,7 @@ expect("resource", lume("exec", "web", "generate", "blog_post", "title:String", 
 expect("accounts", lume("exec", "web", "generate", "accounts", cwd="x/blog"), "The resources now ask for an account")
 lume("exec", "web", "generate", "box", "open:Bool", cwd="x/blog")
 expect("owned", lume("exec", "web", "generate", "reply", "text:Text", "blog_post:BlogPost", "user:User", cwd="x/blog"), "Each user only sees their own.")
-expect("relations", read("x/blog/src/models/blog_post.lume"), "  ar.has_many replies: Reply\n  #=> def replies -> ar.Many[Reply]\nend")
+expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> ar.Many[Reply]\nend")
 expect("nested twice", lume("exec", "web", "generate", "vote", "up:Bool", "reply:Reply", cwd="x/blog"), "the page of a reply")
 expect("two parents", lume("exec", "web", "generate", "y", "a:Int", "box:Box", "reply:Reply", cwd="x/blog", ok=False), "can belong to one other")
 for name in ("edit", "int", "string"):

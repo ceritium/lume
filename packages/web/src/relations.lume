@@ -95,9 +95,9 @@ def model_values(p: Parent) -> [String]
     parts = text.split(": ")
     break if line == "end" || text.starts_with?("def ")
     next if parts.size != 2 || text.starts_with?("#") || text.include?(" = ")
-    if text.starts_with?("ar.belongs_to ")
+    if text.starts_with?("belongs_to ")
       values.push!("#{parts[0].split(" ")[1]}_id: 1")
-    elsif !text.starts_with?("ar.")
+    elsif !parts[0].include?(" ")
       values.push!("#{parts[0]}: #{sample(parts[1], file)}")
     end
   end
@@ -115,7 +115,7 @@ def with_many(source: String, type: String, r: Resource, file: String) -> String
   while method > 1 && (rest[method - 1] == "" || rest[method - 1].starts_with?("  # "))
     method -= 1
   end
-  added = ["  ar.has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> ar.Many[#{r.type}]"]
+  added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> ar.Many[#{r.type}]"]
   needs = lines.index("require \"./#{r.row}\"")
   first: [String] = []
   first.push!("require \"./#{r.row}\"") if needs == nil

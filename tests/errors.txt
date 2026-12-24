@@ -155,7 +155,7 @@ struct A\nx: Int\nend\nstruct A\ny: Int\nend~line 4: 'A' is already defined abov
 enum A\nX\nend\nstruct A\ny: Int\nend~line 4: 'A' is already defined above
 interface A\ndef x -> Int\nend\ninterface A\ndef y -> Int\nend~line 4: 'A' is already defined above
 struct A\nx: Int\nx: Int\nend~line 3: duplicate field 'x'
-interface A\nend~interface A needs at least one method
+interface A\nend~interface A needs at least one method or macro
 interface Priced\ndef price -> Float\nend\ninterface B\ndef name -> String\nend\ndef f(x: Priced) -> Float\nx.price\nend\ndef g(x: B) -> Float\nf(x)\nend~line 11: B cannot be Priced
 interface Priced\ndef price -> Float\nend\ndef f(a: Priced, b: Priced)\nend\nstruct A\nprice: Float\nend\nstruct B\nprice: Float\nend\nf(A.new(1.0), B.new(1.0))~expected A, found B
 interface Priced\ndef price -> Float\nend\ndef f -> Priced\nnil\nend~no parameter of 'f' says what Priced is
@@ -283,3 +283,6 @@ macro m(row: Row)\ndef row -> Int\nRow.nope\nend\nend\nstruct B\nend\nstruct A\n
 macro m(row: Row)\nputs 1\nend~line 2: 
 macro m(row: Row)\ninclude Record\nend~line 2: a macro only has fields and methods
 macro m\nend~line 1: expected '('
+interface A\nmacro m(row: Row)\ndef row -> Int\n1\nend\nend\nend\nstruct B\nend\nstruct C\nm b: B\nend~line 11: unknown macro 'm': m comes with include A
+interface A\nmacro m(row: Row)\ndef row -> Int\n1\nend\nend\nend\ninterface D\nmacro m(row: Row)\ndef row -> Int\n2\nend\nend\nend\nstruct B\nend\nstruct C\ninclude A\ninclude D\nm b: B\nend~line 20: both A.m and D.m are macros that C can use as 'm': it can only have one
+interface A\nmacro m(row: Row)\nend\nmacro m(row: Row)\nend\nend~line 4: the macro 'm' is already defined

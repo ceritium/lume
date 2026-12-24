@@ -192,4 +192,38 @@ include Counted
 size: Int
 end
 Pouch.twice
+interface Marked
+macro marked(row: Row)
+def row -> String
+"one"
+end
+end
+end
+struct Tag
+end
+struct Post1
+include Marked
+marked tag: Tag
+end
+Post1.new.tag
+interface Marked
+macro marked(row: Row)
+def row -> String
+"two"
+end
+end
+end
+struct Post2
+include Marked
+marked tag: Tag
+end
+Post2.new.tag
+interface Marked
+macro other(row: Row)
+end
+end
+struct Post3
+include Marked
+marked tag: Tag
+end
 :quit

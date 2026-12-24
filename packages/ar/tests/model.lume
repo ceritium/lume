@@ -6,16 +6,16 @@ struct Post
   id: Int = 0
   title: String
 
-  ar.has_many comments: Comment
+  has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
-  ar.has_one cover: Cover
+  has_one cover: Cover
   #=> def cover -> Cover?
 end
 
 struct Cover
   include ar.Model
   id: Int = 0
-  ar.belongs_to post: Post
+  belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
   image: String
@@ -24,7 +24,7 @@ end
 struct Comment
   include ar.Model
   id: Int = 0
-  ar.belongs_to post: Post
+  belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
   text: String

@@ -356,19 +356,22 @@ copied to each one, so there are no parents. What a type has of its own comes fi
 With `def self.`, an interface gives methods of the type, where its own name is the type that
 includes it. That is how `include ar.Model`, of `packages/ar`, gives `Post.all` and `post.save`.
 
-A macro is a template of fields and methods, with a name and a type to fill in. `lume fmt`
-writes below each use what it adds, and `lume expand FILE` shows its code:
+A macro is a template of fields and methods, with a name and a type to fill in. In an interface
+it is for the structs that include it, and on its own for any. `lume fmt` writes below each use
+what it adds, and `lume expand FILE` shows its code. This is in `packages/ar`:
 
-    macro has_many(rows: Row)
-      def rows -> Many[Row]
-        Row.many(key_of(Self.name), id)
+    interface Model
+      macro has_many(rows: Row)
+        def rows -> Many[Row]
+          Row.many(key_of(Model.name), id)
+        end
       end
     end
 
     struct Post
       include ar.Model
       id: Int = 0
-      ar.has_many comments: Comment
+      has_many comments: Comment
       #=> def comments -> ar.Many[Comment]
     end
 

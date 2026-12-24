@@ -7,7 +7,7 @@ struct User
   id: Int = 0
   name: String
   password: String
-  ar.has_many notes: Note
+  has_many notes: Note
   #=> def notes -> ar.Many[Note]
 end
 

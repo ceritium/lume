@@ -134,9 +134,9 @@ such as this one:
 struct Note
   include ar.Model
   id: Int = 0
-  ar.belongs_to user: User
+  belongs_to user: User
   text: String
-  ar.has_many comments: Comment
+  has_many comments: Comment
 end
 
 Note.all(order: "id desc")
