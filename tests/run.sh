@@ -49,6 +49,8 @@ for t in fmt editor interrupt shutdown png web client net mail deflate zip packa
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done
 for p in packages/web packages/mail packages/zip packages/image examples/notes; do
+  # It has tables that the debug mode copies at each step, which takes minutes.
+  [ "$p" = packages/image ] && [ -n "$LUME_ARENA_DEBUG" ] && continue
   if (cd "../$p" && ../../target/release/lume test) > "$tmp/got" 2>&1; then echo "ok    $p"; else echo "FAIL  $p"; cat "$tmp/got"; bad=1; fi
 done
 for pid in $groups; do wait "$pid" || bad=1; done
