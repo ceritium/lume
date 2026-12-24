@@ -80,3 +80,5 @@ error: line 1: Box already exists with other fields; restart the console to chan
 => Doubled#twice() -> Int
 => Crate#twice() -> Int
 => 800
+error: line 1: there is not enough memory for a list of 9000000000000000000
+=> 2

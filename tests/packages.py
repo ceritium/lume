@@ -86,6 +86,12 @@ lume("exec", "web", "generate", "box", "open:Bool", cwd="x/blog")
 expect("owned", lume("exec", "web", "generate", "reply", "text:Text", "blog_post:BlogPost", "user:User", cwd="x/blog"), "Each user only sees their own.")
 expect("nested twice", lume("exec", "web", "generate", "vote", "up:Bool", "reply:Reply", cwd="x/blog"), "the page of a reply")
 expect("two parents", lume("exec", "web", "generate", "y", "a:Int", "box:Box", "reply:Reply", cwd="x/blog", ok=False), "can belong to one other")
+for name in ("edit", "int", "string"):
+    expect(f"a resource called {name}", lume("exec", "web", "generate", name, "a:Int", cwd="x/blog", ok=False), f"{name} cannot be the name of a resource")
+expect("field of the owner", lume("exec", "web", "generate", "y", "user_id:Int", "user:User", cwd="x/blog", ok=False), "the field user_id is repeated")
+# Its table is a word of SQL.
+lume("exec", "web", "generate", "value", "a:Int", cwd="x/blog")
+lume("exec", "web", "generate", "reference", "a:Int", "value:Value", cwd="x/blog")
 expect("accounts twice", lume("exec", "web", "generate", "accounts", cwd="x/blog", ok=False), "this site already has src/models/user.lume")
 write("web/src/main.lume", 'puts "newer"\n')
 write("web/lume.toml", read("web/lume.toml").replace(version, "0.9.0"))
@@ -96,7 +102,7 @@ expect("command of the lock", lume("exec", "web", "generate", "box", "open:Bool"
 if read("x/blog/src/routes.lume") != before:
     sys.exit("a failed generate changed the routes")
 expect("style of the site", lume("fmt", "--check", cwd="x/blog") + "ok", "ok")
-if (tests := lume("test", cwd="x/blog")).count("1 passed") != 5 or "4 passed" not in tests:
+if (tests := lume("test", cwd="x/blog")).count("1 passed") != 7 or "4 passed" not in tests:
     sys.exit(f"tests of the site:\n{tests}")
 expect("console of the site", run("sh", "-c", f"echo 'blog_posts(db).count' | {LUME} console", cwd="x/blog"), "=> 0\n")
 # Through a link, as when it is installed in a folder of the PATH.

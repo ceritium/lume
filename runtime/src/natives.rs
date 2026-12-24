@@ -65,6 +65,10 @@ impl<'a> Call<'a> {
             Err(e) => self.fail(e),
         }
     }
+    /// With the same limit as `to_i`.
+    unsafe fn ret_whole(&mut self, v: f64) -> i64 {
+        if v.abs() < 9.2e18 { self.set(0, v as i64 as u64) } else { self.fail(crate::BAD_FLOAT) }
+    }
     pub unsafe fn ret_str(&mut self, s: &str) -> i64 {
         let s = new_str(self.ctx, &[s]);
         self.set(0, s as u64)
@@ -277,9 +281,9 @@ natives! {
     }
     rt_n_words(c) { let s = c.str(0); c.ret_strs(s.split_whitespace()) }
     rt_n_unaccent(c) { let s: String = c.str(0).chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(unaccent).collect(); c.ret_str(&s) }
-    rt_n_round(c) { let v = f64::from_bits(c.int(0) as u64).round() as i64; c.set(0, v as u64) }
-    rt_n_floor(c) { let v = f64::from_bits(c.int(0) as u64).floor() as i64; c.set(0, v as u64) }
-    rt_n_ceil(c) { let v = f64::from_bits(c.int(0) as u64).ceil() as i64; c.set(0, v as u64) }
+    rt_n_round(c) { let v = f64::from_bits(c.int(0) as u64).round(); c.ret_whole(v) }
+    rt_n_floor(c) { let v = f64::from_bits(c.int(0) as u64).floor(); c.ret_whole(v) }
+    rt_n_ceil(c) { let v = f64::from_bits(c.int(0) as u64).ceil(); c.ret_whole(v) }
     rt_n_pow(c) { let v = f64::from_bits(c.int(0) as u64).powf(f64::from_bits(c.int(1) as u64)); c.set(0, v.to_bits()) }
     rt_n_fixed(c) {
         let (v, digits) = (f64::from_bits(c.int(0) as u64), c.int(1));
@@ -356,6 +360,8 @@ natives! {
         c.ret_str(&s)
     }
     rt_n_html_path(c) { let s = html_path(c.str(0)); c.ret_str(&s) }
+    // After something that could be the start of a scheme, such as `java`.
+    rt_n_html_part(c) { let s = html_path(c.str(0)).replace(':', "%3A"); c.ret_str(&s) }
     // Colours, sizes and words. Anything that could end the value is left out whole.
     rt_n_html_style(c) {
         let s = c.str(0);
@@ -387,11 +393,16 @@ natives! {
     rt_n_url_decode(c) { let s = url_decode(c.str(0), true); c.ret_str(&s) }
     rt_n_repeat(c) {
         let (s, n) = (c.str(0), c.int(1));
-        if n < 0 || (s.len() as i64).checked_mul(n).is_none_or(|n| n > 1 << 40) {
+        let size = usize::try_from(n).ok().and_then(|n| s.len().checked_mul(n)).filter(|n| *n < isize::MAX as usize - 16);
+        let Some(size) = size.filter(|n| c.ctx.room(n + 16)) else {
             return c.fail(format!("cannot repeat a string {n} times"));
+        };
+        let out = c.ctx.alloc(8 + size);
+        *(out as *mut u64) = size as u64;
+        for at in (0..size).step_by(s.len().max(1)) {
+            std::ptr::copy_nonoverlapping(s.as_ptr(), out.add(8 + at), s.len());
         }
-        let s = s.repeat(n as usize);
-        c.ret_str(&s)
+        c.set(0, out as u64)
     }
     rt_n_char_at(c) {
         let (s, i) = (c.str(0), c.int(1));
@@ -592,6 +603,11 @@ natives! {
     rt_n_http_find(c) {
         let file = crate::embed::find(c.str(0), c.str(1));
         c.ret_opt_str(file.as_deref())
+    }
+    // For a log: the path of a request can have new lines, and orders for the terminal.
+    rt_n_http_printable(c) {
+        let s: String = c.str(0).chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() }).collect();
+        c.ret_str(&s)
     }
     rt_n_http_digest(c) {
         let file = c.str(0);

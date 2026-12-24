@@ -43,7 +43,7 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.5\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nweb = \"0.1.6\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [
@@ -67,7 +67,7 @@ end
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
   # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "form", "good", "id", "path", "r", "route", "session", "web", "http", "sql"].include?(name)
+  raise "#{name} cannot be the name of a resource" if ["app", "c", "checked", "database", "edit", "form", "good", "id", "path", "r", "route", "session", "web", "http", "sql", "int", "float", "string", "bool", "bytes", "range"].include?(name)
   owned = false
   parent: Parent? = nil
   found: [Field] = []
@@ -89,9 +89,12 @@ def parse_resource(name: String, fields: [String]) -> Resource
       parent = read_parent(parts[0], parts[1])
     end
   end
-  raise "a field is repeated" if found.map(&.name).uniq.size != found.size
   raise "it needs a field of its own, such as title:String" if found.empty?
-  Resource.new(name, plural(name), camel(name), found, owned, parent)
+  r = Resource.new(name, plural(name), camel(name), found, owned, parent)
+  names = owners(r).map { |o| "#{o}_id" } + found.map(&.name)
+  repeated = names.find { |n| names.select { |m| m == n }.size > 1 }
+  raise "the field #{repeated} is repeated" if repeated
+  r
 end
 
 def check_word(name: String)
@@ -282,12 +285,12 @@ def with_migration(source: String, step: String) -> String
 end
 
 def table(r: Resource) -> String
-  owners = owners(r).map { |o| "        #{o}_id bigint not null references #{plural(o)} (id) on delete cascade" }
+  owners = owners(r).map { |o| "        #{o}_id bigint not null references \"#{plural(o)}\" (id) on delete cascade" }
   columns = (owners + r.fields.map { |f| "        \"#{f.name}\" #{column(f)} not null" }).join(",\n")
-  indexes = owners(r).map { |o| ";\n      create index #{r.rows}_#{o} on #{r.rows} (#{o}_id)" }.join("")
+  indexes = owners(r).map { |o| ";\n      create index #{r.rows}_#{o} on \"#{r.rows}\" (#{o}_id)" }.join("")
   <<~STEP
         <<~SQL,
-          create table #{r.rows} (
+          create table "#{r.rows}" (
             id \#{web.id(db)},
     #{columns}
           )#{indexes}

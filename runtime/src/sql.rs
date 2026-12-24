@@ -4,8 +4,9 @@
 use crate::natives::Call;
 use crate::tasks::waiting;
 use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, Ctx, INTERRUPTED};
+use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -67,6 +68,7 @@ library! { Sqlite, "the SQLite library", [c"libsqlite3.so.0", c"libsqlite3.dylib
     sqlite3_column_name(Ptr, c_int) -> *const c_char;
     sqlite3_column_type(Ptr, c_int) -> c_int;
     sqlite3_column_text(Ptr, c_int) -> *const u8;
+    sqlite3_column_double(Ptr, c_int) -> f64;
     sqlite3_column_bytes(Ptr, c_int) -> c_int;
     sqlite3_finalize(Ptr) -> c_int;
     sqlite3_total_changes(Ptr) -> c_int;
@@ -98,6 +100,10 @@ unsafe extern "C" fn no_notice(_: Ptr, _: *const c_char) {}
 unsafe fn text(s: *const c_char) -> String {
     if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().trim().into() }
 }
+unsafe fn sized(data: *const u8, len: c_int) -> String {
+    let bytes = if data.is_null() { &[] } else { std::slice::from_raw_parts(data, len as usize) };
+    String::from_utf8_lossy(bytes).into_owned()
+}
 fn c_text(s: &str) -> Res<CString> {
     CString::new(s).map_err(|_| "text for a database cannot have the character \\0".into())
 }
@@ -113,12 +119,11 @@ impl Rows<'_> {
         let s = new_str(self.ctx, &[&text(s)]);
         self.names.push(s as u64);
     }
-    unsafe fn row(&mut self, value: impl Fn(c_int) -> Option<(*const u8, c_int)>) {
+    unsafe fn row(&mut self, value: impl Fn(c_int) -> Option<String>) {
         let h = rt_hash_new(self.ctx, self.names.len(), 2);
         for i in 0..self.names.len() {
-            if let Some((data, len)) = value(i as c_int) {
-                let bytes = if data.is_null() { &[] } else { std::slice::from_raw_parts(data, len as usize) };
-                let v = new_str(self.ctx, &[&String::from_utf8_lossy(bytes)]) as u64;
+            if let Some(text) = value(i as c_int) {
+                let v = new_str(self.ctx, &[&text]) as u64;
                 *rt_hash_entry(self.ctx, &mut *h, self.names[i], 1, 2).add(1) = v;
             }
         }
@@ -234,10 +239,14 @@ impl Connection {
                 loop {
                     match (l.sqlite3_step)(statement.1) {
                         100 => rows.row(|i| {
+                            // As a text, SQLite gives only 15 digits.
+                            if (l.sqlite3_column_type)(statement.1, i) == 2 {
+                                return Some(format!("{:?}", (l.sqlite3_column_double)(statement.1, i)));
+                            }
                             // The text first: asking for it may change its size.
                             let data = (l.sqlite3_column_text)(statement.1, i);
                             let null = (l.sqlite3_column_type)(statement.1, i) == 5 && data.is_null();
-                            (!null).then(|| (data, (l.sqlite3_column_bytes)(statement.1, i)))
+                            (!null).then(|| sized(data, (l.sqlite3_column_bytes)(statement.1, i)))
                         }),
                         101 => return Ok(((l.sqlite3_total_changes)(*db) - before) as i64),
                         _ => return Err(self.error()),
@@ -261,7 +270,7 @@ impl Connection {
                 for row in 0..(l.PQntuples)(r.1) {
                     rows.row(|i| {
                         let null = (l.PQgetisnull)(r.1, row, i) != 0;
-                        (!null).then(|| ((l.PQgetvalue)(r.1, row, i) as *const u8, (l.PQgetlength)(r.1, row, i)))
+                        (!null).then(|| sized((l.PQgetvalue)(r.1, row, i) as *const u8, (l.PQgetlength)(r.1, row, i)))
                     });
                 }
                 Ok(text((l.PQcmdTuples)(r.1)).parse().unwrap_or(0))
@@ -371,19 +380,17 @@ enum Handle {
     /// A connection that a transaction has for itself.
     Pinned(Arc<Mutex<Option<Connection>>>, Arc<Pool>),
 }
-/// Programs have the position in this list plus one, which is never used again.
-static HANDLES: Mutex<Vec<Option<Handle>>> = Mutex::new(vec![]);
+/// Those that are open, with the number that programs have, which is never used again.
+static HANDLES: Mutex<BTreeMap<i64, Handle>> = Mutex::new(BTreeMap::new());
 
 fn add(h: Handle) -> u64 {
-    let mut all = lock(&HANDLES);
-    all.push(Some(h));
-    all.len() as u64
-}
-fn slot(id: i64) -> usize {
-    (id as usize).wrapping_sub(1)
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let id = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    lock(&HANDLES).insert(id, h);
+    id as u64
 }
 fn find(id: i64) -> Res<Handle> {
-    lock(&HANDLES).get(slot(id)).cloned().flatten().ok_or("the database is closed".into())
+    lock(&HANDLES).get(&id).cloned().ok_or("the database is closed".into())
 }
 unsafe fn with<T>(id: i64, f: impl FnOnce(&Connection) -> Res<T>) -> Res<T> {
     match find(id)? {
@@ -415,7 +422,7 @@ pub(crate) unsafe fn pin(id: i64) -> Res<u64> {
     Ok(add(Handle::Pinned(Arc::new(Mutex::new(Some(c))), pool)))
 }
 pub(crate) unsafe fn close(id: i64) {
-    let handle = lock(&HANDLES).get_mut(slot(id)).and_then(Option::take);
+    let handle = lock(&HANDLES).remove(&id);
     if let Some(Handle::Pinned(c, pool)) = handle {
         let c = lock(&c).take();
         if let Some(c) = c {
@@ -433,4 +440,25 @@ pub(crate) unsafe fn run(ctx: &mut Ctx, id: i64, sql: &str, values: &[&str]) -> 
 }
 pub(crate) unsafe fn answer<T>(c: &mut Call, result: Res<T>) -> Result<T, i64> {
     result.map_err(|e| c.fail(format!("sql: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A server makes one for each transaction, for as long as it runs.
+    #[test]
+    fn released() {
+        unsafe {
+            let db = open("sqlite::memory:").unwrap() as i64;
+            for _ in 0..100 {
+                close(pin(db).unwrap() as i64);
+            }
+            assert_eq!(lock(&HANDLES).len(), 1);
+            let c = pin(db).unwrap() as i64;
+            assert_eq!(c, db + 101);
+            close(c);
+            close(db);
+            assert!(lock(&HANDLES).is_empty() && find(db).is_err());
+        }
+    }
 }

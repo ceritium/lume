@@ -19,7 +19,7 @@ fn kind(symbol: &str) -> Option<&'static str> {
         _ if is(&["sql_"]) => "databases",
         "process_run" => "programs",
         // The time, chance and what goes through the terminal are not here.
-        "gets" | "arguments" | "sleep" | "random" | "now" | "exit" | "abort" | "process_stopping" => "",
+        "gets" | "arguments" | "sleep" | "random" | "now" | "exit" | "abort" | "process_stopping" | "http_printable" => "",
         _ if is(&["crypto_", "base64_", "zlib_", "time_", "cache_", "test_"]) => "",
         _ => return None,
     })

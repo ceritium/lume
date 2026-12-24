@@ -30,7 +30,12 @@ enum Mode {
 /// How much of an address there is before a value.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Link {
+    /// Only values, which could be the start of a scheme, such as `java`. Before the others,
+    /// because the shortest one is what is left after an `if`.
+    Value,
     Start,
+    /// The same, but written in the template.
+    Word,
     Path,
     Query,
 }
@@ -321,6 +326,10 @@ impl Compiler {
         } else if let Some(word) = s.opens.first() {
             let word = if ["do", "{"].contains(&word.as_str()) || word == &first { word.clone() } else { return err(line, format!("the {word} has to start its own <% %>")) };
             self.open.push(Frame::new(&word, line, self.state.clone()));
+            if self.state.link < Link::Path && self.open.last().unwrap().repeats() {
+                // The values of the last time are before.
+                self.state.link = Link::Value;
+            }
         }
         self.toks.append(&mut toks);
         self.add(Tok::Newline);
@@ -403,7 +412,9 @@ impl Compiler {
                 self.word(h);
             }
             if self.state.mode == Mode::Value {
-                self.state.link = self.state.link.max(Link::Path);
+                if self.state.link < Link::Path {
+                    self.state.link = Link::Value;
+                }
             }
             if let Js::Code(_) = self.state.js {
                 self.state.js = Js::Code('x');
@@ -426,6 +437,7 @@ impl Compiler {
             Mode::Value if s.attr == "style" => &["html style"],
             Mode::Value if LINKS.contains(&s.attr.as_str()) => match s.link {
                 Link::Start => &["html link"],
+                Link::Value | Link::Word => &["html part"],
                 Link::Path => &["html path"],
                 Link::Query => &["url_encode"],
             },
@@ -493,10 +505,16 @@ impl Compiler {
             Mode::Value => {
                 let end = s.find(self.state.quote);
                 let part = &s[..end.unwrap_or(s.len())];
+                let link = self.state.link;
+                if link == Link::Value && LINKS.contains(&self.state.attr.as_str()) && part.find([':', '/', '?', '#']).is_some_and(|i| part[i..].starts_with(':')) {
+                    return err(line, "a value cannot be what an address has before its ':'");
+                }
                 if part.contains(['?', '#']) {
                     self.state.link = Link::Query;
-                } else if !part.trim().is_empty() {
-                    self.state.link = self.state.link.max(Link::Path);
+                } else if part.contains([':', '/']) {
+                    self.state.link = link.max(Link::Path);
+                } else if link == Link::Start && !part.trim().is_empty() {
+                    self.state.link = Link::Word;
                 }
                 if end.is_some() {
                     self.state.mode = Mode::Tag;
