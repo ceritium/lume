@@ -251,7 +251,12 @@ interface Q\ndef self.make -> Q\nend\nstruct A\ninclude Q\ndef self.make -> Int\
 interface Q\ndef self.a -> Int\n1\nend\nend\nstruct A\nend\ndef f(x: Q)\nputs Q.a\nend\nf(A.new)~line 11: A cannot be Q: A has no 'def self.a' (write include Q in A to have it)
 interface Q\ndef self.a -> Int\n1\nend\nend\nputs Q.a~line 6: Q is an interface: call 'a' on a type that includes it
 interface Q\ninclude Record\ndef a -> Int\n1\nend\nend\nstruct A\ninclude Q\nx: (Int -> Int)\nend~line 8: A cannot be Q: only structs that can be JSON can
-interface Q\ninclude Foo\ndef a -> Int\n1\nend\nend~line 2: an interface can only include Record
+interface Q\ninclude Foo\ndef a -> Int\n1\nend\nend~line 2: include needs an interface, and Foo is not one
+interface A\ninclude B\nend\ninterface B\ninclude A\nend~includes itself
+interface A\ndef a -> Int\n1\nend\nend\ninterface B\ndef a -> Int\n2\nend\nend\ninterface C\ninclude A\ninclude B\nend~line 13: A and B both have 'a': write one in C
+interface A\ndef a -> Int\nend\ninterface B\ninclude A\nend\nstruct S\ninclude B\nend~line 8: S cannot be B: S has no method 'a'
+interface A\ndef a -> Int\n1\nend\nend\ninterface B\ninclude A\nend\nstruct S\nend\ndef f(x: B) -> Int\nx.a\nend\nputs f(S.new)~line 14: S cannot be B: S has no method 'a' (write include B in S to have it)
+interface A\ninclude Record\nend\ninterface B\ninclude A\nend\nstruct S\ninclude B\nx: (Int -> Int)\nend~line 8: S cannot be B: only structs that can be JSON can
 puts 1e30.to_i~line 1: float cannot be converted to Int
 puts 1e30.round~line 1: float cannot be converted to Int
 puts (-1e30).floor~line 1: float cannot be converted to Int

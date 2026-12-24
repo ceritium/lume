@@ -56,6 +56,31 @@ post.delete
   `each` and `map`, and never reaches the rows of others. Each call asks the database.
 - A list or a struct inside of another is a column of text with JSON.
 
+What all the models of a program share goes in an interface that includes `ar.Model`, which
+needs a Lume newer than 0.1.3. What it writes comes before what `ar.Model` has:
+
+```ruby
+interface Model
+  include ar.Model
+  def id -> Int            # asks for what its methods use
+
+  def self.database -> sql.Db
+    sql.shared("sqlite:blog.db")
+  end
+
+  def saved? -> Bool
+    id > 0
+  end
+end
+
+struct Post
+  include Model
+
+  id: Int = 0
+  title: String
+end
+```
+
 ```ruby
 Post.transaction do
   post = Post.new(title: "Both").save

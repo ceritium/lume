@@ -226,4 +226,22 @@ struct Post3
 include Marked
 marked tag: Tag
 end
+interface Loud
+include Marked
+def shout -> String
+"loud"
+end
+end
+struct Post4
+include Loud
+other tag: Tag
+end
+Post4.new.shout
+interface Loud
+include Marked
+def shout -> String
+"louder"
+end
+end
+Post4.new.shout
 :quit

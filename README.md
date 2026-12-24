@@ -355,6 +355,7 @@ copied to each one, so there are no parents. What a type has of its own comes fi
 
 With `def self.`, an interface gives methods of the type, where its own name is the type that
 includes it. That is how `include ar.Model`, of `packages/ar`, gives `Post.all` and `post.save`.
+An interface can include others, and what it writes comes before what they give.
 
 A macro is a template of fields and methods, with a name and a type to fill in. In an interface
 it is for the structs that include it, and on its own for any. `lume fmt` writes below each use

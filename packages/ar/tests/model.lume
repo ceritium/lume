@@ -50,6 +50,41 @@ struct BlogEntry
   end
 end
 
+# What all the models of a program share.
+interface Base
+  include ar.Model
+  def id -> Int
+
+  def self.table_name -> String
+    "all_#{Base.name.downcase}"
+  end
+
+  def saved? -> Bool
+    id > 0
+  end
+end
+
+struct Owner
+  include Base
+
+  id: Int = 0
+  name: String
+
+  has_many pets: Pet
+  #=> def pets -> ar.Many[Pet]
+end
+
+struct Pet
+  include Base
+
+  id: Int = 0
+  name: String
+
+  belongs_to owner: Owner
+  #=> owner_id: Int = 0
+  #=> def owner -> Owner?
+end
+
 def failure(&block: -> Nil) -> String
   begin
     yield
@@ -63,6 +98,8 @@ ar.migrate([
   "create table posts (id #{ar.id}, title text not null)",
   "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
   "create table covers (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, image text not null)",
+  "create table all_owner (id #{ar.id}, name text not null)",
+  "create table all_pet (id #{ar.id}, name text not null, owner_id bigint not null)",
 ])
 
 test "a model, without giving it a database" do
@@ -134,4 +171,13 @@ test "names of tables" do
   assert BlogEntry.table_name == "diary"
   assert ar.plural(ar.snake("BlogEntry")) == "blog_entries"
   assert BlogEntry.database != Post.database
+end
+
+test "an interface of the program can include Model" do
+  ana = Owner.new(name: "Ana").save
+  assert ana.saved? && !Owner.new(name: "Eva").saved?
+  pet = ana.pets.create(Pet.new(name: "Toby"))
+  assert pet.saved? && ana.pets.all == [pet]
+  owner = pet.owner
+  assert owner == ana
 end

@@ -562,6 +562,8 @@ pub struct File {
     pub interfaces: Vec<(u32, String)>,
     /// The interfaces that include Record.
     pub records: Vec<String>,
+    /// The other interfaces that each one includes.
+    pub parents: Vec<(String, Vec<Include>)>,
     pub macros: Vec<Macro>,
     pub defs: Vec<Def>,
     pub main: Body,
@@ -1134,15 +1136,14 @@ impl Parser {
             }
             file.defs.push(d);
         }
-        if (file.defs.len(), file.macros.len()) == before {
+        if (file.defs.len(), file.macros.len()) == before && includes.is_empty() {
             return err(line, format!("interface {name} needs at least one method or macro"));
         }
-        if let Some(i) = includes.iter().find(|i| i.name != "Record") {
-            return err(i.line, format!("an interface can only include Record, which asks for a struct that can be JSON, and not {}", i.name));
-        }
-        if !includes.is_empty() {
+        let (record, others): (Vec<_>, Vec<_>) = includes.into_iter().partition(|i| i.name == "Record");
+        if !record.is_empty() {
             file.records.push(name.clone());
         }
+        file.parents.push((name.clone(), others));
         file.interfaces.push((line, name));
         Ok(())
     }
