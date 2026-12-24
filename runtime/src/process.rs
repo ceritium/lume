@@ -1,13 +1,54 @@
 //! Runs other programs, for the `process` package.
 use crate::stopped;
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::Once;
 use std::time::{Duration, Instant};
 
 /// How often it looks at the program, and at Ctrl+C.
 const STEP: Duration = Duration::from_millis(10);
+
+/// The groups of the programs that run now. A program has a group of its own, with those that
+/// it starts, to end all of them. But then Ctrl+C in a terminal does not reach them.
+static GROUPS: [AtomicI32; 256] = [const { AtomicI32::new(0) }; 256];
+
+extern "C" fn pass_on(signal: libc::c_int) {
+    for group in GROUPS.iter().map(|g| g.load(Ordering::Relaxed)).filter(|g| *g > 0) {
+        unsafe { libc::kill(-group, signal) };
+    }
+    unsafe {
+        libc::signal(signal, libc::SIG_DFL);
+        libc::raise(signal);
+    }
+}
+/// The console has its own answer to Ctrl+C.
+fn pass_signals_on() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| unsafe {
+        for signal in [libc::SIGINT, libc::SIGQUIT, libc::SIGHUP] {
+            let mut now: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(signal, std::ptr::null(), &mut now) == 0 && now.sa_sigaction == libc::SIG_DFL {
+                libc::signal(signal, pass_on as extern "C" fn(libc::c_int) as usize);
+            }
+        }
+    });
+}
+struct Group(i32);
+impl Group {
+    fn new(id: u32) -> Self {
+        let id = id as i32;
+        let _ = GROUPS.iter().find(|g| g.compare_exchange(0, id, Ordering::Relaxed, Ordering::Relaxed).is_ok());
+        Group(id)
+    }
+}
+impl Drop for Group {
+    fn drop(&mut self) {
+        let _ = GROUPS.iter().find(|g| g.compare_exchange(self.0, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok());
+    }
+}
 
 pub(crate) struct Done {
     /// 128 and the number of the signal, if one ended it, as shells do.
@@ -56,17 +97,19 @@ pub(crate) fn run(command: &[&str], input: &str, folder: &str, timeout: f64) -> 
     let until = Duration::try_from_secs_f64(timeout).ok().and_then(|d| Instant::now().checked_add(d));
     let until = until.ok_or("this timeout is not valid")?;
     let mut command = Command::new(name);
-    command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     if !folder.is_empty() {
         if !std::path::Path::new(folder).is_dir() {
             return Err(format!("{folder}: not a folder"));
         }
         command.current_dir(folder);
     }
+    pass_signals_on();
     let mut child = command.spawn().map_err(|e| match e.kind() {
         ErrorKind::NotFound => format!("{name}: there is no such program"),
         _ => format!("{name}: {e}"),
     })?;
+    let group = Group::new(child.id());
     let pipes = [read(child.stdout.take().unwrap()), read(child.stderr.take().unwrap())];
     let (mut stdin, input) = (child.stdin.take().unwrap(), input.to_string());
     std::thread::spawn(move || {
@@ -83,7 +126,7 @@ pub(crate) fn run(command: &[&str], input: &str, folder: &str, timeout: f64) -> 
         let _ = stdin.write_all(input.as_bytes());
     });
     wait(&mut child, pipes, until).map_err(|e| {
-        let _ = child.kill();
+        unsafe { libc::kill(-group.0, libc::SIGKILL) };
         let _ = child.wait();
         format!("{name}: {e}")
     })
