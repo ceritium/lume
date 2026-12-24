@@ -62,31 +62,47 @@ def decode_png(data: Bytes, max: Int) -> Image
   hidden = if h.kind == 0 && alphas.size >= 2 || h.kind == 2 && alphas.size >= 6 then (0...alphas.size / 2).map { |i| alphas.big_endian(i * 2, 2) } else [-1] end
   most = (h.width * h.samples * h.depth / 8 + 16) * (h.height + 8) * 2
   raw = zlib.decompress(parts.join, max: most)
-  return Image.new(h.width, h.height, rows(raw, 0, h.width, h.height, h, palette, hidden)) unless interlaced
+  return from_rows(h.width, h.height, rows(raw, 0, h.width, h.height, h, palette, hidden)) unless interlaced
   # Seven images, each with some of the pixels.
-  out = blank(h.width, h.height).pixels
+  steps = [{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}]
   from = 0
-  [{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}].each do |x, y, by_x, by_y|
+  parts_of: [[Bytes]] = []
+  steps.each do |x, y, by_x, by_y|
     wide = (h.width - x + by_x - 1) / by_x
     high = (h.height - y + by_y - 1) / by_y
-    next if wide < 1 || high < 1
-    some = rows(raw, from, wide, high, h, palette, hidden)
-    from += ((wide * h.samples * h.depth + 7) / 8 + 1) * high
-    high.times do |row|
-      wide.times { |column| out[(y + row * by_y) * h.width + x + column * by_x] = some[row * wide + column] }
+    if wide < 1 || high < 1
+      parts_of.push!([])
+      next
     end
+    parts_of.push!(rows(raw, from, wide, high, h, palette, hidden))
+    from += ((wide * h.samples * h.depth + 7) / 8 + 1) * high
   end
-  Image.new(h.width, h.height, out)
+  # Which of them has each pixel of a square of 8.
+  which = (0...64).map { |i| steps.find_index { |s| i % 8 % s[2] == s[0] && i / 8 % s[3] == s[1] } || 0 }
+  out = (0...h.height).map do |y|
+    line: [Int] = []
+    h.width.times do |x|
+      n = which[y % 8 * 8 + x % 8]
+      s = steps[n]
+      row = parts_of[n][(y - s[1]) / s[3]]
+      i = (x - s[0]) / s[2] * 4
+      line.push!(row[i])
+      line.push!(row[i + 1])
+      line.push!(row[i + 2])
+      line.push!(row[i + 3])
+    end
+    line.to_bytes
+  end
+  from_rows(h.width, h.height, out)
 end
 
-def rows(raw: Bytes, from: Int, width: Int, height: Int, h: Head, palette: [Int], hidden: [Int]) -> [Int]
+def rows(raw: Bytes, from: Int, width: Int, height: Int, h: Head, palette: [Int], hidden: [Int]) -> [Bytes]
   size = (width * h.samples * h.depth + 7) / 8
   raise "this PNG is cut" if raw.size < from + (size + 1) * height
   # From a byte to that of the pixel before.
   back = at_least_1(h.samples * h.depth / 8)
   above = (0...size).map { |_| 0 }
-  out: [Int] = []
-  height.times do |y|
+  (0...height).map do |y|
     start = from + y * (size + 1)
     filter = raw[start]
     raise "this PNG is broken" if filter > 4
@@ -103,16 +119,22 @@ def rows(raw: Bytes, from: Int, width: Int, height: Int, h: Head, palette: [Int]
       end
       now.push!((raw[start + 1 + i] + add).bit_and(255))
     end
-    if h.depth == 8 && h.kind == 6
-      width.times { |x| out.push!(rgb(now[x * 4], now[x * 4 + 1], now[x * 4 + 2], now[x * 4 + 3])) }
-    elsif h.depth == 8 && h.kind == 2 && hidden.size == 1
-      width.times { |x| out.push!(rgb(now[x * 3], now[x * 3 + 1], now[x * 3 + 2])) }
-    else
-      width.times { |x| out.push!(pixel(now, x, h, palette, hidden)) }
-    end
     above = now
+    if h.depth == 8 && h.kind == 6
+      now.to_bytes
+    elsif h.depth == 8 && h.kind == 2 && hidden.size == 1
+      line: [Int] = []
+      width.times do |x|
+        line.push!(now[x * 3])
+        line.push!(now[x * 3 + 1])
+        line.push!(now[x * 3 + 2])
+        line.push!(255)
+      end
+      line.to_bytes
+    else
+      to_row((0...width).map { |x| pixel(now, x, h, palette, hidden) })
+    end
   end
-  out
 end
 
 # Any of the other formats.
@@ -153,15 +175,14 @@ def encode_png(image: Image) -> Bytes
   samples = if solid then 3 else 4 end
   size = image.width * samples
   above = (0...size).map { |_| 0 }
-  lines: [Bytes] = []
-  image.height.times do |y|
+  lines = (0...image.height).map do |y|
     now: [Int] = []
+    row = image.row(y)
     image.width.times do |x|
-      p = image.pixels[y * image.width + x]
-      now.push!(p.shift_right(24))
-      now.push!(p.shift_right(16).bit_and(255))
-      now.push!(p.shift_right(8).bit_and(255))
-      now.push!(p.bit_and(255)) if !solid
+      now.push!(row[x * 4])
+      now.push!(row[x * 4 + 1])
+      now.push!(row[x * 4 + 2])
+      now.push!(row[x * 4 + 3]) if !solid
     end
     # What is left from the pixel of the left or of above, whatever is less.
     left = [1]
@@ -182,8 +203,8 @@ def encode_png(image: Image) -> Bytes
       cost[2] = cost[2] + (if p < 128 then p else 256 - p end)
     end
     best = if cost[1] <= cost[0] && cost[1] <= cost[2] then up elsif cost[0] <= cost[2] then left else both end
-    lines.push!(best.to_bytes)
     above = now
+    best.to_bytes
   end
   head = [image.width.big_endian(4), image.height.big_endian(4), [8, if solid then 2 else 6 end, 0, 0, 0].to_bytes].join
   [png_start, chunk("IHDR", head), chunk("IDAT", zlib.compress(lines.join)), chunk("IEND", "".bytes)].join
