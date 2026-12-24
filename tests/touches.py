@@ -53,9 +53,10 @@ end
 with_default
 """)
 r = subprocess.run([lume, "touches"], cwd="app", capture_output=True, text=True)
-want = """src/main.lume  the program  files (default)
+want = """src/main.lume  the program  files (with_default(text))
 src/main.lume:7  later  programs (process.run)
 src/main.lume:10  in_a_block  files (Log.add)
+src/main.lume:13  with_default(text)  files (File.read)
 src/more.lume:4  Log.add  files (File.append)
 src/more.lume:8  ping  environment (pong)
 src/more.lume:11  pong  environment (env)
