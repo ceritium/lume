@@ -455,6 +455,8 @@ each one. A package is a git repository with a `src/lib.lume`, created with `lum
 new NAME --lib` and published with `lume publish`, which pushes a version tag.
 Versions that are not compatible can live in the same program: `lume add words
 --version 1.2 --as words_old` gives one of them another name.
+Several packages can share a repository: `--git https://github.com/you/many#packages/greet`,
+whose versions are tags such as `greet-v1.0.0`.
 `packages/README.md` explains how to give a package a name in the index. `lume add web` brings the web framework.
 
 A package can also bring a command, which is its `src/main.lume`. `lume exec NAME` runs it
