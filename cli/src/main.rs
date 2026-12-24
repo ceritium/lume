@@ -156,8 +156,10 @@ impl Console {
         let globals: Vec<(String, Ty)> = self.globals.iter().map(|(n, g)| (n.clone(), g.ty.clone())).collect();
         let (all, main) = check::check(&prog, &body, &globals, true)?;
         let funcs: BTreeMap<_, _> = all.iter().filter(|f| !f.1.sig.open()).collect();
-        let signature_changed =
-            funcs.iter().any(|(n, f)| self.be.funcs.get(*n).is_some_and(|(_, old)| *old != f.sig));
+        // Their values are inside of the functions that use them.
+        let constant_changed = prog.constants.iter().any(|(n, c)| self.prog.constants.get(n).is_some_and(|old| old != c));
+        let signature_changed = constant_changed
+            || funcs.iter().any(|(n, f)| self.be.funcs.get(*n).is_some_and(|(_, old)| *old != f.sig));
         let defined = prog.added.clone();
         // Versions for some types that nothing uses now would be out of date later.
         self.be.funcs.retain(|n, _| funcs.contains_key(n) || !n.split_once('<').is_some_and(|(d, _)| defined.iter().any(|x| x == d)));

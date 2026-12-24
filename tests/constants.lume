@@ -1,0 +1,41 @@
+# The value of a constant goes where its name is, also inside of functions and before its line.
+require "./constants/sizes"
+
+def fits?(n: Int) -> Bool
+  n <= MAX_SIZE
+end
+
+struct Page
+  number: Int = FIRST
+  size: Int = PAGE
+end
+
+MAX_SIZE = 10 * KB
+FIRST = 1
+NAME = "lume"
+RATE = -0.5
+DEBUG = !true
+LONG = FIRST > 3 || DEBUG
+
+def kind(n: Int) -> String
+  case n
+  when FIRST then "first"
+  when FIRST + 1, PAGE then "second or page"
+  when MAX_SIZE..MAX_SIZE * 2 then "large"
+  else "other"
+  end
+end
+
+puts MAX_SIZE, fits?(10240), fits?(10241)
+puts "#{NAME}-#{NAME.size} #{RATE.abs} #{DEBUG} #{LONG}"
+puts Page.new
+puts [kind(1), kind(2), kind(20), kind(11000), kind(5)]
+puts half_page
+puts (FIRST..3).map { |i| i * PAGE }
+word = NAME
+word += "!"
+puts word, NAME
+case "lume"
+when NAME then puts "the same"
+else puts "another"
+end

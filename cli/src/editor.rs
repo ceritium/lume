@@ -158,7 +158,7 @@ fn finished(src: &str) -> Option<String> {
 
 /// The names of `prog` that start with `before`, without those inside of others.
 fn inside(prog: &Program, before: &str) -> BTreeSet<String> {
-    let names = prog.defs.keys().chain(prog.structs.keys()).chain(prog.interfaces.keys());
+    let names = prog.defs.keys().chain(prog.structs.keys()).chain(prog.interfaces.keys()).chain(prog.constants.keys());
     let names = names.filter_map(|k| k.strip_prefix(before));
     names.filter(|n| !n.contains(['.', '#', '(', ' '])).map(String::from).collect()
 }

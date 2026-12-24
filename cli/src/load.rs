@@ -50,6 +50,24 @@ pub struct Loader {
     pub testing: bool,
 }
 
+/// Checks that a constant does not need itself.
+fn ends<'a>(prog: &'a Program, value: &Expr, open: &mut Vec<&'a str>) -> Res<()> {
+    match &value.kind {
+        Kind::Neg(a) | Kind::Not(a) => ends(prog, a, open),
+        Kind::Bin(_, a, b) => ends(prog, a, open).and_then(|_| ends(prog, b, open)),
+        Kind::Const(n) => {
+            let Some(c) = prog.constant(n, value.line) else { return err(value.line, format!("unknown constant {n}")) };
+            if open.contains(&c.name.as_str()) {
+                return err(value.line, format!("the value of {n} depends on itself"));
+            }
+            open.push(&c.name);
+            ends(prog, &c.value, open)?;
+            open.pop();
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
 /// Copies the methods with a body of each interface to the types that include it. In the
 /// console any of them can have changed, so it starts again.
 fn include(prog: &mut Program) -> Res<()> {
@@ -117,6 +135,7 @@ impl Loader {
         }
         self.add(&file, prog)?;
         include(prog)?;
+        prog.constants.values().try_for_each(|c| ends(prog, &c.value, &mut vec![&c.name]))?;
         Ok(file.main)
     }
     /// The main file of a package, to check it on its own.
@@ -164,6 +183,7 @@ impl Loader {
         prog.files.insert(id, Scope { package: package.into(), imports, dir: dir.display().to_string() });
         if !package.is_empty() {
             file.structs.iter_mut().for_each(|s| s.name = format!("{package}.{}", s.name));
+            file.constants.iter_mut().for_each(|c| c.name = format!("{package}.{}", c.name));
             file.interfaces.iter_mut().for_each(|i| i.1 = format!("{package}.{}", i.1));
             for d in file.defs.iter_mut().filter(|d| !d.name.starts_with(RENDER)) {
                 match &mut d.owner {
@@ -211,6 +231,17 @@ impl Loader {
             }
             prog.added.push(key.clone());
             prog.defs.insert(key, d.clone());
+        }
+        for c in &file.constants {
+            if prog.added_types.contains(&c.name) {
+                let old = prog.constants.get(&c.name).map(|c| c.line).or(prog.structs.get(&c.name).map(|s| s.line));
+                return again(&c.name, c.line, old.unwrap_or_else(|| prog.interfaces[&c.name]));
+            }
+            prog.added_types.push(c.name.clone());
+            prog.constants.insert(c.name.clone(), c.clone());
+        }
+        if let Some((name, c)) = prog.constants.iter().find(|c| prog.structs.contains_key(c.0) || prog.interfaces.contains_key(c.0)) {
+            return err(c.line, format!("{name} is already a type or an interface"));
         }
         if let Some((name, line)) = prog.interfaces.iter().find(|i| prog.structs.contains_key(i.0)) {
             return err(*line.max(&prog.structs[name].line), format!("{name} is already a type or an interface"));

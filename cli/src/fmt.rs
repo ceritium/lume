@@ -73,7 +73,7 @@ pub fn format(src: &str) -> Res<String> {
 fn meaning(f: &File) -> String {
     let requires: Vec<_> = f.requires.iter().map(|r| &r.1).collect();
     let interfaces: Vec<_> = f.interfaces.iter().map(|i| &i.1).collect();
-    let all = format!("{:?} {:?} {:?} {:?} {requires:?} {interfaces:?}", f.structs, f.defs, f.main, f.imports);
+    let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {interfaces:?}", f.constants, f.structs, f.defs, f.main, f.imports);
     let mut parts = all.split("line: ");
     let mut out = parts.next().unwrap_or("").to_string();
     for p in parts {
