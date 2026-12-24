@@ -3,8 +3,10 @@
 A small web framework for Lume, in the style of Sinatra: routes that are read from top to
 bottom, templates, and what every site ends up writing.
 
-    lume exec web new blog      # a new site
-    lume add web                # in a project that exists
+```sh
+lume exec web new blog      # a new site
+lume add web                # in a project that exists
+```
 
 [`examples/notes`](https://github.com/ceritium/lume/tree/main/examples/notes) is a whole
 program with it. It is as experimental as [Lume](https://github.com/ceritium/lume). Up to 0.2.0
@@ -42,7 +44,9 @@ end
 In the folder of a site, this adds a table with pages to list, show, create, edit and delete
 its rows, and a test:
 
-    lume exec web generate note title:String text:Text
+```sh
+lume exec web generate note title:String text:Text
+```
 
 The types are `String`, `Text` for a long one, `Int`, `Float` and `Bool`. It creates
 `src/models/note.lume`, `src/routes/notes.lume`, `src/views/notes` and `tests/notes.lume`, and
@@ -51,7 +55,9 @@ your code.
 
 **Anybody can use those pages** until the site has accounts:
 
-    lume exec web generate accounts
+```sh
+lume exec web generate accounts
+```
 
 It adds pages to create an account, log in and log out, and asks for one in every resource,
 also in those that come later. In `src/routes.lume` it is a line, and what goes before it
@@ -68,8 +74,10 @@ return note_routes(c) if c.under?("/notes")
 With accounts, rows can belong to a user, who is the only one that sees them. And they can
 belong to another resource, whose page has a link to them:
 
-    lume exec web generate note title:String text:Text user:User
-    lume exec web generate comment text:Text note:Note
+```sh
+lume exec web generate note title:String text:Text user:User
+lume exec web generate comment text:Text note:Note
+```
 
 The comments of a note are in `/notes/3/comments`, and only who can see the note arrives to
 them, because its routes are the ones that give way to those of the comments. They can go

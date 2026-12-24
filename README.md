@@ -50,23 +50,27 @@ and Go use every core and Ruby one. They are small programs written for this com
 
 ## Install
 
-    curl -fsSL https://ceritium.github.io/lume/install.sh | sh   # in ~/.local
-    nix run github:ceritium/lume                                 # or with nix
+```sh
+curl -fsSL https://ceritium.github.io/lume/install.sh | sh   # in ~/.local
+nix run github:ceritium/lume                                 # or with nix
+```
 
 There are packages for Linux (x86-64 and ARM) and for Macs with Apple silicon. `lume build`
 also needs a C compiler.
 
 ## Build and use
 
-    cargo build --release
-    ln -s "$PWD/target/release/lume" ~/.local/bin/   # or any folder of your PATH
-    target/release/lume                              # console (:help, Ctrl+C stops running code)
-    target/release/lume console FILE                 # the console, with what a file defines
-    target/release/lume run examples/tour.lume       # compile in memory
-    target/release/lume build examples/tour.lume -o tour   # standalone binary (needs cc)
-    tests/run.sh                                     # tests (needs python3)
-    cd bench && python3 run.py                       # benchmarks (needs go and ruby)
-    python3 bench/leaks.py                           # memory limits of long loops
+```sh
+cargo build --release
+ln -s "$PWD/target/release/lume" ~/.local/bin/   # or any folder of your PATH
+target/release/lume                              # console (:help, Ctrl+C stops running code)
+target/release/lume console FILE                 # the console, with what a file defines
+target/release/lume run examples/tour.lume       # compile in memory
+target/release/lume build examples/tour.lume -o tour   # standalone binary (needs cc)
+tests/run.sh                                     # tests (needs python3)
+cd bench && python3 run.py                       # benchmarks (needs go and ruby)
+python3 bench/leaks.py                           # memory limits of long loops
+```
 
 The console colors the code and its results, and Tab completes names: those of the
 methods that a value has, also inside of a block or a function that is not finished.
@@ -100,9 +104,11 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
 `Order?` is an `Order` or `nil`. It has to be checked before use, and the compiler
 follows the checks:
 
-    order = orders.find { |o| o.id == 7 }
-    puts order.total if order
-    name = user.nickname || "none"
+```ruby
+order = orders.find { |o| o.id == 7 }
+puts order.total if order
+name = user.nickname || "none"
+```
 
 Only local variables are tracked, so a field has to be stored in one first.
 `order&.total` is `nil` when `order` is. `first`, `last` and `find` return optionals; `xs[i]` and `pop!` stop with an error.
@@ -112,33 +118,39 @@ Only local variables are tracked, so a field has to be stored in one first.
 A value of an enum is always one of its variants, which can carry fields. `case`
 has to cover all of them or have an `else`:
 
-    enum Payment
-      Cash
-      Card(last4: String)
-    end
-    payment = Payment.Card("4242")
-    puts case payment
-    when Cash then "cash"
-    when Card(last4) then "card #{last4}"
-    end
+```ruby
+enum Payment
+  Cash
+  Card(last4: String)
+end
+payment = Payment.Card("4242")
+puts case payment
+when Cash then "cash"
+when Card(last4) then "card #{last4}"
+end
+```
 
 `case` also takes optionals, numbers, strings and `Bool`, with values and ranges:
 
-    case code
-    when 200, 201 then puts "ok"
-    when 400..499 then puts "client error"
-    else puts "other"
-    end
+```ruby
+case code
+when 200, 201 then puts "ok"
+when 400..499 then puts "client error"
+else puts "other"
+end
+```
 
 `100.times { |i| puts i }` repeats a block, and `5.times.map { |i| i * 2 }` starts
 from the same numbers, the range `0...5`.
 
 ## Hashes
 
-    ages = {"ana" => 31}
-    ages["bob"] = (ages["bob"] || 0) + 1
-    ages.each { |name, age| puts "#{name} is #{age}" }
-    ages.delete!("ana")
+```ruby
+ages = {"ana" => 31}
+ages["bob"] = (ages["bob"] || 0) + 1
+ages.each { |name, age| puts "#{name} is #{age}" }
+ages.delete!("ana")
+```
 
 Keys are `Int` or `String`, and looking one up returns an optional. An empty hash
 needs a type: `ages: {String => Int} = {}`. They keep the order of insertion.
@@ -147,27 +159,31 @@ needs a type: `ages: {String => Int} = {}`. They keep the order of insertion.
 
 `==` compares the whole value, also of arrays, hashes, structs and enums.
 
-    page = <<~HTML
-      <h1>#{title.escape_html}</h1>
-    HTML
-    "a=1&b=2".split("&").map { |pair| pair.split("=")[0] }
-    "42".to_i || 0
-    orders.sort_by(&.total)[0..9]
+```ruby
+page = <<~HTML
+  <h1>#{title.escape_html}</h1>
+HTML
+"a=1&b=2".split("&").map { |pair| pair.split("=")[0] }
+"42".to_i || 0
+orders.sort_by(&.total)[0..9]
+```
 
 Methods that change a string or an array return a new one, except those that end
 in `!`. `cli/src/natives.rs` lists those of strings.
 
 ## Errors and files
 
-    def load(path: String) -> String
-      raise "no path" if path.empty?
-      File.read(path)
-    end
-    text = begin
-      load("notes.txt")
-    rescue => e
-      "could not read it: #{e}"
-    end
+```ruby
+def load(path: String) -> String
+  raise "no path" if path.empty?
+  File.read(path)
+end
+text = begin
+  load("notes.txt")
+rescue => e
+  "could not read it: #{e}"
+end
+```
 
 `File` has `read`, `write`, `append`, `delete`, `exists?` and `list`, and `hex` for the first
 bytes of one that is not text. There are also `gets`, `env`, `arguments`, `now`, `random`
@@ -179,26 +195,30 @@ after writing the message to the error output.
 `require "./orders"` adds a file to the program. `import http` makes a package
 available, and its functions and types are used as `http.name`:
 
-    import http
-    http.serve(3000) do |req|
-      case req.path
-      when "/" then http.html("<h1>Hello #{(req.query["name"] || "you").escape_html}</h1>")
-      else http.static("public", req.path) || http.not_found
-      end
-    end
+```ruby
+import http
+http.serve(3000) do |req|
+  case req.path
+  when "/" then http.html("<h1>Hello #{(req.query["name"] || "you").escape_html}</h1>")
+  else http.static("public", req.path) || http.not_found
+  end
+end
+```
 
 `http.static` reads a folder of the machine. `http.embed` puts one inside of the binary,
 so that a site is a single file:
 
-    assets = http.embed("../public")   # from the folder of this file
-    assets.file(req.path) || http.not_found
-    assets.digest("site.css")          # for addresses that change with the file
-    assets.read("about.md")            # its text, or nil
+```ruby
+assets = http.embed("../public")   # from the folder of this file
+assets.file(req.path) || http.not_found
+assets.digest("site.css")          # for addresses that change with the file
+assets.read("about.md")            # its text, or nil
 
-    import sql
-    db = sql.open("sqlite:shop.db")     # or postgres://user@host/shop
-    db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
-    db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
+import sql
+db = sql.open("sqlite:shop.db")     # or postgres://user@host/shop
+db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
+db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
+```
 
 `sql.connect(address)` opens the database of the program when it starts, and `sql.main` gives it
 anywhere, so it does not have to be a parameter. `sql.shared(address)` does the same for others, and
@@ -206,53 +226,65 @@ what a function does inside of `db.transaction` goes through the transaction, wh
 
 Types convert to JSON and from it, and also from the rows of a query:
 
-    struct Order
-      name: String
-      total: Float
-    end
-    orders = [Order].from_rows(db.query("select name, total from orders"))
-    http.json(orders.to_json)
-    Order.from_json(req.body)
+```ruby
+struct Order
+  name: String
+  total: Float
+end
+orders = [Order].from_rows(db.query("select name, total from orders"))
+http.json(orders.to_json)
+Order.from_json(req.body)
+```
 
 Types can contain themselves inside of an array or a hash. `json.Value`, for JSON
 of unknown shape, is an enum of the standard library that does it:
 
-    import json
-    data = json.parse(text)
-    data.get("user").get("tags").at(0).text      # a String?
+```ruby
+import json
+data = json.parse(text)
+data.get("user").get("tags").at(0).text      # a String?
+```
 
 Functions can take a block, which is also how to wrap requests:
 
-    def with_user(req: http.Request, db: sql.Db, &block: {String => String} -> http.Response) -> http.Response
-      user = db.first("select * from users where token = $1", req.cookie("token"))
-      if user then yield user else http.redirect("/login") end
-    end
-    http.serve(3000) do |req|
-      http.logged(req) { with_user(req, db) { |user| home(user) } }
-    end
+```ruby
+def with_user(req: http.Request, db: sql.Db, &block: {String => String} -> http.Response) -> http.Response
+  user = db.first("select * from users where token = $1", req.cookie("token"))
+  if user then yield user else http.redirect("/login") end
+end
+http.serve(3000) do |req|
+  http.logged(req) { with_user(req, db) { |user| home(user) } }
+end
+```
 
 The files of a form with `enctype="multipart/form-data"` are temporary until the
 program saves them:
 
-    photo = req.file("photo")
-    photo.save("photos/#{user.id}") if photo      # also photo.name, .type and .size
+```ruby
+photo = req.file("photo")
+photo.save("photos/#{user.id}") if photo      # also photo.name, .type and .size
+```
 
 A request can bring 10 MB in memory and 10 MB of files, which go to disk as they
 arrive. A server can change both:
 
-    http.serve(3000, max_body: 100_000, max_upload: 2_000_000_000) { |req| ... }
+```ruby
+http.serve(3000, max_body: 100_000, max_upload: 2_000_000_000) { |req| ... }
+```
 
 `http.bytes("image/png", data)` answers with what is not text, `req.bytes` receives it, and
 `http.compressed(req) { ... }` sends text with gzip to those who can read it.
 
 The same package makes requests, also with HTTPS:
 
-    res = http.get("https://api.example.com/orders", {"accept" => "application/json"})
-    puts res.body if res.ok?
-    http.post(url, order.to_json, {"content-type" => "application/json"}, timeout: 5.0)
-    http.download("https://example.com/photo.png", "photo.png", max: 5_000_000)
-    http.upload("https://example.com/files/photo.png", "photo.png")      # with PUT
-    logo = http.get("https://example.com/logo.png").bytes
+```ruby
+res = http.get("https://api.example.com/orders", {"accept" => "application/json"})
+puts res.body if res.ok?
+http.post(url, order.to_json, {"content-type" => "application/json"}, timeout: 5.0)
+http.download("https://example.com/photo.png", "photo.png", max: 5_000_000)
+http.upload("https://example.com/files/photo.png", "photo.png")      # with PUT
+logo = http.get("https://example.com/logo.png").bytes
+```
 
 `max` is the largest body that it accepts, in bytes. `http.sniff("photo.png")` is what a
 file is by its first bytes, such as `image/png`: what others say of their files can be false.
@@ -262,22 +294,28 @@ response that is cut short are.
 
 `import time` has dates and time zones:
 
-    t = time.now("Europe/Madrid")
-    t.format("%d/%m/%Y %H:%M")
-    t.add(months: 1, days: -1).midnight            # keeps the hour when the clocks change
-    time.parse("23/12/2026", "%d/%m/%Y")           # a time.Time, or nil
-    time.parse_iso("2026-12-23T10:30:00Z", "Europe/Madrid")
+```ruby
+t = time.now("Europe/Madrid")
+t.format("%d/%m/%Y %H:%M")
+t.add(months: 1, days: -1).midnight            # keeps the hour when the clocks change
+time.parse("23/12/2026", "%d/%m/%Y")           # a time.Time, or nil
+time.parse_iso("2026-12-23T10:30:00Z", "Europe/Madrid")
+```
 
 `import process` runs other programs, without a shell in between:
 
-    res = process.run(["python3", "extract.py", url], timeout: 30.0)
-    puts res.output if res.ok?
+```ruby
+res = process.run(["python3", "extract.py", url], timeout: 30.0)
+puts res.output if res.ok?
+```
 
 `import png` writes an image from the color of each pixel, row by row:
 
-    red = png.rgb(255, 0, 0)
-    white = png.rgb(255, 255, 255)
-    png.write("flag.png", 2, [red, white, red, white])      # 2 x 2
+```ruby
+red = png.rgb(255, 0, 0)
+white = png.rgb(255, 255, 255)
+png.write("flag.png", 2, [red, white, red, white])      # 2 x 2
+```
 
 When something asks the program to end (SIGTERM), `http.serve` answers the requests it
 has and returns, and the program goes on after it. A program with a loop of its own can
@@ -286,72 +324,84 @@ ask `process.stopping?` in it. The rest end at once, as before.
 Arguments go in order or by name, and parameters and fields can have a value for when
 nobody gives one:
 
-    struct Options
-      color: String = "red"
-      size: Int? = nil
-    end
-    def list(page: Int = 1, per_page: Int = 20) -> [Order]
-    list(per_page: 50)
-    Options.new(size: 3)
+```ruby
+struct Options
+  color: String = "red"
+  size: Int? = nil
+end
+def list(page: Int = 1, per_page: Int = 20) -> [Order]
+list(per_page: 50)
+Options.new(size: 3)
+```
 
 A capital letter in the parameters is a type that each call decides:
 
-    def convert(list: [T], &block: T -> U) -> [U]
-      out: [U] = []
-      list.each { |x| out.push!(yield x) }
-      out
-    end
-    convert(["a", "bcd"], &.size)      # => [1, 3]
+```ruby
+def convert(list: [T], &block: T -> U) -> [U]
+  out: [U] = []
+  list.each { |x| out.push!(yield x) }
+  out
+end
+convert(["a", "bcd"], &.size)      # => [1, 3]
+```
 
 A block goes with its call. A function that is a value can be in a variable, a list or a
 field. It keeps copies of the variables that it uses, so it cannot change them:
 
-    double = ->(x: Int) { x * 2 }
-    double.call(4)                     # => 8
-    def adder(n: Int) -> (Int -> Int)
-      ->(x) { x + n }
-    end
+```ruby
+double = ->(x: Int) { x * 2 }
+double.call(4)                     # => 8
+def adder(n: Int) -> (Int -> Int)
+  ->(x) { x + n }
+end
+```
 
 Structs and enums can have such types too, and each use decides them:
 
-    struct Page[T]
-      items: [T]
-      number: Int = 1
-      def convert(&block: T -> U) -> Page[U]
-        Page.new(items.map { |x| yield x }, number)
-      end
-    end
-    page = Page.new(orders)            # a Page[Order]
-    empty = Page[Order].new([])        # nothing else says it here
+```ruby
+struct Page[T]
+  items: [T]
+  number: Int = 1
+  def convert(&block: T -> U) -> Page[U]
+    Page.new(items.map { |x| yield x }, number)
+  end
+end
+page = Page.new(orders)            # a Page[Order]
+empty = Page[Order].new([])        # nothing else says it here
+```
 
 An interface says what such a type can do. A type satisfies it by having the
 methods, or fields with those names, and does not declare it:
 
-    interface Priced
-      def price -> Float
-    end
-    def dearest(list: [Priced]) -> Priced
-      list.reduce(list[0]) { |best, x| if x.price > best.price then x else best end }
-    end
+```ruby
+interface Priced
+  def price -> Float
+end
+def dearest(list: [Priced]) -> Priced
+  list.reduce(list[0]) { |best, x| if x.price > best.price then x else best end }
+end
+```
 
 It can also have methods with a body, for the structs and enums that include it. They are
 copied to each one, so there are no parents. What a type has of its own comes first:
 
-    interface Priced
-      def price -> Float
+```ruby
+interface Priced
+  def price -> Float
 
-      def with_tax(rate: Float = 0.21) -> Float
-        price * (1.0 + rate)
-      end
-    end
+  def with_tax(rate: Float = 0.21) -> Float
+    price * (1.0 + rate)
+  end
+end
 
-    struct Book
-      include Priced
-      title: String
-      price: Float
-    end
+struct Book
+  include Priced
+  title: String
+  price: Float
+end
 
-    Book.new("Emma", 10.0).with_tax    # => 12.1
+Book.new("Emma", 10.0).with_tax    # => 12.1
+```
 
 With `def self.`, an interface gives methods of the type, where its own name is the type that
 includes it. That is how `include ar.Model`, of `packages/ar`, gives `Post.all` and `post.save`.
@@ -361,23 +411,25 @@ A macro is a template of fields and methods, with a name and a type to fill in. 
 it is for the structs that include it, and on its own for any. `lume fmt` writes below each use
 what it adds, and `lume expand FILE` shows its code. This is in `packages/ar`:
 
-    interface Model
-      macro has_many(rows: Row)
-        def rows -> Many[Row]
-          Row.many(key_of(Model.name), id)
-        end
-      end
+```ruby
+interface Model
+  macro has_many(rows: Row)
+    def rows -> Many[Row]
+      Row.many(key_of(Model.name), id)
     end
+  end
+end
 
-    struct Post
-      include ar.Model
+struct Post
+  include ar.Model
 
-      id: Int = 0
-      title: String
+  id: Int = 0
+  title: String
 
-      has_many comments: Comment
-      #=> def comments -> ar.Many[Comment]
-    end
+  has_many comments: Comment
+  #=> def comments -> ar.Many[Comment]
+end
+```
 
 `Comparable` is there for what `<` can compare, which is Int, Float and String, and `Key`
 for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,
@@ -386,30 +438,38 @@ so a function can read it from a row, `Record.from_row(row)`, and write it, `x.t
 `Note.fields` says what a struct has, and `note.to_row` gives its values as text, without those
 that are nil. So a function can write a form or a table for any `Record`:
 
-    def lines(record: Record) -> [String]
-      row = record.to_row
-      Record.fields.map { |name, f| "#{name} (#{f.type}): #{row[name] || "nothing"}" }
-    end
+```ruby
+def lines(record: Record) -> [String]
+  row = record.to_row
+  Record.fields.map { |name, f| "#{name} (#{f.type}): #{row[name] || "nothing"}" }
+end
+```
 
 A constant has its whole name in capitals, and any function of any file sees it. Its value is
 a number, a text, `true` or `false`, or operations with them:
 
-    MAX_SIZE = 10 * 1024 * 1024
+```ruby
+MAX_SIZE = 10 * 1024 * 1024
+```
 
 `next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
 a `while` or an `each`:
 
-    prices = orders.map do |o|
-      next 0 if o.free
-      o.total
-    end
+```ruby
+prices = orders.map do |o|
+  next 0 if o.free
+  o.total
+end
+```
 
 For addresses with parts that change, `http.router` is plain Lume in `cli/std/http.lume`:
 
-    r = http.router(req)
-    return home(db) if r.match!("GET /")
-    return article(db, r.param("slug")) if r.match!("GET /news/:slug")
-    return http.ask_password("Admin") if !req.login?("admin", password)
+```ruby
+r = http.router(req)
+return home(db) if r.match!("GET /")
+return article(db, r.param("slug")) if r.match!("GET /news/:slug")
+return http.ask_password("Admin") if !req.login?("admin", password)
+```
 
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database. [`packages/web`](packages/web/README.md) is a small framework on top of
@@ -421,16 +481,18 @@ TLS: to be on the internet it needs a proxy in front.
 
 `show.html.elume` is HTML with Lume inside, and becomes a function of the program:
 
-    <%# locals: (article: Article, related: [Article] = []) %>
-    <%= render "../layout", title: article.title do %>
-      <h1 class="<% if article.featured %>featured<% end %>"><%= article.title %></h1>
-      <% article.tags.each do |tag| %>
-        <a href="/tags/<%= tag %>"><%= tag %></a>
-      <% end %>
-      <%= render "list", articles: related %>
-    <% end %>
+```erb
+<%# locals: (article: Article, related: [Article] = []) %>
+<%= render "../layout", title: article.title do %>
+  <h1 class="<% if article.featured %>featured<% end %>"><%= article.title %></h1>
+  <% article.tags.each do |tag| %>
+    <a href="/tags/<%= tag %>"><%= tag %></a>
+  <% end %>
+  <%= render "list", articles: related %>
+<% end %>
 
-    http.html(render("views/articles/show", article: article))
+http.html(render("views/articles/show", article: article))
+```
 
 The path starts from the folder of the file with the `render`, and is plain text: the
 templates are inside of the binary. `yield` in a layout is what its block gives.
@@ -450,25 +512,31 @@ tables, task lists and links of GitHub: `<%== markdown.html(comment.body) %>`.
 
 `import xml` reads XML that has data, such as a feed:
 
-    feed = xml.parse(http.get("https://example.com/feed.xml").body)
-    feed.all("item").each { |item| puts item.value("title") || "" }
-    feed.all("media:content").map { |image| image.attributes["url"] || "" }
+```ruby
+feed = xml.parse(http.get("https://example.com/feed.xml").body)
+feed.all("item").each { |item| puts item.value("title") || "" }
+feed.all("media:content").map { |image| image.attributes["url"] || "" }
+```
 
 ## Projects
 
-    lume new shop && cd shop
-    lume add words                  # by its name in the index
-    lume add greet --git https://github.com/you/greet
-    lume exec web new blog          # runs the command that a package brings
-    lume run
-    lume test
-    lume build                      # creates build/shop
+```sh
+lume new shop && cd shop
+lume add words                  # by its name in the index
+lume add greet --git https://github.com/you/greet
+lume exec web new blog          # runs the command that a package brings
+lume run
+lume test
+lume build                      # creates build/shop
+```
 
 `lume test` runs the files of the folder `tests`:
 
-    test "adds the prices" do
-      assert total(orders) == 12.5
-    end
+```ruby
+test "adds the prices" do
+  assert total(orders) == 12.5
+end
+```
 
 When a comparison fails it shows both values. `assert` works in any program, where
 it stops with an error. The tests of a library import it by its name, and those of a
@@ -494,16 +562,20 @@ generate note title:String text:Text` adds a table with its pages and its test.
 
 ## One style
 
-    lume fmt              # writes every .lume file of this folder in the only style
-    lume fmt --check      # lists those that are not, for continuous integration
-    lume fmt - < a.lume   # for editors, without updating the comments of macros
+```sh
+lume fmt              # writes every .lume file of this folder in the only style
+lume fmt --check      # lists those that are not, for continuous integration
+lume fmt - < a.lume   # for editors, without updating the comments of macros
+```
 
 `lume touches` lists the functions that reach outside of the program, with the first call that
 leads there, and what each package can reach. The rest only compute:
 
-    src/routes.lume:59  add  databases (ar.Table.insert), files (notes)
-    package ar  databases, environment
-    package web  files
+```text
+src/routes.lume:59  add  databases (ar.Table.insert), files (notes)
+package ar  databases, environment
+package web  files
+```
 
 There are no options. As in gofmt, you decide where lines end, and the rest is
 decided: indentation, spaces, a blank line around each definition, comments side by
