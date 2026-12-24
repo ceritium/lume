@@ -66,3 +66,4 @@ puts kept.text
 parts = (1..1000).par_map { |i| i.big_endian(2) }
 puts parts.join.size
 puts parts[999]
+puts "a\0\e0".bytes.hex
