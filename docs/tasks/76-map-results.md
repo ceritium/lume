@@ -8,3 +8,4 @@ could crash or read freed memory.
 
 - [x] It asks for the size as the rest of the runtime does. `tests/recursive_map.lume` crashed in
   both modes.
+- [x] The random programs build trees with a `map`: 24 of 1600 failed before, and none of 2500 now.
