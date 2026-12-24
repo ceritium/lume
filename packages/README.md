@@ -20,5 +20,7 @@ These have no repository of their own yet, so they are not in the index:
 
 - `packages/mail` sends emails.
 - `packages/ftp` reads and writes files in an FTP server, with TLS.
+- `packages/csv` reads and writes CSV.
+- `packages/redis` is a client of Redis and Valkey.
 - `packages/zip` reads and writes zip files.
 - `packages/image` reads, changes and writes PNG and JPEG images.

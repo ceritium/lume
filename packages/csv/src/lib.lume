@@ -1,0 +1,105 @@
+# Reads and writes CSV, as RFC 4180 and what spreadsheets do.
+
+# The rows, with their fields. An empty line is not a row.
+def rows(text: String, by: String = ",") -> [[String]]
+  check(by)
+  data = text.bytes
+  mark = by.bytes[0]
+  # Some programs start with a mark that says that this is UTF-8.
+  start = if data.starts_with?([0xef, 0xbb, 0xbf].to_bytes) then 3 else 0 end
+  out: [[String]] = []
+  row: [String] = []
+  i = start
+  line = 1
+  while i < data.size
+    field = ""
+    if data[i] == 34
+      # Between quotes there can be anything, and "" is a quote.
+      opened = line
+      from = i + 1
+      i += 1
+      doubled = false
+      while true
+        raise "the quotes that open in line #{opened} do not close" if i >= data.size
+        if data[i] == 34
+          break if i + 1 >= data.size || data[i + 1] != 34
+          doubled = true
+          i += 1
+        elsif data[i] == 10
+          line += 1
+        end
+        i += 1
+      end
+      field = data[from...i].text || ""
+      field = field.replace("\"\"", "\"") if doubled
+      i += 1
+      if i < data.size && data[i] != mark && data[i] != 10 && data[i] != 13
+        raise "there is something after the quotes in line #{line}"
+      end
+    else
+      from = i
+      while i < data.size && data[i] != mark && data[i] != 10 && data[i] != 13
+        i += 1
+      end
+      field = data[from...i].text || ""
+      if row.empty? && field.empty? && (i >= data.size || data[i] != mark)
+        # An empty line.
+        line += 1 if i < data.size && data[i] == 10
+        i += 1
+        next
+      end
+    end
+    row.push!(field)
+    if i < data.size && data[i] == mark
+      i += 1
+      # The last field of the text can be empty.
+      row.push!("") if i >= data.size
+      next if i < data.size && data[i] != 10 && data[i] != 13
+      row.push!("") if i < data.size
+    end
+    if i < data.size
+      i += 1 if data[i] == 13
+      i += 1 if i < data.size && data[i] == 10
+      line += 1
+    end
+    out.push!(row)
+    row = []
+  end
+  out
+end
+
+# Each row with the names of the first one.
+def parse(text: String, by: String = ",") -> [{String => String}]
+  all = rows(text, by)
+  out: [{String => String}] = []
+  return out if all.empty?
+  names = all[0]
+  raise "a name is twice in the first row" if names.uniq.size != names.size
+  all[1..-1].each_with_index do |row, i|
+    raise "row #{i + 2} has #{row.size} fields and the first one has #{names.size}" if row.size != names.size
+    record: {String => String} = {}
+    names.each_with_index { |name, k| record[name] = row[k] }
+    out.push!(record)
+  end
+  out
+end
+
+def write(rows: [[String]], by: String = ",") -> String
+  check(by)
+  rows.map { |row| if row == [""] then "\"\"\r\n" else row.map { |f| field(f, by) }.join(by) + "\r\n" end }.join("")
+end
+
+def field(text: String, by: String) -> String
+  return text unless [by, "\"", "\r", "\n"].any? { |c| text.include?(c) }
+  "\"#{text.replace("\"", "\"\"")}\""
+end
+
+# For rows that somebody will open in a spreadsheet, with fields that others wrote: a
+# spreadsheet runs what starts with these.
+def harmless(text: String) -> String
+  if ["=", "+", "-", "@", "\t", "\r"].any? { |c| text.starts_with?(c) } then "'#{text}" else text end
+end
+
+def check(by: String)
+  raise "the separator of a CSV is one character, such as ; or \\t" if by.bytes.size != 1 || ["\"", "\r", "\n"].include?(by)
+end
