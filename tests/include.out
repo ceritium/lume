@@ -1,0 +1,11 @@
+12.1
+Emma: 10.4
+Book(title: "Ulises", price: 8.0)
+6 euros
+Child
+30.0
+7.5
+Basket(items: ["a"], count: 6)
+14.52
+Basket(items: ["b"], count: 0)
+Options(include: 3)

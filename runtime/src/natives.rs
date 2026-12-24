@@ -176,6 +176,28 @@ pub(crate) fn url_decode(s: &str, plus: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The string or bytes of a file, without a copy of it on the way.
+unsafe fn read_file(ctx: &mut Ctx, path: &str) -> std::io::Result<*mut usize> {
+    let mut file = std::fs::File::open(path)?;
+    // Some do not say their size, or grow. A huge one gives an error when it does not fit.
+    let size = file.metadata()?.len().min(1 << 30) as usize;
+    let s = ctx.alloc(8 + size);
+    std::ptr::write_bytes(s, 0, 8 + size);
+    let data = std::slice::from_raw_parts_mut(s.add(8), size);
+    let mut len = 0;
+    while len < size {
+        match file.read(&mut data[len..]) {
+            Ok(0) => break,
+            Ok(n) => len += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    *(s as *mut u64) = len as u64;
+    let mut rest = vec![];
+    file.read_to_end(&mut rest)?;
+    if rest.is_empty() { Ok(s as *mut usize) } else { Ok(crate::new_bytes(ctx, &[&data[..len], &rest])) }
+}
 /// A single write, so that tasks can append to the same file.
 fn append(path: &str, data: &[u8]) -> std::io::Result<()> {
     std::fs::OpenOptions::new().append(true).create(true).open(path)?.write_all(data)
@@ -436,17 +458,18 @@ natives! {
         let all = crate::new_bytes(c.ctx, &parts);
         c.set(0, all as u64)
     }
-    rt_n_file_read_bytes(c) { let path = c.str(0); match c.io(path, std::fs::read(path)) { Ok(b) => c.ret_bytes(&b), Err(e) => e } }
+    rt_n_file_read_bytes(c) { let path = c.str(0); let r = read_file(c.ctx, path); match c.io(path, r) { Ok(b) => c.set(0, b as u64), Err(e) => e } }
     rt_n_file_write_bytes(c) { let path = c.str(0); let r = std::fs::write(path, c.bytes(1)); c.io(path, r).err().unwrap_or(0) }
     rt_n_file_append_bytes(c) { let path = c.str(0); let r = append(path, c.bytes(1)); c.io(path, r).err().unwrap_or(0) }
     rt_n_base64_encode_bytes(c) { let s = crate::crypto::base64(c.bytes(0), false); c.ret_str(&s) }
     rt_n_base64_decode_bytes(c) { let b = crate::crypto::unbase64(c.str(0)); c.ret_opt_bytes(b.as_deref()) }
     rt_n_file_read(c) {
         let path = c.str(0);
-        match c.io(path, std::fs::read_to_string(path)) {
-            Ok(s) => c.ret_str(&s),
-            Err(e) => e,
-        }
+        let r = read_file(c.ctx, path).and_then(|s| match std::str::from_utf8(crate::bytes_ref(s)) {
+            Ok(_) => Ok(s),
+            Err(_) => Err(std::io::ErrorKind::InvalidData.into()),
+        });
+        match c.io(path, r) { Ok(s) => c.set(0, s as u64), Err(e) => e }
     }
     rt_n_file_hex(c) {
         let (path, size) = (c.str(0), c.int(1).max(0) as u64);
