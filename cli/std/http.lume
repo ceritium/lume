@@ -270,10 +270,18 @@ def type_of(file: String) -> String
   when "jpg", "jpeg" then "image/jpeg"
   when "gif" then "image/gif"
   when "webp" then "image/webp"
+  when "avif" then "image/avif"
   when "ico" then "image/x-icon"
   when "woff2" then "font/woff2"
   when "wasm" then "application/wasm"
   when "pdf" then "application/pdf"
+  when "mp4", "m4v" then "video/mp4"
+  when "webm" then "video/webm"
+  when "mov" then "video/quicktime"
+  when "mp3" then "audio/mpeg"
+  when "m4a" then "audio/mp4"
+  when "ogg" then "audio/ogg"
+  when "wav" then "audio/wav"
   else "application/octet-stream"
   end
 end
