@@ -67,6 +67,22 @@ def talk(port, data, close=False):
         while part := s.recv(65536):
             out += part
         return out
+def ranges(port, name):
+    """The parts of a file of 1 MB, which players and downloads ask for."""
+    data, size = bytes(range(256)) * 4096, 1048576
+    for value, want in {
+        "bytes=0-1": (0, 2), "bytes=1048570-": (1048570, size), "bytes=-5": (size - 5, size), "bytes=300000-9999999": (300000, size),
+        "bytes=0-99999999999999999999999": (0, size), "bytes=-9999999": (0, size),
+    }.items():
+        status, head, body = get(port, "/big.bin", f"Range: {value}\r\n")
+        expect(f"{name} {value}", (status, f"content-range: bytes {want[0]}-{want[1] - 1}/{size}\r\n" in head, body == data[want[0]:want[1]]), (206, True, True))
+    for value in ["bytes=1048576-", "bytes=-0", "bytes=99999999999999999999999-"]:
+        status, head, body = get(port, "/big.bin", f"Range: {value}\r\n")
+        expect(f"{name} {value}", (status, f"content-range: bytes */{size}\r\n" in head, body), (416, True, b""))
+    for extra in ["Range: bytes=0-1,5-6", "Range: bytes=5-1", "Range: bytes=x-", "Range: bytes=-", "Range: lines=0-1", 'Range: bytes=0-1\r\nIf-Range: "x"', ""]:
+        status, head, body = get(port, "/big.bin", extra and extra + "\r\n")
+        expect(f"{name} {extra}", (status, "accept-ranges: bytes\r\n" in head, body == data), (200, True, True))
+    expect(f"{name} HEAD with a range", get(port, "/big.bin", "Range: bytes=0-1\r\n", verb="HEAD")[::2], (200, b""))
 def get(port, target, extra="", verb="GET", body=b""):
     head = f"{verb} {target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{extra}"
     if body:
@@ -119,6 +135,7 @@ def check(port):
         expect(path, get(port, path)[0], 404)
     status, head, body = get(port, "/big.bin", verb="HEAD")
     expect("HEAD", (status, "content-length: 1048576" in head, body), (200, True, b""))
+    ranges(port, "file")
     two = b"GET /hello HTTP/1.1\r\nHost: x\r\n\r\n" + b"GET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
     expect("two requests at once", re.findall(rb"HTTP/1.1 (\d+)", talk(port, two)), [b"200", b"404"])
     for data, status in {
@@ -224,6 +241,7 @@ for command in [[lume, "run", SOURCE], [binary]]:
             expect(path, get(port, path)[0], 404)
         status, head, body = get(port, "/big.bin", verb="HEAD")
         expect("embedded HEAD", (status, "content-length: 1048576" in head, body), (200, True, b""))
+        ranges(port, "embedded")
         expect("digest", get(port, "/digest?of=big.bin")[2].decode(), hashlib.sha256(photo).hexdigest())
         expect("read", get(port, "/read?of=index.html")[2], b"<p>home")
         expect("read nothing", get(port, "/read?of=nope")[2], b"none")
