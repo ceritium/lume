@@ -1,6 +1,6 @@
 10.0
 4
-200 Response(status: 200, headers: {"content-type" => "text/html; charset=utf-8"}, body: "<p>", file: nil, cookies: []) Response(note: "mine") 2
+200 Response(status: 200, headers: {"content-type" => "text/html; charset=utf-8"}, body: "<p>", file: nil, cookies: [], content: Bytes(0: )) Response(note: "mine") 2
 1 0 1 0
 José 1 nil nil
 15
