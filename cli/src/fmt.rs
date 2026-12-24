@@ -92,7 +92,7 @@ pub fn added(src: &str, file: &Path, whole: bool) -> Result<Vec<(String, Vec<Str
     let mut out = vec![];
     for s in &parsed.structs {
         for u in &s.uses {
-            let m = &prog.macros[&prog.full(&u.name, u.line)];
+            let m = prog.used(s, u).map_err(|e| e.show(&loader.names))?;
             let package = &prog.files[&file_of(m.line)].package;
             let alias = prog.files[&0].imports.iter().find(|i| i.1 == package).map(|i| i.0);
             let full = |tok: &Tok, own: bool| {
@@ -160,7 +160,7 @@ fn style(src: &str, bare: bool) -> Res<String> {
 fn meaning(f: &File) -> String {
     let requires: Vec<_> = f.requires.iter().map(|r| &r.1).collect();
     let interfaces: Vec<_> = f.interfaces.iter().map(|i| &i.1).collect();
-    let macros: Vec<_> = f.macros.iter().map(|m| (&m.name, &m.word, &m.ty, &m.members)).collect();
+    let macros: Vec<_> = f.macros.iter().map(|m| (&m.of, &m.name, &m.word, &m.ty, &m.members)).collect();
     let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {interfaces:?} {macros:?}", f.constants, f.structs, f.defs, f.main, f.imports);
     let mut parts = all.split("line: ");
     let mut out = parts.next().unwrap_or("").to_string();
@@ -332,12 +332,14 @@ fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
     (open, ends)
 }
 /// Whether the method of an interface at `i` has a body: after its line there is something
-/// other than the next method or the end.
+/// other than the next method, a macro or the end.
 fn has_body(items: &[Item], i: usize) -> bool {
     let mut depth = 0;
-    for item in items[i + 1..].iter().filter(|i| !i.comment) {
+    let rest: Vec<&Item> = items[i + 1..].iter().filter(|i| !i.comment).collect();
+    for (n, item) in rest.iter().enumerate() {
         if depth == 0 && item.breaks > 0 {
-            return !item.any(&["def", "end"]);
+            let named = item.is("macro") && matches!(rest.get(n + 1).map(|i| &i.tok), Some(Tok::Ident(_)));
+            return !item.any(&["def", "end"]) && !named;
         }
         depth += i32::from(item.any(&["(", "[", "{"])) - i32::from(item.any(&[")", "]", "}"]));
     }

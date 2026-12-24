@@ -11,14 +11,14 @@ struct Post
   id: Int = 0
   title: String
 
-  ar.has_many comments: Comment
+  has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
 end
 
 struct Comment
   include ar.Model
   id: Int = 0
-  ar.belongs_to post: Post
+  belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
   text: String
@@ -45,7 +45,7 @@ post.delete
   conditions are SQL, and values go apart.
 - **Each value** has `save`, which gives it back as it was saved, and `delete`. `save` writes all
   the fields, so the last one to save wins.
-- **`ar.has_many`**, **`ar.has_one`** and **`ar.belongs_to`** are macros. `lume fmt` writes below
+- **`has_many`**, **`has_one`** and **`belongs_to`** are macros of `ar.Model`. `lume fmt` writes below
   them what they add, and `lume expand FILE` shows its code. The column is the name of the
   other struct with `_id`. With another one, write the method:
   `def comments -> ar.Many[Comment]` with `Comment.many("author_id", id)` inside.

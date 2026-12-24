@@ -92,3 +92,8 @@ error: line 2: expected Int, found String
 => Pouch.many() -> Int
 => Pouch.twice() -> Int
 => 4
+=> Post1#tag() -> String
+=> "one"
+=> Post2#tag() -> String
+=> "two"
+error: line 3: unknown macro 'marked': a field needs its type, as in tag: Int

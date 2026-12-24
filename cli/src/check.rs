@@ -562,6 +562,31 @@ impl Program {
         }
     }
 }
+impl Program {
+    pub fn macro_key(&self, m: &Macro) -> String {
+        match &m.of {
+            Some(i) => format!("{}.{}", self.full(i, m.line), m.name),
+            None => self.full(&m.name, m.line),
+        }
+    }
+    /// The macro of a line of `s`: one of the interfaces that it includes, or one on its own.
+    pub fn used(&self, s: &StructDef, u: &Use) -> Res<&Macro> {
+        let mut found: Vec<String> = s.includes.iter().map(|i| format!("{}.{}", self.full(&i.name, i.line), u.name)).chain([self.full(&u.name, u.line)]).collect();
+        found.retain(|key| self.macros.contains_key(key));
+        found.dedup();
+        match &found[..] {
+            [key] => return Ok(&self.macros[key]),
+            [one, two, ..] => return err(u.line, format!("both {one} and {two} are macros that {} can use as '{}': it can only have one", s.name, u.name)),
+            [] => {}
+        }
+        let name = u.name.rsplit('.').next().unwrap();
+        let hint = match self.macros.iter().find(|(_, m)| m.of.is_some() && m.name == name) {
+            Some((key, _)) => format!("{name} comes with include {}", &key[..key.len() - name.len() - 1]),
+            None => format!("a field needs its type, as in {}: Int", u.word),
+        };
+        err(u.line, format!("unknown macro '{}': {hint}", u.name))
+    }
+}
 pub fn def_key(d: &Def) -> String {
     method_key(d.owner.as_deref(), d.on_type, &d.name)
 }

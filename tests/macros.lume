@@ -63,3 +63,63 @@ purse.add_coin!(Coin.new(5))
 purse.add_coin!(Coin.new(7), times: 2)
 puts purse, purse.coin?, purse.coin_text
 puts Drawer.with_coin(Coin.new(1)), Drawer.new.coin_text, macro
+
+# Those of an interface are for the structs that include it, where its name is the struct.
+interface Linked
+  def id -> Int
+
+  macro linked(other: Other)
+    other_id: Int = 0
+
+    def next_other(value: Other) -> Linked?
+      copy = self
+      copy.other_id = value.id
+      if value.id > 0 then copy else nil end
+    end
+
+    def other_text -> String
+      "#{Linked.name} #{id} to #{Other.name} #{other_id}"
+    end
+
+    def self.first_other -> Self?
+      nil
+    end
+  end
+
+  def twice -> Int
+    id * 2
+  end
+end
+
+struct Page
+  include Linked
+  id: Int = 0
+  linked page: Page
+  #=> page_id: Int = 0
+  #=> def next_page(value: Page) -> Page?
+  #=> def page_text -> String
+  #=> def self.first_page -> Page?
+  linked coin_page: Page
+  #=> coin_page_id: Int = 0
+  #=> def next_coin_page(value: Page) -> Page?
+  #=> def coin_page_text -> String
+  #=> def self.first_coin_page -> Page?
+end
+
+page = Page.new(id: 3).next_page(Page.new(id: 5))
+puts page, page&.page_text, page&.twice, Page.first_page, Page.new.next_coin_page(Page.new)
+
+# With types that each use decides.
+struct Box[T]
+  include Linked
+  id: Int = 0
+  value: T? = nil
+  linked page: Page
+  #=> page_id: Int = 0
+  #=> def next_page(value: Page) -> Box?
+  #=> def page_text -> String
+  #=> def self.first_page -> Box?
+end
+
+box = Box[Int].new(id: 1).next_page(page || Page.new)
+puts box, box&.page_text, Box[Int].first_page

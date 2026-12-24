@@ -393,7 +393,7 @@ struct Members {
     includes: Vec<Include>,
     uses: Vec<Use>,
 }
-/// `ar.has_many comments: Comment`
+/// `has_many comments: Comment`
 #[derive(Debug, Clone, PartialEq)]
 pub struct Use {
     pub line: u32,
@@ -406,6 +406,8 @@ pub struct Use {
 /// Fields and methods for the structs that use it, with two words to fill in, and `Self`.
 #[derive(Debug, Clone)]
 pub struct Macro {
+    /// The interface where it is, whose name stands for `Self` too.
+    pub of: Option<String>,
     pub line: u32,
     last: u32,
     pub name: String,
@@ -432,6 +434,11 @@ impl Macro {
     fn mark<'a>(&self, text: &'a str) -> Option<&'a str> {
         text.strip_prefix(&self.ty).filter(|rest| ["", "?"].contains(rest))
     }
+    /// What follows `Self` in `text`, or the name of the interface.
+    fn own<'a>(&self, text: &'a str) -> Option<&'a str> {
+        let rest = |name| text.strip_prefix(name).filter(|rest| ["", "?"].contains(rest));
+        rest("Self").or(self.of.as_deref().and_then(rest))
+    }
     /// The fields and the methods that `u` adds to `owner`, whose types are in `params`.
     pub fn expand(&self, u: &Use, ty: &str, owner: &str, params: &[String]) -> Res<(Vec<(String, TypeAst)>, Vec<Def>)> {
         let mut p = Parser::new(self.fill(&self.toks, &u.word, ty, owner, params), "");
@@ -445,18 +452,23 @@ impl Macro {
     fn fill(&self, toks: &[Token], word: &str, ty: &str, owner: &str, params: &[String]) -> Vec<Token> {
         let mut out = vec![];
         for t in toks {
-            let mut add = |tok| out.push(Token { tok, ..t.clone() });
+            let first = out.len();
+            let mut add = |tok| out.push(Token { tok, space: t.space && out.len() == first, ..t.clone() });
             match &t.tok {
                 Tok::Ident(n) => add(Tok::Ident(self.word(n, word).unwrap_or(n.clone()))),
                 Tok::Const(n) if self.mark(n).is_some() => add(Tok::Const(format!("{WHOLE}{ty}{}", self.mark(n).unwrap()))),
-                Tok::Const(n) if n == "Self" => {
-                    add(Tok::Const(format!("{WHOLE}{owner}")));
+                Tok::Const(n) if self.own(n).is_some() => {
+                    let mark = self.own(n).unwrap();
+                    add(Tok::Const(format!("{WHOLE}{owner}{}", if params.is_empty() { mark } else { "" })));
                     for (i, p) in params.iter().enumerate() {
                         add(Tok::Op(if i == 0 { "[" } else { "," }));
                         add(Tok::Const(p.clone()));
                     }
                     if !params.is_empty() {
                         add(Tok::Op("]"));
+                        if !mark.is_empty() {
+                            add(Tok::Op("?"));
+                        }
                     }
                 }
                 Tok::Str(parts) => add(Tok::Str(parts.iter().map(|p| match p {
@@ -488,7 +500,7 @@ impl Macro {
                 out += &match &t.tok {
                     Tok::Ident(n) => self.word(n, &u.word).or(full(&t.tok, own || label)).unwrap_or(text),
                     Tok::Const(n) if self.mark(n).is_some() => format!("{}{}", u.ty, self.mark(n).unwrap()),
-                    Tok::Const(n) if n == "Self" => owner.into(),
+                    Tok::Const(n) if self.own(n).is_some() => format!("{owner}{}", self.own(n).unwrap()),
                     Tok::Const(_) => full(&t.tok, own || label).unwrap_or(text),
                     Tok::Str(_) => self.show_text(&text, u, owner),
                     _ => text,
@@ -505,7 +517,8 @@ impl Macro {
         }
         let first = self.toks.iter().position(|t| t.tok != Tok::Newline).unwrap_or(0);
         // Without the `end` of the macro.
-        piece(first, self.toks.len() - 1).trim_end().lines().map(|l| l.strip_prefix("  ").unwrap_or(l).to_string()).collect()
+        let indent = if self.of.is_some() { "    " } else { "  " };
+        piece(first, self.toks.len() - 1).trim_end().lines().map(|l| l.strip_prefix(indent).unwrap_or(l).to_string()).collect()
     }
     /// The words inside of the `#{}` of a text.
     fn show_text(&self, text: &str, u: &Use, owner: &str) -> String {
@@ -517,7 +530,7 @@ impl Macro {
                 continue;
             }
             if !word.is_empty() {
-                let same = if word == self.ty { Some(u.ty.clone()) } else if word == "Self" { Some(owner.into()) } else { self.word(&word, &u.word) };
+                let same = if word == self.ty { Some(u.ty.clone()) } else if self.own(&word).is_some() { Some(owner.into()) } else { self.word(&word, &u.word) };
                 out += &same.unwrap_or(std::mem::take(&mut word));
                 word.clear();
             }
@@ -649,10 +662,9 @@ pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
             file.structs.push(e);
         } else if p.is_kw("interface") && matches!(p.peek2(), Tok::Const(_)) {
             p.next();
-            p.interface(&mut file)?;
-        } else if p.is_kw("macro") && matches!(p.peek2(), Tok::Ident(_)) {
-            p.next();
-            let m = p.macro_def(src)?;
+            p.interface(&mut file, src)?;
+        } else if p.starts_macro() {
+            let m = p.macro_def(None, src)?;
             file.macros.push(m);
         } else if p.kw("def") {
             let d = p.def(None)?;
@@ -975,7 +987,7 @@ impl Parser {
             self.end_of_statement()?;
         }
     }
-    /// `ar.has_many comments: Comment` in a struct.
+    /// `has_many comments: Comment` in a struct.
     fn use_macro(&mut self, to: &mut Members) -> Res<bool> {
         let (Tok::Ident(first), Tok::Ident(_) | Tok::Op(".")) = (self.peek().clone(), self.peek2()) else { return Ok(false) };
         if KEYWORDS.contains(&first.as_str()) {
@@ -991,8 +1003,12 @@ impl Parser {
         self.end_of_statement()?;
         Ok(true)
     }
+    fn starts_macro(&self) -> bool {
+        self.is_kw("macro") && matches!(self.peek2(), Tok::Ident(_))
+    }
     /// `macro has_many(rows: Row)`, and what it adds to a struct.
-    fn macro_def(&mut self, src: &str) -> Res<Macro> {
+    fn macro_def(&mut self, of: Option<String>, src: &str) -> Res<Macro> {
+        self.next();
         let line = self.line();
         let name = self.ident("a name for the macro")?;
         self.expect("(")?;
@@ -1014,7 +1030,7 @@ impl Parser {
         let signatures = self.signatures.drain(known.1..).map(|(a, b)| (a - start, b - start)).collect();
         let toks = self.toks[start..self.pos].to_vec();
         let last = self.toks[self.pos - 1].line;
-        Ok(Macro { line, last, name, word, ty, toks, signatures, src: src.into(), members: format!("{:?} {:?}", members.fields, inside.defs) })
+        Ok(Macro { of, line, last, name, word, ty, toks, signatures, src: src.into(), members: format!("{:?} {:?}", members.fields, inside.defs) })
     }
     /// `include Priced`. It can also be the name of a field.
     fn include(&mut self, to: &mut Vec<Include>) -> Res<bool> {
@@ -1078,10 +1094,10 @@ impl Parser {
         }
         Ok(params)
     }
-    fn interface(&mut self, file: &mut File) -> Res<()> {
+    fn interface(&mut self, file: &mut File, src: &str) -> Res<()> {
         let line = self.line();
         let name = self.constant("a name for the interface")?;
-        let before = file.defs.len();
+        let before = (file.defs.len(), file.macros.len());
         self.end_of_statement()?;
         let mut includes = vec![];
         loop {
@@ -1092,15 +1108,24 @@ impl Parser {
             if self.include(&mut includes)? {
                 continue;
             }
+            if self.starts_macro() {
+                let m = self.macro_def(Some(name.clone()), src)?;
+                if file.macros[before.1..].iter().any(|o| o.name == m.name) {
+                    return err(m.line, format!("the macro '{}' is already defined", m.name));
+                }
+                file.macros.push(m);
+                self.end_of_statement()?;
+                continue;
+            }
             if !self.kw("def") {
-                return self.unexpected("the first line of a method or 'end'");
+                return self.unexpected("the first line of a method, a macro or 'end'");
             }
             let known = self.defaults.len();
             let mut d = self.signature(Some(name.clone()))?;
             self.end_of_statement()?;
             self.newlines();
-            // Without a body, what comes next is another method or the end of the interface.
-            if !self.is_kw("def") && !self.is_kw("end") {
+            // Without a body, what comes next is another method, a macro or the end of the interface.
+            if !self.is_kw("def") && !self.is_kw("end") && !self.starts_macro() {
                 d.body = Some(self.body(&["end"])?);
                 self.next();
                 self.end_of_statement()?;
@@ -1109,8 +1134,8 @@ impl Parser {
             }
             file.defs.push(d);
         }
-        if file.defs.len() == before {
-            return err(line, format!("interface {name} needs at least one method"));
+        if (file.defs.len(), file.macros.len()) == before {
+            return err(line, format!("interface {name} needs at least one method or macro"));
         }
         if let Some(i) = includes.iter().find(|i| i.name != "Record") {
             return err(i.line, format!("an interface can only include Record, which asks for a struct that can be JSON, and not {}", i.name));

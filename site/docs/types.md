@@ -162,7 +162,7 @@ puts Ticket.new(true).with_tax(0.1)
 5.5
 ```
 
-- An interface never adds fields: what a struct keeps is always written in it.
+- `include` never adds fields: what a struct keeps is always written in it, or in the line of a macro.
 - If the type has a method with that name, its own is the one that counts.
 - Two interfaces that give the same method are an error, until the type writes its own.
 - Without `price`, the error is in the line of the `include`.
@@ -227,7 +227,8 @@ Purse(coin_count: 1)
 - `lume expand FILE` shows all the code.
 - They are only a template. Nothing runs while it compiles, and there are no conditions nor loops.
 - What the struct has of its own comes first, and an error is in the line that uses the macro.
-- Those of a package go with its name: `ar.has_many comments: Comment`.
+- An interface can have macros too, for the structs that include it. In them its name is also the struct, as in its methods. This is how `include ar.Model` brings `has_many comments: Comment`.
+- One on its own in a package goes with the name of the package: `words.counted coin: Coin`.
 
 ## Types that each use decides
 

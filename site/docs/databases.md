@@ -37,8 +37,6 @@ Values always go apart from the text of the query, as `$1`, `$2`, so nobody can 
 
 `query` gives every row and `first` one, or `nil`. A row is a hash of strings, and `from_rows` turns them into a type of yours.
 
-Structs that find and save their own rows, such as `Post.all` and `post.comments`, are in the package [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar).
-
 ## Transactions
 
 An error undoes what a transaction did. Everything that its block does with that database goes through it, also in the functions that it calls and in the tasks that it starts. `sql.connect` opens the database of the program and `sql.main` gives it anywhere, so nobody has to pass it around:
@@ -72,7 +70,7 @@ One inside of another only undoes what is its own.
 
 ## Models
 
-The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record: with `include ar.Model`, a struct has `Post.all`, `Post.find(3)` and `post.save`, and with `ar.has_many comments: Comment`, `post.comments`.
+The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record: with `include ar.Model`, a struct has `Post.all`, `Post.find(3)` and `post.save`, and with `has_many comments: Comment`, `post.comments`.
 
 ## The fields of a struct
 

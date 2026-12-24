@@ -43,7 +43,7 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.1.1\"\nweb = \"0.2\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.2\"\nweb = \"0.2\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [
@@ -145,7 +145,7 @@ def filled(name: String, r: Resource) -> String
   text = text.replace("OWNERS", owners.map { |o| ", #{o}_id: Int" }.join("")).replace("GIVEN", owners.map { |o| ", #{o}.id" }.join(""))
   text = text.replace("VIEW", if above then ", path: path" else "" end).replace("LOCALS", if above then ", path: String" else "" end)
   text = text.replace("PATH", path_of(r.rows, above)).replace("FIND", find(r.rows, r.type, r.owned, above, "id")).replace("LIST", list(r))
-  text = text.replace("FIELDS", (owners.flat_map { |o| ["  ar.belongs_to #{o}: #{camel(o)}", "  #=> #{o}_id: Int = 0", "  #=> def #{o} -> #{camel(o)}?"] } + r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }).join("\n"))
+  text = text.replace("FIELDS", (owners.flat_map { |o| ["  belongs_to #{o}: #{camel(o)}", "  #=> #{o}_id: Int = 0", "  #=> def #{o} -> #{camel(o)}?"] } + r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }).join("\n"))
   text = text.replace("READ", (owners.map { |o| "#{o}_id" } + r.fields.map { |f| read(f) }).join(", "))
   text = text.replace("VALUES", r.fields.map { |f| "\"#{f.name}\" => #{shown(f, r.row)}" }.join(", "))
   text = text.replace("INPUTS", r.fields.map { |f| input(f) }.join("\n"))

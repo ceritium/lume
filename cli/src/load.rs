@@ -111,8 +111,13 @@ fn include(prog: &mut Program) -> Res<()> {
 /// Adds to the structs what the macros that they use have. What a struct has of its own comes
 /// first.
 fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
+    // In the console an interface can be defined again, without those that it had.
+    for (line, name) in &file.interfaces {
+        let prefix = format!("{}.", prog.full(name.rsplit('.').next().unwrap(), *line));
+        prog.macros.retain(|key, m| m.of.is_none() || !key.starts_with(&prefix));
+    }
     for m in &file.macros {
-        let name = prog.full(&m.name, m.line);
+        let name = prog.macro_key(m);
         // The console can define it again.
         if prog.macros.get(&name).is_some_and(|old| old.line != m.line && file_of(m.line) != 0) {
             return err(m.line, format!("the macro '{}' is already defined", m.name));
@@ -122,9 +127,7 @@ fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
     for s in &mut file.structs {
         let own = s.fields.len();
         for u in &s.uses {
-            let Some(m) = prog.macros.get(&prog.full(&u.name, u.line)) else {
-                return err(u.line, format!("unknown macro '{}': a field needs its type, as in {}: Int", u.name, u.word));
-            };
+            let m = prog.used(s, u)?;
             let (fields, defs) = m.expand(u, &prog.full(&u.ty, u.line), &s.name, &s.params)?;
             let has = |s: &StructDef, file: &[Def], name: &str| s.fields.iter().any(|f| f.0 == name) || file.iter().any(|d| d.owner.as_ref() == Some(&s.name) && d.name == name);
             let mut skipped = vec![];
