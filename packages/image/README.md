@@ -11,7 +11,7 @@ photo.fit(1200, 1200).save("web.jpg", quality: 80)
 photo.cover(200, 200).save("avatar.png")
 
 # With what a web receives, and at most 20 million pixels.
-small = image.read(upload.bytes, max: 20_000_000).fit(800, 800).to_jpeg
+small = image.open(upload.path, max: 20_000_000).fit(800, 800).to_jpeg
 ```
 
 | | |

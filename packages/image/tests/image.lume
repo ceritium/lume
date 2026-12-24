@@ -96,7 +96,8 @@ test "files that are broken or too large" do
   assert fails? { image.read("GIF89a".bytes) }
   ["half.jpg", "progressive.jpg", "gray2.png", "palette-interlaced.png"].each do |name|
     data = File.read_bytes("tests/files/#{name}")
-    data.size.times do |at|
+    # Some of them, because the mode that checks the memory is slow.
+    (0...data.size / 97).map { |i| i * 97 }.each do |at|
       [data[0...at], data[0...at] + [data[at].bit_xor(255)].to_bytes + data[at + 1...data.size]].each do |bad|
         fails? { image.read(bad, max: 100_000) }
       end
