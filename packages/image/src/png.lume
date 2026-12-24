@@ -1,0 +1,195 @@
+import zlib
+
+def png_start -> Bytes
+  [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].to_bytes
+end
+
+def png?(data: Bytes) -> Bool
+  data.starts_with?(png_start)
+end
+
+struct Head
+  width: Int
+  height: Int
+  # Of each sample.
+  depth: Int
+  # 0 is gray, 2 RGB, 3 a palette, 4 gray and alpha, and 6 RGB and alpha.
+  kind: Int
+
+  def samples -> Int
+    case kind
+    when 2 then 3
+    when 4 then 2
+    when 6 then 4
+    else 1
+    end
+  end
+end
+
+def decode_png(data: Bytes, max: Int) -> Image
+  head: Head? = nil
+  interlaced = false
+  palette: [Int] = []
+  alphas = "".bytes
+  parts: [Bytes] = []
+  at = 8
+  while at + 12 <= data.size
+    size = data.big_endian(at, 4)
+    kind = data[at + 4...at + 8].text || ""
+    body = data[at + 8...at + 8 + size]
+    raise "this PNG is cut" if body.size < size
+    case kind
+    when "IHDR"
+      raise "this PNG is broken" if size != 13
+      h = Head.new(body.big_endian(0, 4), body.big_endian(4, 4), body[8], body[9])
+      raise "this PNG is broken" if h.width < 1 || h.height < 1 || ![1, 2, 4, 8, 16].include?(h.depth) || ![0, 2, 3, 4, 6].include?(h.kind) || body[12] > 1
+      raise "this image is larger than the maximum: #{h.width}x#{h.height}" if h.width * h.height > max
+      head = h
+      interlaced = body[12] == 1
+    when "PLTE"
+      palette = (0...size / 3).map { |i| rgb(body[i * 3], body[i * 3 + 1], body[i * 3 + 2]) }
+    when "tRNS" then alphas = body
+    when "IDAT" then parts.push!(body)
+    when "IEND" then break
+    else nil
+    end
+    at += 12 + size
+  end
+  h = head
+  raise "this PNG is broken" unless h
+  alphas.size.times { |i| palette[i] = palette[i] - 255 + alphas[i] if i < palette.size }
+  # The color that is transparent, when there is no palette.
+  hidden = if h.kind == 0 && alphas.size >= 2 || h.kind == 2 && alphas.size >= 6 then (0...alphas.size / 2).map { |i| alphas.big_endian(i * 2, 2) } else [-1] end
+  most = (h.width * h.samples * h.depth / 8 + 16) * (h.height + 8) * 2
+  raw = zlib.decompress(parts.join, max: most)
+  return Image.new(h.width, h.height, rows(raw, 0, h.width, h.height, h, palette, hidden)) unless interlaced
+  # Seven images, each with some of the pixels.
+  out = blank(h.width, h.height).pixels
+  from = 0
+  [{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}].each do |x, y, by_x, by_y|
+    wide = (h.width - x + by_x - 1) / by_x
+    high = (h.height - y + by_y - 1) / by_y
+    next if wide < 1 || high < 1
+    some = rows(raw, from, wide, high, h, palette, hidden)
+    from += ((wide * h.samples * h.depth + 7) / 8 + 1) * high
+    high.times do |row|
+      wide.times { |column| out[(y + row * by_y) * h.width + x + column * by_x] = some[row * wide + column] }
+    end
+  end
+  Image.new(h.width, h.height, out)
+end
+
+def rows(raw: Bytes, from: Int, width: Int, height: Int, h: Head, palette: [Int], hidden: [Int]) -> [Int]
+  size = (width * h.samples * h.depth + 7) / 8
+  raise "this PNG is cut" if raw.size < from + (size + 1) * height
+  # From a byte to that of the pixel before.
+  back = at_least_1(h.samples * h.depth / 8)
+  above = (0...size).map { |_| 0 }
+  out: [Int] = []
+  height.times do |y|
+    start = from + y * (size + 1)
+    filter = raw[start]
+    raise "this PNG is broken" if filter > 4
+    now: [Int] = []
+    size.times do |i|
+      a = if i < back then 0 else now[i - back] end
+      b = above[i]
+      add = case filter
+      when 0 then 0
+      when 1 then a
+      when 2 then b
+      when 3 then (a + b) / 2
+      else paeth(a, b, if i < back then 0 else above[i - back] end)
+      end
+      now.push!((raw[start + 1 + i] + add).bit_and(255))
+    end
+    if h.depth == 8 && h.kind == 6
+      width.times { |x| out.push!(rgb(now[x * 4], now[x * 4 + 1], now[x * 4 + 2], now[x * 4 + 3])) }
+    elsif h.depth == 8 && h.kind == 2 && hidden.size == 1
+      width.times { |x| out.push!(rgb(now[x * 3], now[x * 3 + 1], now[x * 3 + 2])) }
+    else
+      width.times { |x| out.push!(pixel(now, x, h, palette, hidden)) }
+    end
+    above = now
+  end
+  out
+end
+
+# Any of the other formats.
+def pixel(row: [Int], x: Int, h: Head, palette: [Int], hidden: [Int]) -> Int
+  s = (0...h.samples).map do |i|
+    n = x * h.samples + i
+    case h.depth
+    when 8 then row[n]
+    when 16 then row[n * 2] * 256 + row[n * 2 + 1]
+    else row[n * h.depth / 8].shift_right(8 - h.depth - n * h.depth % 8).bit_and(1.shift_left(h.depth) - 1)
+    end
+  end
+  if h.kind == 3
+    raise "this PNG is broken" if s[0] >= palette.size
+    return palette[s[0]]
+  end
+  return 0 if s == hidden
+  top = 1.shift_left(h.depth) - 1
+  v = s.map { |n| n * 255 / top }
+  case h.kind
+  when 0 then rgb(v[0], v[0], v[0])
+  when 2 then rgb(v[0], v[1], v[2])
+  when 4 then rgb(v[0], v[0], v[0], v[1])
+  else rgb(v[0], v[1], v[2], v[3])
+  end
+end
+
+# Which of the three is nearest to a + b - c.
+def paeth(a: Int, b: Int, c: Int) -> Int
+  to_a = (b - c).abs
+  to_b = (a - c).abs
+  to_c = (a + b - c - c).abs
+  if to_a <= to_b && to_a <= to_c then a elsif to_b <= to_c then b else c end
+end
+
+def encode_png(image: Image) -> Bytes
+  solid = image.opaque?
+  samples = if solid then 3 else 4 end
+  size = image.width * samples
+  above = (0...size).map { |_| 0 }
+  lines: [Bytes] = []
+  image.height.times do |y|
+    now: [Int] = []
+    image.width.times do |x|
+      p = image.pixels[y * image.width + x]
+      now.push!(p.shift_right(24))
+      now.push!(p.shift_right(16).bit_and(255))
+      now.push!(p.shift_right(8).bit_and(255))
+      now.push!(p.bit_and(255)) if !solid
+    end
+    # What is left from the pixel of the left or of above, whatever is less.
+    left = [1]
+    up = [2]
+    both = [4]
+    cost = [0, 0, 0]
+    size.times do |i|
+      a = if i < samples then 0 else now[i - samples] end
+      c = if i < samples then 0 else above[i - samples] end
+      l = (now[i] - a).bit_and(255)
+      u = (now[i] - above[i]).bit_and(255)
+      p = (now[i] - paeth(a, above[i], c)).bit_and(255)
+      left.push!(l)
+      up.push!(u)
+      both.push!(p)
+      cost[0] = cost[0] + (if l < 128 then l else 256 - l end)
+      cost[1] = cost[1] + (if u < 128 then u else 256 - u end)
+      cost[2] = cost[2] + (if p < 128 then p else 256 - p end)
+    end
+    best = if cost[1] <= cost[0] && cost[1] <= cost[2] then up elsif cost[0] <= cost[2] then left else both end
+    lines.push!(best.to_bytes)
+    above = now
+  end
+  head = [image.width.big_endian(4), image.height.big_endian(4), [8, if solid then 2 else 6 end, 0, 0, 0].to_bytes].join
+  [png_start, chunk("IHDR", head), chunk("IDAT", zlib.compress(lines.join)), chunk("IEND", "".bytes)].join
+end
+
+def chunk(kind: String, body: Bytes) -> Bytes
+  all = kind.bytes + body
+  [body.size.big_endian(4), all, zlib.crc32(all).big_endian(4)].join
+end

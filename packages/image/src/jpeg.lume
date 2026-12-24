@@ -1,0 +1,769 @@
+# The order in which the 64 numbers of a block go, from those that change slowly.
+def zigzag -> [Int]
+  [
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+  ]
+end
+
+# ---- reading ----
+
+# One of the colors. It can have fewer samples than pixels.
+struct Plane
+  id: Int
+  across: Int
+  down: Int
+  quant: Int
+  # In blocks. The real ones, and those that there are to fill the last group.
+  wide: Int
+  high: Int
+  stride: Int
+  # What the scan that goes now uses.
+  dc: Int = 0
+  ac: Int = 0
+  last: Int = 0
+  # Before `finish!`, 64 numbers for each block. After it, the samples.
+  data: [Int] = []
+end
+
+struct Jpeg
+  source: Bytes
+  max: Int
+  order: [Int]
+  at: Int = 2
+  held: Int = 0
+  count: Int = 0
+  width: Int = 0
+  height: Int = 0
+  across: Int = 1
+  down: Int = 1
+  progressive: Bool = false
+  # Blocks that have nothing else in this scan.
+  skip: Int = 0
+  restart: Int = 0
+  orientation: Int = 1
+  adobe: Int = -1
+  quants: [[Int]] = [[], [], [], []]
+  # Tables with the size and the symbol for each group of 16 bits: 4 of DC and 4 of AC.
+  codes: [[Int]] = [[], [], [], [], [], [], [], []]
+  planes: [Plane] = []
+
+  def read!
+    seen = false
+    while true
+      while self.at < source.size && source[at] != 255
+        self.at += 1
+      end
+      while self.at < source.size && source[at] == 255
+        self.at += 1
+      end
+      # Many cameras cut the end, and what there is can be seen.
+      break if at + 2 >= source.size
+      kind = source[at]
+      self.at += 1
+      break if kind == 0xd9
+      next if kind == 0 || kind == 1 || kind >= 0xd0 && kind <= 0xd8
+      size = source.big_endian(at, 2)
+      body = source[at + 2...at + size]
+      raise "this JPEG is cut" if size < 2 || body.size != size - 2
+      self.at += size
+      case kind
+      when 0xc0, 0xc1, 0xc2 then frame!(body, kind == 0xc2)
+      when 0xc4 then tables!(body)
+      when 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf then raise "this kind of JPEG is not supported"
+      when 0xda
+        scan!(body)
+        seen = true
+      when 0xdb then quants!(body)
+      when 0xdd then self.restart = body.big_endian(0, 2)
+      when 0xe1 then self.orientation = turn(body)
+      when 0xee then self.adobe = body[11] if body.size >= 12 && body.starts_with?("Adobe".bytes)
+      else nil
+      end
+    end
+    raise "this JPEG is broken" if !seen
+  end
+
+  def frame!(body: Bytes, progressive: Bool)
+    raise "this JPEG is broken" if body.size < 6 || planes.size > 0
+    raise "this kind of JPEG is not supported" if body[0] != 8
+    self.progressive = progressive
+    self.height = body.big_endian(1, 2)
+    self.width = body.big_endian(3, 2)
+    many = body[5]
+    raise "this JPEG is broken" if width < 1 || height < 1 || ![1, 3, 4].include?(many) || body.size < 6 + many * 3
+    raise "this image is larger than the maximum: #{width}x#{height}" if width * height > max
+    many.times do |i|
+      factors = body[7 + i * 3]
+      a = factors / 16
+      d = factors % 16
+      raise "this JPEG is broken" if a < 1 || a > 4 || d < 1 || d > 4 || body[8 + i * 3] > 3
+      self.across = a if a > across
+      self.down = d if d > down
+    end
+    groups = (width + across * 8 - 1) / (across * 8)
+    lines = (height + down * 8 - 1) / (down * 8)
+    many.times do |i|
+      a = body[7 + i * 3] / 16
+      d = body[7 + i * 3] % 16
+      wide = ((width * a + across - 1) / across + 7) / 8
+      high = ((height * d + down - 1) / down + 7) / 8
+      zeros = (0...groups * a * lines * d * 64).map { |_| 0 }
+      self.planes.push!(Plane.new(body[6 + i * 3], a, d, body[8 + i * 3], wide, high, groups * a, data: zeros))
+    end
+  end
+
+  def quants!(body: Bytes)
+    i = 0
+    while i < body.size
+      large = body[i] / 16
+      id = body[i] % 16
+      raise "this JPEG is broken" if id > 3 || large > 1 || i + 1 + 64 * (large + 1) > body.size
+      from = i + 1
+      out = (0...64).map { |_| 0 }
+      64.times { |k| out[order[k]] = body.big_endian(from + k * (large + 1), large + 1) }
+      self.quants[id] = out
+      i += 1 + 64 * (large + 1)
+    end
+  end
+
+  def tables!(body: Bytes)
+    i = 0
+    while i + 17 <= body.size
+      id = body[i] % 16 + body[i] / 16 * 4
+      raise "this JPEG is broken" if body[i] % 16 > 3 || body[i] / 16 > 1
+      look: [Int] = []
+      symbol = i + 17
+      (1..16).each do |size|
+        body[i + size].times do |_|
+          raise "this JPEG is broken" if symbol >= body.size || look.size + 1.shift_left(16 - size) > 65536
+          entry = size * 256 + body[symbol]
+          1.shift_left(16 - size).times { |_| look.push!(entry) }
+          symbol += 1
+        end
+      end
+      while look.size < 65536
+        look.push!(0)
+      end
+      self.codes[id] = look
+      i = symbol
+    end
+  end
+
+  # ---- bits ----
+
+  def fill!
+    while count <= 48
+      b = if at < source.size then source[at] else 255 end
+      if b == 255
+        # A 255 has a 0 after it, or it is the end of this part. Then there are only zeros.
+        if at + 1 < source.size && source[at + 1] == 0
+          self.at += 2
+        else
+          b = 0
+        end
+      else
+        self.at += 1
+      end
+      self.held = held.shift_left(8).bit_or(b)
+      self.count += 8
+    end
+  end
+
+  def bits!(n: Int) -> Int
+    fill! if count < n
+    self.count -= n
+    held.shift_right(count).bit_and(1.shift_left(n) - 1)
+  end
+
+  def symbol!(table: Int) -> Int
+    fill! if count < 16
+    entry = codes[table][held.shift_right(count - 16).bit_and(65535)]
+    raise "this JPEG is broken" if entry == 0
+    self.count -= entry / 256
+    entry % 256
+  end
+
+  # A number of that many bits, where those that start with 0 are negative.
+  def number!(size: Int) -> Int
+    return 0 if size == 0
+    v = bits!(size)
+    if v < 1.shift_left(size - 1) then v - 1.shift_left(size) + 1 else v end
+  end
+
+  # ---- blocks ----
+
+  def scan!(body: Bytes)
+    many = if body.size > 0 then body[0] else 0 end
+    raise "this JPEG is broken" if many < 1 || many > planes.size || body.size < 4 + many * 2
+    used: [Int] = []
+    many.times do |i|
+      id = body[1 + i * 2]
+      p = planes.find_index { |p| p.id == id } || planes.size
+      raise "this JPEG is broken" if p == planes.size || body[2 + i * 2] % 16 > 3 || body[2 + i * 2] / 16 > 3
+      self.planes[p].dc = body[2 + i * 2] / 16
+      self.planes[p].ac = 4 + body[2 + i * 2] % 16
+      used.push!(p)
+    end
+    first = body[1 + many * 2]
+    last = body[2 + many * 2]
+    before = body[3 + many * 2] / 16
+    low = body[3 + many * 2] % 16
+    raise "this JPEG is broken" if first > last || last > 63 || low > 13 || progressive && first > 0 && many > 1
+    used.each do |p|
+      raise "this JPEG is broken" if (!progressive || first == 0 && before == 0) && codes[planes[p].dc].empty?
+      raise "this JPEG is broken" if (!progressive || first > 0) && codes[planes[p].ac].empty?
+    end
+    fresh!
+    if many == 1
+      p = used[0]
+      total = planes[p].wide * planes[p].high
+      total.times do |n|
+        again! if restart > 0 && n > 0 && n % restart == 0
+        block!(p, (n / planes[p].wide * planes[p].stride + n % planes[p].wide) * 64, first, last, before, low)
+      end
+    else
+      groups = (width + across * 8 - 1) / (across * 8)
+      total = groups * ((height + down * 8 - 1) / (down * 8))
+      total.times do |n|
+        again! if restart > 0 && n > 0 && n % restart == 0
+        used.each do |p|
+          planes[p].down.times do |y|
+            planes[p].across.times do |x|
+              row = n / groups * planes[p].down + y
+              block!(p, (row * planes[p].stride + n % groups * planes[p].across + x) * 64, first, last, before, low)
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def fresh!
+    self.held = 0
+    self.count = 0
+    self.skip = 0
+    planes.size.times { |i| self.planes[i].last = 0 }
+  end
+
+  # There is a mark from time to time, so that an error does not go on.
+  def again!
+    fresh!
+    while at + 1 < source.size && (source[at] != 255 || source[at + 1] == 0 || source[at + 1] == 255)
+      self.at += 1
+    end
+    self.at += 2 if at + 1 < source.size && source[at + 1] >= 0xd0 && source[at + 1] <= 0xd7
+  end
+
+  def block!(p: Int, to: Int, first: Int, last: Int, before: Int, low: Int)
+    if !progressive
+      slow!(p, to, 0)
+      fast!(p, to, 1, 63, 0)
+    elsif first == 0
+      if before == 0
+        slow!(p, to, low)
+      elsif bits!(1) == 1
+        self.planes[p].data[to] = planes[p].data[to].bit_or(1.shift_left(low))
+      end
+    elsif before == 0
+      fast!(p, to, first, last, low)
+    else
+      refine!(p, to, first, last, 1.shift_left(low))
+    end
+  end
+
+  # The average of the block, as what changes from the one before.
+  def slow!(p: Int, to: Int, low: Int)
+    size = symbol!(planes[p].dc)
+    raise "this JPEG is broken" if size > 15
+    self.planes[p].last += number!(size)
+    self.planes[p].data[to] = planes[p].last * 1.shift_left(low)
+  end
+
+  def fast!(p: Int, to: Int, first: Int, last: Int, low: Int)
+    if skip > 0
+      self.skip -= 1
+      return
+    end
+    table = planes[p].ac
+    k = first
+    while k <= last
+      s = symbol!(table)
+      zeros = s / 16
+      size = s % 16
+      if size == 0
+        if zeros < 15
+          self.skip = 1.shift_left(zeros) - 1 + bits!(zeros) if zeros > 0
+          break
+        end
+        k += 16
+      else
+        k += zeros
+        raise "this JPEG is broken" if k > 63
+        self.planes[p].data[to + order[k]] = number!(size) * 1.shift_left(low)
+        k += 1
+      end
+    end
+  end
+
+  # One more bit for the numbers that were not zero, and some new ones.
+  def refine!(p: Int, to: Int, first: Int, last: Int, bit: Int)
+    k = first
+    if skip == 0
+      while k <= last
+        s = symbol!(planes[p].ac)
+        zeros = s / 16
+        value = 0
+        if s % 16 > 0
+          value = if bits!(1) == 1 then bit else -bit end
+        elsif zeros < 15
+          self.skip = 1.shift_left(zeros) + bits!(zeros)
+          break
+        end
+        while k <= last
+          i = to + order[k]
+          k += 1
+          if planes[p].data[i] != 0
+            more!(p, i, bit)
+          elsif zeros == 0
+            self.planes[p].data[i] = value if value != 0
+            break
+          else
+            zeros -= 1
+          end
+        end
+      end
+    end
+    if skip > 0
+      while k <= last
+        i = to + order[k]
+        more!(p, i, bit) if planes[p].data[i] != 0
+        k += 1
+      end
+      self.skip -= 1
+    end
+  end
+
+  def more!(p: Int, i: Int, bit: Int)
+    return if bits!(1) == 0
+    v = planes[p].data[i]
+    self.planes[p].data[i] = (if v > 0 then v + bit else v - bit end) if v.abs.bit_and(bit) == 0
+  end
+end
+
+# The samples of a plane, from the numbers of its blocks. With whole numbers of 12 bits
+# after the point, as the decoder of stb_image.
+def samples(p: Plane, quant: [Int]) -> [Int]
+  raise "this JPEG is broken" if quant.empty?
+  rows = p.data.size / 64 / p.stride
+  work = (0...64).map { |_| 0 }
+  # A row of blocks each time, so that it goes in order.
+  line = (0...p.stride * 64).map { |_| 0 }
+  out: [Int] = []
+  rows.times do |row|
+    p.stride.times do |column|
+      from = (row * p.stride + column) * 64
+      8.times do |x|
+        i = from + x
+        s1 = p.data[i + 8]
+        s2 = p.data[i + 16]
+        s3 = p.data[i + 24]
+        s4 = p.data[i + 32]
+        s5 = p.data[i + 40]
+        s6 = p.data[i + 48]
+        s7 = p.data[i + 56]
+        if s1 == 0 && s2 == 0 && s3 == 0 && s4 == 0 && s5 == 0 && s6 == 0 && s7 == 0
+          v = p.data[i] * quant[x] * 4
+          8.times { |y| work[y * 8 + x] = v }
+        else
+          w = wave(p.data[i] * quant[x], s1 * quant[x + 8], s2 * quant[x + 16], s3 * quant[x + 24], s4 * quant[x + 32], s5 * quant[x + 40], s6 * quant[x + 48], s7 * quant[x + 56], 512)
+          work[x] = (w[0] + w[7]).shift_right(10)
+          work[x + 56] = (w[0] - w[7]).shift_right(10)
+          work[x + 8] = (w[1] + w[6]).shift_right(10)
+          work[x + 48] = (w[1] - w[6]).shift_right(10)
+          work[x + 16] = (w[2] + w[5]).shift_right(10)
+          work[x + 40] = (w[2] - w[5]).shift_right(10)
+          work[x + 24] = (w[3] + w[4]).shift_right(10)
+          work[x + 32] = (w[3] - w[4]).shift_right(10)
+        end
+      end
+      8.times do |y|
+        i = y * 8
+        w = wave(work[i], work[i + 1], work[i + 2], work[i + 3], work[i + 4], work[i + 5], work[i + 6], work[i + 7], 65536 + 128.shift_left(17))
+        to = y * p.stride * 8 + column * 8
+        line[to] = clamp((w[0] + w[7]).shift_right(17))
+        line[to + 7] = clamp((w[0] - w[7]).shift_right(17))
+        line[to + 1] = clamp((w[1] + w[6]).shift_right(17))
+        line[to + 6] = clamp((w[1] - w[6]).shift_right(17))
+        line[to + 2] = clamp((w[2] + w[5]).shift_right(17))
+        line[to + 5] = clamp((w[2] - w[5]).shift_right(17))
+        line[to + 3] = clamp((w[3] + w[4]).shift_right(17))
+        line[to + 4] = clamp((w[3] - w[4]).shift_right(17))
+      end
+    end
+    line.each { |v| out.push!(v) }
+  end
+  out
+end
+
+# The inverse cosine of 8 numbers, in two halves: the results are their sums and differences.
+def wave(s0: Int, s1: Int, s2: Int, s3: Int, s4: Int, s5: Int, s6: Int, s7: Int, round: Int) -> {Int, Int, Int, Int, Int, Int, Int, Int}
+  p1 = (s2 + s6) * 2217
+  t2 = p1 - s6 * 7567
+  t3 = p1 + s2 * 3135
+  t0 = (s0 + s4) * 4096 + round
+  t1 = (s0 - s4) * 4096 + round
+  p5 = (s7 + s3 + s5 + s1) * 4816
+  a = p5 - (s7 + s1) * 3685
+  b = p5 - (s5 + s3) * 10497
+  c = -(s7 + s3) * 8034
+  d = -(s5 + s1) * 1597
+  {t0 + t3, t1 + t2, t1 - t2, t0 - t3, s7 * 1223 + a + c, s5 * 8410 + b + d, s3 * 12586 + b + c, s1 * 6149 + a + d}
+end
+
+def clamp(n: Int) -> Int
+  if n < 0 then 0 elsif n > 255 then 255 else n end
+end
+
+def decode_jpeg(data: Bytes, max: Int) -> Image
+  j = Jpeg.new(data, max, zigzag)
+  j.read!
+  planes: [[Int]] = []
+  j.planes.size.times do |i|
+    planes.push!(samples(j.planes[i], j.quants[j.planes[i].quant]))
+    j.planes[i].data = []
+  end
+  out: [Int] = []
+  # Photos have light and two differences of color, except if an old program says no.
+  yellow = j.planes.size == 3 && j.adobe != 0 || j.planes.size == 4 && j.adobe == 2
+  j.height.times do |y|
+    rows = j.planes.map { |p| y * p.down / j.down * p.stride * 8 }
+    j.width.times do |x|
+      a = planes[0][rows[0] + x * j.planes[0].across / j.across]
+      if j.planes.size == 1
+        out.push!(rgb(a, a, a))
+        next
+      end
+      b = planes[1][rows[1] + x * j.planes[1].across / j.across]
+      c = planes[2][rows[2] + x * j.planes[2].across / j.across]
+      if yellow
+        light = a * 65536 + 32768
+        red = clamp((light + 91881 * (c - 128)).shift_right(16))
+        green = clamp((light - 22554 * (b - 128) - 46802 * (c - 128)).shift_right(16))
+        c = clamp((light + 116130 * (b - 128)).shift_right(16))
+        a = red
+        b = green
+      end
+      if j.planes.size == 4
+        k = planes[3][rows[3] + x * j.planes[3].across / j.across]
+        # With the mark of Adobe 255 is no ink, but not for the colors that come from light.
+        if yellow || j.adobe < 0
+          a = 255 - a
+          b = 255 - b
+          c = 255 - c
+        end
+        k = 255 - k if j.adobe < 0
+        a = a * k / 255
+        b = b * k / 255
+        c = c * k / 255
+      end
+      out.push!(rgb(a, b, c))
+    end
+  end
+  image = Image.new(j.width, j.height, out)
+  case j.orientation
+  when 2 then image.flip
+  when 3 then upside_down(image.flip)
+  when 4 then upside_down(image)
+  when 5 then image.transpose
+  when 6 then image.rotate
+  when 7 then upside_down(image.transpose.flip)
+  when 8 then upside_down(image.transpose)
+  else image
+  end
+end
+
+# How the camera was, from 1 to 8, in the data of Exif.
+def turn(body: Bytes) -> Int
+  return 1 if body.size < 14 || !body.starts_with?("Exif".bytes)
+  tiff = body[6...body.size]
+  big = tiff[0] == 77
+  number = ->(at: Int, size: Int) do
+    next 0 if at < 0 || at + size > tiff.size
+    if big then tiff.big_endian(at, size) else tiff.little_endian(at, size) end
+  end
+  start = number.call(4, 4)
+  number.call(start, 2).times do |i|
+    at = start + 2 + i * 12
+    return number.call(at + 8, 2) if number.call(at, 2) == 0x0112
+  end
+  1
+end
+
+# ---- writing ----
+
+struct Writer
+  out: [Int] = []
+  held: Int = 0
+  count: Int = 0
+
+  def bits!(value: Int, size: Int)
+    self.held = held.shift_left(size).bit_or(value)
+    self.count += size
+    while count >= 8
+      self.count -= 8
+      b = held.shift_right(count).bit_and(255)
+      self.out.push!(b)
+      self.out.push!(0) if b == 255
+    end
+    self.held = held.bit_and(255)
+  end
+end
+
+struct Codes
+  counts: [Int]
+  symbols: [Int]
+  # Of each symbol, the code and its size.
+  code: [Int]
+  size: [Int]
+end
+
+def make_codes(counts: [Int], symbols: [Int]) -> Codes
+  code = (0...256).map { |_| 0 }
+  size = code
+  next_ = 0
+  i = 0
+  counts.each_with_index do |many, n|
+    many.times do |_|
+      code[symbols[i]] = next_
+      size[symbols[i]] = n + 1
+      next_ += 1
+      i += 1
+    end
+    next_ = next_ * 2
+  end
+  Codes.new(counts, symbols, code, size)
+end
+
+# The tables that the standard gives as an example, which everybody uses.
+def dc_codes(color: Bool) -> Codes
+  counts = if color then [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0] else [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0] end
+  make_codes(counts, (0..11).to_a)
+end
+
+def ac_codes(color: Bool) -> Codes
+  if color
+    symbols = "0001020311040521310612415107617113223281081442 91a1b1c109233352f0156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9fa"
+    return make_codes([0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77], from_hex(symbols))
+  end
+  symbols = "01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9fa"
+  make_codes([0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d], from_hex(symbols))
+end
+
+def from_hex(text: String) -> [Int]
+  bytes = text.replace(" ", "").from_hex
+  if bytes then bytes.to_a else [] end
+end
+
+def quality_table(color: Bool, quality: Int) -> [Int]
+  base = if color
+    [
+      17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99,
+      99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    ]
+  else
+    [
+      16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+      18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+    ]
+  end
+  scale = if quality < 50 then 5000 / quality else 200 - quality * 2 end
+  base.map do |n|
+    v = (n * scale + 50) / 100
+    if v < 1 then 1 elsif v > 255 then 255 else v end
+  end
+end
+
+# What each number of a block is divided by, with the factors that the fast cosine leaves.
+def divisors(quant: [Int]) -> [Float]
+  f = [1.0, 1.387039845, 1.306562965, 1.175875602, 1.0, 0.785694958, 0.541196100, 0.275899379]
+  (0...64).map { |i| 1.0 / (quant[i].to_f * f[i / 8] * f[i % 8] * 8.0) }
+end
+
+# The cosine of 8 numbers, of Arai, Agui and Nakajima.
+def cosine(d0: Float, d1: Float, d2: Float, d3: Float, d4: Float, d5: Float, d6: Float, d7: Float) -> {Float, Float, Float, Float, Float, Float, Float, Float}
+  t0 = d0 + d7
+  t7 = d0 - d7
+  t1 = d1 + d6
+  t6 = d1 - d6
+  t2 = d2 + d5
+  t5 = d2 - d5
+  t3 = d3 + d4
+  t4 = d3 - d4
+  t10 = t0 + t3
+  t13 = t0 - t3
+  t11 = t1 + t2
+  t12 = t1 - t2
+  z1 = (t12 + t13) * 0.707106781
+  t10b = t4 + t5
+  t11b = t5 + t6
+  t12b = t6 + t7
+  z5 = (t10b - t12b) * 0.382683433
+  z2 = t10b * 0.541196100 + z5
+  z4 = t12b * 1.306562965 + z5
+  z3 = t11b * 0.707106781
+  z11 = t7 + z3
+  z13 = t7 - z3
+  {t10 + t11, z11 + z4, t13 + z1, z13 - z2, t10 - t11, z13 + z2, t13 - z1, z11 - z4}
+end
+
+# Writes a block and returns its average, for the next one.
+def write_block(block: [Float], by: [Float], order: [Int], last: Int, dc: Codes, ac: Codes) -> {[{Int, Int}], Int}
+  d = block
+  8.times do |y|
+    i = y * 8
+    c = cosine(d[i], d[i + 1], d[i + 2], d[i + 3], d[i + 4], d[i + 5], d[i + 6], d[i + 7])
+    d[i] = c[0]
+    d[i + 1] = c[1]
+    d[i + 2] = c[2]
+    d[i + 3] = c[3]
+    d[i + 4] = c[4]
+    d[i + 5] = c[5]
+    d[i + 6] = c[6]
+    d[i + 7] = c[7]
+  end
+  8.times do |i|
+    c = cosine(d[i], d[i + 8], d[i + 16], d[i + 24], d[i + 32], d[i + 40], d[i + 48], d[i + 56])
+    d[i] = c[0]
+    d[i + 8] = c[1]
+    d[i + 16] = c[2]
+    d[i + 24] = c[3]
+    d[i + 32] = c[4]
+    d[i + 40] = c[5]
+    d[i + 48] = c[6]
+    d[i + 56] = c[7]
+  end
+  out: [{Int, Int}] = []
+  average = (d[0] * by[0]).round
+  size = bit_size(average - last)
+  out.push!({dc.code[size], dc.size[size]})
+  out.push!({low_bits(average - last, size), size}) if size > 0
+  zeros = 0
+  (1...64).each do |k|
+    v = (d[order[k]] * by[order[k]]).round
+    if v == 0
+      zeros += 1
+      next
+    end
+    while zeros > 15
+      out.push!({ac.code[0xf0], ac.size[0xf0]})
+      zeros -= 16
+    end
+    size = bit_size(v)
+    symbol = zeros * 16 + size
+    out.push!({ac.code[symbol], ac.size[symbol]})
+    out.push!({low_bits(v, size), size})
+    zeros = 0
+  end
+  out.push!({ac.code[0], ac.size[0]}) if zeros > 0
+  {out, average}
+end
+
+def bit_size(n: Int) -> Int
+  left = n.abs
+  size = 0
+  while left > 0
+    size += 1
+    left = left.shift_right(1)
+  end
+  size
+end
+
+def low_bits(n: Int, size: Int) -> Int
+  if n < 0 then n + 1.shift_left(size) - 1 else n end
+end
+
+def encode_jpeg(image: Image, quality: Int) -> Bytes
+  raise "the quality of a JPEG goes from 1 to 100" if quality < 1 || quality > 100
+  raise "a JPEG has up to 65535 pixels on each side" if image.width > 65535 || image.height > 65535
+  order = zigzag
+  quants = [quality_table(false, quality), quality_table(true, quality)]
+  dcs = [dc_codes(false), dc_codes(true)]
+  acs = [ac_codes(false), ac_codes(true)]
+  by = quants.map { |q| divisors(q) }
+  # Eyes see less detail in the color, so it has a quarter of the samples.
+  half = quality < 90
+  step = if half then 16 else 8 end
+  w = Writer.new
+  last = [0, 0, 0]
+  y = 0
+  while y < image.height
+    x = 0
+    while x < image.width
+      # Light, and the two differences of color.
+      group = colors(image, x, y, step)
+      if half
+        4.times do |i|
+          block = (0...64).map { |k| group[0][(i / 2 * 8 + k / 8) * 16 + i % 2 * 8 + k % 8] }
+          done = write_block(block, by[0], order, last[0], dcs[0], acs[0])
+          done[0].each { |code, size| w.bits!(code, size) }
+          last[0] = done[1]
+        end
+      end
+      (if half then 1 else 0 end..2).each do |i|
+        kind = if i == 0 then 0 else 1 end
+        block = group[i]
+        if half
+          block = (0...64).map do |k|
+            at = k / 8 * 32 + k % 8 * 2
+            (group[i][at] + group[i][at + 1] + group[i][at + 16] + group[i][at + 17]) * 0.25
+          end
+        end
+        done = write_block(block, by[kind], order, last[i], dcs[kind], acs[kind])
+        done[0].each { |code, size| w.bits!(code, size) }
+        last[i] = done[1]
+      end
+      x += step
+    end
+    y += step
+  end
+  w.bits!(127, 7)
+  factors = if half then 0x22 else 0x11 end
+  frame = [8.big_endian(1), image.height.big_endian(2), image.width.big_endian(2), [3, 1, factors, 0, 2, 0x11, 1, 3, 0x11, 1].to_bytes].join
+  tables = [{0x00, dcs[0]}, {0x10, acs[0]}, {0x01, dcs[1]}, {0x11, acs[1]}].map { |id, c| ([id] + c.counts + c.symbols).to_bytes }.join
+  [
+    [0xff, 0xd8].to_bytes,
+    segment(0xe0, "JFIF".bytes + [0, 1, 1, 0, 0, 1, 0, 1, 0, 0].to_bytes),
+    segment(0xdb, ([0] + order.map { |i| quants[0][i] } + [1] + order.map { |i| quants[1][i] }).to_bytes),
+    segment(0xc0, frame),
+    segment(0xc4, tables),
+    segment(0xda, [3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0].to_bytes),
+    w.out.to_bytes,
+    [0xff, 0xd9].to_bytes,
+  ].join
+end
+
+def segment(kind: Int, body: Bytes) -> Bytes
+  [[0xff, kind].to_bytes, (body.size + 2).big_endian(2), body].join
+end
+
+# A square of the image, whose last pixels repeat if it goes out.
+def colors(image: Image, x: Int, y: Int, size: Int) -> [[Float]]
+  light: [Float] = []
+  blue: [Float] = []
+  red: [Float] = []
+  size.times do |row|
+    line = (if y + row < image.height then y + row else image.height - 1 end) * image.width
+    size.times do |column|
+      p = image.pixels[line + (if x + column < image.width then x + column else image.width - 1 end)]
+      p = blend(0xffffffff, p) if p.bit_and(255) != 255
+      r = p.shift_right(24).to_f
+      g = p.shift_right(16).bit_and(255).to_f
+      b = p.shift_right(8).bit_and(255).to_f
+      light.push!(0.299 * r + 0.587 * g + 0.114 * b - 128.0)
+      blue.push!(-0.168736 * r - 0.331264 * g + 0.5 * b)
+      red.push!(0.5 * r - 0.418688 * g - 0.081312 * b)
+    end
+  end
+  [light, blue, red]
+end
