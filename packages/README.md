@@ -14,7 +14,7 @@ a version, change it in its `lume.toml`, merge, and from the root of an updated 
 
     packages/publish-web
 
-## mail
+## Others
 
-It writes emails and sends them, in `packages/mail`. It has no repository of its own yet, so it
-is not in the index.
+`packages/mail` sends emails, and `packages/zip` reads and writes zip files. They have no
+repository of their own yet, so they are not in the index.

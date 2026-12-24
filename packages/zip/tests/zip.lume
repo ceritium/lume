@@ -1,0 +1,58 @@
+import time
+import zip
+
+def fails?(&block: -> Nil) -> Bool
+  begin
+    yield
+    false
+  rescue => e
+    true
+  end
+end
+
+when_ = time.date(2026, 12, 24, 10, 30, 8)
+entries = [
+  zip.Entry.new("a.txt", ("text " * 100).bytes, when_),
+  zip.Entry.new("folder/", time: when_),
+  zip.Entry.new("folder/año.bin", (0..255).to_a.to_bytes, when_),
+  zip.Entry.new("empty"),
+]
+
+test "there and back" do
+  data = zip.write(entries)
+  z = zip.read(data)
+  assert z.names == ["a.txt", "folder/", "folder/año.bin", "empty"]
+  assert z.read("a.txt") == entries[0].content
+  assert z.read("folder/año.bin") == entries[2].content
+  assert z.read("empty")&.size == 0
+  assert z.read("other") == nil
+  assert z.items[0].time.iso == "2026-12-24T10:30:08Z"
+  assert z.items[0].packed < 50
+  assert zip.read(zip.write([])).items.empty?
+end
+
+test "a name cannot go out of the folder" do
+  ["../a", "/a", "a/../../b", "a\\b", "c:a", ""].each do |name|
+    assert fails? { zip.write([zip.Entry.new(name)]) }
+  end
+  # With the same size, so the rest of the file is still right.
+  data = zip.write([zip.Entry.new("xxxx/a", "a".bytes)])
+  bad = data.hex.replace("78787878", "2e2e2f2e").from_hex || data
+  assert zip.read(bad).names == [".././a"]
+  assert fails? { zip.read(bad).extract("build/never") }
+  assert !File.exists?("build/never")
+end
+
+test "files that are too large or broken" do
+  data = zip.write(entries)
+  z = zip.read(data)
+  assert fails? { z.content(z.items[0], max: 499) }
+  assert fails? { z.extract("build/never", max: 700) }
+  assert fails? { zip.read("nothing".bytes) }
+  assert fails? { zip.read("".bytes) }
+  data.size.times do |i|
+    # A byte that is wrong gives an error or what there was, and never ends the program.
+    list = data[0...i] + [data[i].bit_xor(255)].to_bytes + data[i + 1...data.size]
+    fails? { zip.read(list).items.each { |item| zip.read(list).content(item, max: 1000) } }
+  end
+end

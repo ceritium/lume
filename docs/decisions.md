@@ -454,3 +454,10 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - What arrives in plain text before changing to TLS is an error: somebody in the middle could
   have added it.
 - There are no servers: a block for each connection would need the same as `http.serve`.
+
+## Compression
+
+- DEFLATE is in the runtime because it is slow in a language that checks each index, and PNG
+  already needed half of it. It is written by hand, as SHA-256, and tested with Python.
+- What comes out always has a maximum: 1 MB of zeros takes 1 KB.
+- Zip files are a package written in Lume, `packages/zip`.

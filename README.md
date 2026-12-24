@@ -477,6 +477,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `runtime/src/time.rs`, `cli/std/time.lume`: dates and time zones
 - `cli/std/core.lume`: methods of arrays, hashes and strings that are written in Lume
 - `runtime/src/process.rs`, `cli/std/process.lume`: running other programs
+- `runtime/src/deflate.rs`, `cli/std/zlib.lume`: compression
 - `runtime/src/png.rs`, `cli/std/png.lume`: writes PNG images
 - `runtime/src/multipart.rs`: forms with files
 - `runtime/src/json.rs`, `cli/std/json.lume`: JSON and rows of a database

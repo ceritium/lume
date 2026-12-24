@@ -1,0 +1,170 @@
+# Reads and writes zip files. All of it is in memory.
+import time
+import zlib
+
+struct Entry
+  # With / between folders. Those that end in / are folders.
+  name: String
+  content: Bytes = "".bytes
+  time: time.Time = time.now
+end
+
+# What the index of a zip says of a file.
+struct Item
+  name: String
+  size: Int
+  packed: Int
+  time: time.Time
+  method: Int
+  crc: Int
+  locked: Bool
+  at: Int
+
+  def folder? -> Bool
+    name.ends_with?("/")
+  end
+end
+
+struct Archive
+  data: Bytes
+  items: [Item]
+
+  def names -> [String]
+    items.map(&.name)
+  end
+
+  # The content of a file, or nothing if it is not there.
+  def read(name: String, max: Int = 100_000_000) -> Bytes?
+    item = items.find { |i| i.name == name }
+    if item then content(item, max) else nil end
+  end
+
+  def content(item: Item, max: Int = 100_000_000) -> Bytes
+    raise "#{item.name} has a password" if item.locked
+    raise "#{item.name} is larger than the maximum" if item.size > max
+    raise broken if data[item.at...item.at + 4].size < 4 || data.little_endian(item.at, 4) != 67324752
+    from = item.at + 30 + data.little_endian(item.at + 26, 2) + data.little_endian(item.at + 28, 2)
+    packed = data[from...from + item.packed]
+    raise broken if packed.size != item.packed
+    out = case item.method
+    when 0 then packed
+    when 8 then zlib.inflate(packed, max: item.size)
+    else raise "#{item.name} is compressed in a way that this cannot read"
+    end
+    raise broken if out.size != item.size || zlib.crc32(out) != item.crc
+    out
+  end
+
+  # Writes everything in a folder. `max` is for all of them together. A name that would
+  # go out of the folder is an error, before writing anything.
+  def extract(folder: String, max: Int = 1_000_000_000)
+    bad = items.find { |i| !safe?(i.name) }
+    raise "this zip has a name that goes out of its folder: #{bad.name}" if bad
+    raise "this zip is larger than the maximum" if items.sum(&.size) > max
+    File.mkdir(folder)
+    items.each do |item|
+      path = "#{folder}/#{item.name}"
+      if item.folder?
+        File.mkdir(path)
+      else
+        File.mkdir(path.split("/")[0...-1].join("/"))
+        File.write_bytes(path, content(item, max))
+      end
+    end
+  end
+end
+
+def safe?(name: String) -> Bool
+  return false if name.starts_with?("/") || ["\\", ":", "\0"].any? { |c| name.include?(c) }
+  !name.split("/").include?("..")
+end
+
+def broken -> String
+  "this is not a zip file, or it is broken"
+end
+
+def open(path: String) -> Archive
+  read(File.read_bytes(path))
+end
+
+def read(data: Bytes) -> Archive
+  at = ending(data)
+  count = data.little_endian(at + 10, 2)
+  place = data.little_endian(at + 16, 4)
+  raise "this zip is too large for this package" if count == 65535 || place == 4294967295
+  items: [Item] = []
+  count.times do |_|
+    raise broken if place + 46 > data.size || data.little_endian(place, 4) != 33639248
+    name = data.little_endian(place + 28, 2)
+    raw = data[place + 46...place + 46 + name]
+    items.push!(Item.new(
+      raw.text || raw.to_a.map { |b| if b < 128 then ([b].to_bytes.text || "_") else "_" end }.join(""),
+      size: data.little_endian(place + 24, 4),
+      packed: data.little_endian(place + 20, 4),
+      time: moment(data.little_endian(place + 14, 2), data.little_endian(place + 12, 2)),
+      method: data.little_endian(place + 10, 2),
+      crc: data.little_endian(place + 16, 4),
+      locked: data.little_endian(place + 8, 2) % 2 == 1,
+      at: data.little_endian(place + 42, 4),
+    ))
+    place += 46 + name + data.little_endian(place + 30, 2) + data.little_endian(place + 32, 2)
+  end
+  Archive.new(data, items)
+end
+
+# The index is at the end, before a comment of up to 65535 bytes.
+def ending(data: Bytes) -> Int
+  at = data.size - 22
+  while at >= 0 && at >= data.size - 65557
+    return at if data[at] == 80 && data.little_endian(at, 4) == 101010256
+    at -= 1
+  end
+  raise broken
+end
+
+def moment(date: Int, clock: Int) -> time.Time
+  begin
+    time.date(date.shift_right(9) + 1980, date.shift_right(5).bit_and(15), date.bit_and(31), clock.shift_right(11), clock.shift_right(5).bit_and(63), clock.bit_and(31) * 2)
+  rescue => e
+    # Some programs leave the date empty.
+    time.date(1980, 1, 1)
+  end
+end
+
+def write(entries: [Entry]) -> Bytes
+  parts: [Bytes] = []
+  index: [Bytes] = []
+  at = 0
+  entries.each do |e|
+    raise "this name is not valid in a zip: #{e.name}" if e.name.empty? || !safe?(e.name)
+    small = zlib.deflate(e.content)
+    packs = small.size < e.content.size
+    small = e.content if !packs
+    t = e.time
+    clock = t.hour * 2048 + t.minute * 32 + t.second / 2
+    date = (if t.year < 1980 then 0 else t.year - 1980 end) * 512 + t.month * 32 + t.day
+    name = e.name.bytes
+    # 2048 says that the name is UTF-8.
+    head = [
+      20.little_endian(2), 2048.little_endian(2), (if packs then 8 else 0 end).little_endian(2),
+      clock.little_endian(2), date.little_endian(2), zlib.crc32(e.content).little_endian(4),
+      small.size.little_endian(4), e.content.size.little_endian(4), name.size.little_endian(2), 0.little_endian(2),
+    ].join
+    local = [67324752.little_endian(4), head, name, small].join
+    # Written in Unix, as a file that everybody can read or a folder.
+    mode = if e.name.ends_with?("/") then 16877 else 33188 end
+    index.push!([33639248.little_endian(4), 788.little_endian(2), head, 0.little_endian(6), mode.shift_left(16).little_endian(4), at.little_endian(4), name].join)
+    parts.push!(local)
+    at += local.size
+    raise "there is too much for a zip file" if at > 4_000_000_000
+  end
+  raise "there are too many files for a zip file" if entries.size > 65_000
+  all = index.join
+  count = entries.size.little_endian(2)
+  finish = [101010256.little_endian(4), 0.little_endian(4), count, count, all.size.little_endian(4), at.little_endian(4), 0.little_endian(2)].join
+  (parts + [all, finish]).join
+end
+
+def save(path: String, entries: [Entry])
+  File.write_bytes(path, write(entries))
+end

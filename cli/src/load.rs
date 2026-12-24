@@ -22,6 +22,7 @@ const STANDARD: &[(&str, &str)] = &[
     ("time", include_str!("../std/time.lume")),
     ("test", include_str!("../std/test.lume")),
     ("xml", include_str!("../std/xml.lume")),
+    ("zlib", include_str!("../std/zlib.lume")),
 ];
 
 /// The package that every program has, without an import.
