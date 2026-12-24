@@ -1,0 +1,59 @@
+# The rows of a table that belong to another row.
+import sql
+
+struct Many[Record]
+  table: Table[Record]
+  key: String
+  id: Int
+
+  def all -> [Record]
+    table.where("#{quoted(key)} = $1 order by id", id)
+  end
+
+  # The condition cannot reach the rows of others, whatever it says.
+  def where(condition: String, *values: sql.Value) -> [Record]
+    [Record].from_rows(table.db.query("select * from #{mine} where #{condition}", *values))
+  end
+
+  def first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Record?
+    row = table.db.first("select * from #{mine} where #{condition}", *values)
+    if row then Record.from_row(row) else nil end
+  end
+
+  def find(row_id: Int) -> Record?
+    self.first("id = $1", row_id)
+  end
+
+  def count(condition: String = "1 = 1", *values: sql.Value) -> Int
+    row = table.db.first("select count(*) as n from #{mine} where #{condition}", *values)
+    if row then (row["n"] || "0").to_i || 0 else 0 end
+  end
+
+  def empty? -> Bool
+    self.count == 0
+  end
+
+  # Whatever it had before, now it belongs to this one.
+  def create(record: Record) -> Record
+    row = record.to_row
+    row[key] = id.to_s
+    table.insert(Record.from_row(row))
+  end
+
+  # Returns how many there were.
+  def delete_all -> Int
+    table.db.exec("delete from #{quoted(table.name)} where #{quoted(key)} = $1", id)
+  end
+
+  def each(&block: Record -> Nil)
+    self.all.each { |r| yield r }
+  end
+
+  def map(&block: Record -> T) -> [T]
+    self.all.map { |r| yield r }
+  end
+
+  def mine -> String
+    "(select * from #{quoted(table.name)} where #{quoted(key)} = #{id}) as mine"
+  end
+end

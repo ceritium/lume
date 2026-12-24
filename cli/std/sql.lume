@@ -41,17 +41,28 @@ struct Db
     Db.new(Runtime.sql_pin(id), postgres)
   end
 
-  # Runs a block with a connection of its own. An error undoes its changes.
+  # Runs a block with a connection of its own. An error undoes its changes. What the
+  # block, and the tasks that it starts, do with this database goes through it too.
+  # One inside of another only undoes what is its own.
   def transaction(&block: Db -> T) -> T
-    c = connection
+    outer = Runtime.sql_inside(id)
+    c = if outer == 0 then connection else Db.new(outer, postgres) end
+    Runtime.sql_enter(id, c.id)
     begin
-      c.script(if postgres then "begin" else "begin immediate" end)
+      c.script(if outer != 0 then "savepoint lume" elsif postgres then "begin" else "begin immediate" end)
       result = yield c
-      c.script("commit")
-      c.release
+      c.script(if outer != 0 then "release lume" else "commit" end)
+      Runtime.sql_leave
+      c.release if outer == 0
       result
     rescue => e
-      c.release
+      # If the database already undid everything, there is nothing to go back to.
+      begin
+        c.script("rollback to lume; release lume") if outer != 0
+      rescue
+      end
+      Runtime.sql_leave
+      c.release if outer == 0
       raise
     end
   end
@@ -102,6 +113,11 @@ def encode(values: [Value]) -> [String]
     when Text(s) then "s#{s}"
     end
   end
+end
+
+# The database at an address, which is opened the first time and then is always the same.
+def shared(address: String) -> Db
+  Db.new(Runtime.sql_shared(address), !address.starts_with?("sqlite:"))
 end
 
 # The address is sqlite:path, sqlite::memory: or postgres://user@host/name.

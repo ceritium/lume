@@ -172,7 +172,7 @@ fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
     }
     let mut out: BTreeSet<String> = check::own_methods(ty).iter().map(|s| s.to_string()).collect();
     out.insert("to_s".into());
-    if check::no_json(ty, &mut vec![]).is_none() {
+    if check::no_json(prog, ty, &mut vec![]).is_none() {
         out.insert("to_json".into());
     }
     out.extend(natives(&ty.to_string()));
@@ -201,8 +201,8 @@ fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
 fn on_type(prog: &Program, name: &str) -> BTreeSet<String> {
     let mut out = inside(prog, &format!("{name}."));
     match prog.structs.get(name) {
-        Some(s) if s.variants.is_empty() => out.extend(["new", "from_json", "from_row", "fields"].map(String::from)),
-        Some(s) => out.extend(s.variants.iter().map(|v| v.0.clone())),
+        Some(s) if s.variants.is_empty() => out.extend(["new", "from_json", "from_row", "fields", "name"].map(String::from)),
+        Some(s) => out.extend(s.variants.iter().map(|v| v.0.clone()).chain(["name".into()])),
         // Those of a String are for its values.
         None if !["Runtime", "String", "Float"].contains(&name) => out.extend(natives(name)),
         None => {}

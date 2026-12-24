@@ -200,6 +200,9 @@ so that a site is a single file:
     db.exec("insert into orders (name, total) values ($1, $2)", "Ana", 12.5)
     db.query("select * from orders where total > $1", 10).each { |row| puts row["name"] }
 
+`sql.shared(address)` always gives the same database, so it does not have to be a parameter, and
+what a function does inside of `db.transaction` goes through the transaction, whoever opened it.
+
 Types convert to JSON and from it, and also from the rows of a query:
 
     struct Order
@@ -348,6 +351,9 @@ copied to each one, so there are no parents. What a type has of its own comes fi
     end
 
     Book.new("Emma", 10.0).with_tax    # => 12.1
+
+With `def self.`, an interface gives methods of the type, where its own name is the type that
+includes it. That is how `include ar.Model`, of `packages/ar`, gives `Post.all` and `post.save`.
 
 `Comparable` is there for what `<` can compare, which is Int, Float and String, and `Key`
 for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,

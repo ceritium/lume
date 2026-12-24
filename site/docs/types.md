@@ -167,6 +167,30 @@ puts Ticket.new(true).with_tax(0.1)
 - Two interfaces that give the same method are an error, until the type writes its own.
 - Without `price`, the error is in the line of the `include`.
 
+With `def self.`, it gives methods of the type. In them, the name of the interface is the type that includes it. `include Record` asks for a struct that can be JSON, so that its fields can be read:
+
+```lume
+interface Listed
+  include Record
+
+  def self.title -> String
+    "#{Listed.name}: #{Listed.fields.keys.join(", ")}"
+  end
+end
+
+struct Song
+  include Listed
+  name: String
+  year: Int
+end
+
+puts Song.title
+```
+
+```output
+Song: name, year
+```
+
 ## Types that each use decides
 
 A capital letter stands for any type.

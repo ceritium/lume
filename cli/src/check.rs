@@ -534,6 +534,8 @@ pub struct Program {
     pub structs: BTreeMap<String, StructDef>,
     /// The line of each one. Their methods are in `defs`, without a body.
     pub interfaces: BTreeMap<String, u32>,
+    /// The interfaces that include Record.
+    pub records: BTreeSet<String>,
     pub defs: BTreeMap<String, Def>,
     pub constants: BTreeMap<String, Constant>,
     pub files: BTreeMap<u32, Scope>,
@@ -542,6 +544,10 @@ pub struct Program {
     pub added_types: Vec<String>,
 }
 impl Program {
+    /// Whether a type that is not known yet has to be a struct that can be JSON.
+    fn is_record(&self, var: &str) -> bool {
+        var == "Record" || self.records.iter().any(|r| short(r) == var)
+    }
     pub fn constant(&self, name: &str, line: u32) -> Option<&Constant> {
         self.constants.get(&self.full(name, line))
     }
@@ -855,7 +861,7 @@ impl<'a> Checker<'a> {
                 t => Ty::Opt(Box::new(t)),
             },
             TypeAst::Hash(k, v) => match self.ty(k, line)? {
-                k if basic(&k, "Key") => match self.ty(v, line)? {
+                k if basic(self.prog, &k, "Key") => match self.ty(v, line)? {
                     Ty::Opt(_) => return err(line, "the values of a hash cannot be optional: leave the key out instead"),
                     v => Ty::Hash(Box::new(k), Box::new(v)),
                 },
@@ -964,11 +970,14 @@ impl<'a> Checker<'a> {
                 "Record" => "structs that can be JSON",
                 _ => "Int, Float and String",
             };
-            return if basic(ty, interface) { Ok(()) } else { err(line, format!("{ty} cannot be {interface}: only {only} can")) };
+            return if basic(self.prog, ty, interface) { Ok(()) } else { err(line, format!("{ty} cannot be {interface}: only {only} can")) };
         }
         let prefix = format!("{full}#");
         if self.methods(ty, at).is_some_and(|m| m == prefix) {
             return Ok(());
+        }
+        if prog.records.contains(&full) && !basic(prog, ty, "Record") {
+            return err(line, format!("{ty} cannot be {interface}: only structs that can be JSON can"));
         }
         for (_, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)).filter(|m| !m.1.is_default()) {
             let mut types: Types = self.type_vars(m)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
@@ -1003,6 +1012,31 @@ impl<'a> Checker<'a> {
             let missing = m.body.is_some() && self.methods(ty, at).is_some_and(|t| !prog.defs.contains_key(&format!("{t}{}", m.name)));
             let hint = if missing { format!(" (write include {interface} in {ty} to have it)") } else { String::new() };
             return err(line, format!("{ty} cannot be {interface}: {why}{hint}"));
+        }
+        let prefix = format!("{full}.");
+        for (key, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)).filter(|m| !m.1.is_default()) {
+            let own = ty.id().map(|id| format!("{}.{}", id.base(), m.name)).unwrap_or_default();
+            let Some(d) = prog.defs.get(&own) else {
+                let hint = if m.body.is_some() && ty.id().is_some() { format!(" (write include {interface} in {ty} to have it)") } else { String::new() };
+                return err(line, format!("{ty} cannot be {interface}: {ty} has no 'def self.{}'{hint}", &key[prefix.len()..]));
+            };
+            if d.from.as_ref() == Some(&full) {
+                continue;
+            }
+            let mut types: Types = self.type_vars(m)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+            types.insert(short(&full).into(), ty.clone());
+            let asked = self.signature(m, &types)?;
+            let id = ty.id().unwrap();
+            let mut types: Types = self.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
+            types.extend(prog.structs[id.base()].params.iter().cloned().zip(id.args().iter().cloned()));
+            let takes = |s: &Sig| s.params.iter().map(|p| p.1.clone()).collect::<Vec<_>>();
+            if d.ret.is_some() || m.ret.is_none() {
+                let own = self.signature(d, &types)?;
+                if takes(&own) == takes(&asked) && own.ret == asked.ret {
+                    continue;
+                }
+            }
+            return err(line, format!("{ty} cannot be {interface}: its 'def self.{}' has other parameters, or does not say that it returns {}", m.name, asked.ret));
         }
         Ok(())
     }
@@ -1107,6 +1141,10 @@ impl<'a> Checker<'a> {
         }
         if let (Some(s), Some(id)) = (d.owner.as_ref().and_then(|o| self.prog.structs.get(o)), me.id()) {
             types.extend(s.params.iter().cloned().zip(id.args().iter().map(|t| t.clone().open())));
+        }
+        if let (Some(i), Some(o), Ty::Nil) = (&d.from, &d.owner, me) {
+            let args = self.prog.structs[o].params.iter().map(|p| Ty::Var(p.clone())).collect();
+            open.insert(short(i).into(), self.struct_ty(o, args, line)?);
         }
         let outside = std::mem::replace(&mut self.types, open);
         let params = self.params(d);
@@ -1685,7 +1723,7 @@ impl<'a> Checker<'a> {
                 let mut out = vec![];
                 for (k, v) in pairs {
                     let k = self.owned(k, types.as_ref().map(|t| &t.0))?;
-                    if !basic(&k.ty, "Key") {
+                    if !basic(self.prog, &k.ty, "Key") {
                         return err(line, format!("the keys of a hash have to be Int or String, not {}", k.ty));
                     }
                     let v = self.owned(v, types.as_ref().map(|t| &t.1))?;
@@ -2262,7 +2300,7 @@ impl<'a> Checker<'a> {
                 Ty::Int | Ty::Float => true,
                 Ty::Str => compares || op == "+",
                 Ty::Bytes => op == "+",
-                _ => compares && basic(&a.ty, "Comparable"),
+                _ => compares && basic(self.prog, &a.ty, "Comparable"),
             };
         if !fine {
             return err(line, format!("cannot use '{op}' with {} and {}", a.ty, b.ty));
@@ -2468,22 +2506,31 @@ impl<'a> Checker<'a> {
                 return self.call_def(line, full, &Ty::Nil, args, block, None);
             }
         }
+        // The name of an interface stands for the type that includes it.
+        let of = |c: &Self, n: &str| c.types.get(n).and_then(Ty::id).map_or_else(|| c.full(n, line), |id| id.base().to_string());
         if let ("from_json" | "from_rows" | "from_row", Some(ty), [(None, e)], None) = (name, type_named(recv), args, block) {
             let ty = self.ty(&ty, line)?;
-            let defined = matches!(&recv.kind, Kind::Const(n) | Kind::Generic(n, _) if self.prog.defs.contains_key(&format!("{}.{name}", self.full(n, line))));
+            let defined = matches!(&recv.kind, Kind::Const(n) | Kind::Generic(n, _) if self.prog.defs.contains_key(&format!("{}.{name}", of(self, n))));
             if !defined {
                 return self.convert(line, name, ty, e);
             }
         }
         if let ("fields", Kind::Const(n) | Kind::Generic(n, _), [], None) = (name, &recv.kind, args, block) {
-            if !self.prog.defs.contains_key(&format!("{}.fields", self.full(n, line))) {
+            if !self.prog.defs.contains_key(&format!("{}.fields", of(self, n))) {
                 let ty = self.ty(&type_named(recv).unwrap(), line)?;
                 return self.fields(line, &ty);
             }
         }
+        if let ("name", Kind::Const(n) | Kind::Generic(n, _), [], None) = (name, &recv.kind, args, block) {
+            if !self.prog.defs.contains_key(&format!("{}.name", of(self, n))) {
+                let ty = self.ty(&type_named(recv).unwrap(), line)?;
+                let text = ty.id().map_or(ty.to_string(), |id| short(id.base()).into());
+                return self.expr(&Expr { line, kind: Kind::Str(vec![StrPart::Lit(text)]) }, None);
+            }
+        }
         if let Kind::Const(n) | Kind::Generic(n, _) = &recv.kind {
             let short = n;
-            let n = &self.full(n, line);
+            let n = &of(self, n);
             if name == CURSOR {
                 return self.found(line, Cursor::Type(n.clone()));
             }
@@ -2502,11 +2549,15 @@ impl<'a> Checker<'a> {
             }
             let given = match &recv.kind {
                 Kind::Generic(..) => self.ty(&type_named(recv).unwrap(), line)?,
+                Kind::Const(c) if self.types.contains_key(c) => self.types[c].clone(),
                 _ => Ty::Nil,
             };
             let key = format!("{n}.{name}");
             let want = want.map(|w| if let Ty::Opt(t) = w { t } else { w });
             if self.prog.defs.contains_key(&key) {
+                if given == Ty::Nil && self.prog.interfaces.contains_key(n) {
+                    return err(line, format!("{short} is an interface: call '{name}' on a type that includes it"));
+                }
                 return self.call_def(line, key, &given, args, block, want);
             }
             let params = self.prog.structs.get(n).map_or(&[][..], |s| &s.params);
@@ -2590,13 +2641,13 @@ impl<'a> Checker<'a> {
             }
         }
         if name == "to_json" && args.is_empty() && block.is_none() {
-            if let Some(bad) = no_json(&r.ty, &mut vec![]) {
+            if let Some(bad) = no_json(self.prog, &r.ty, &mut vec![]) {
                 return err(line, format!("{bad} cannot be written as JSON"));
             }
             return ok(Ty::Str, TKind::Convert("rt_to_json", bx(r)));
         }
-        if name == "to_row" && args.is_empty() && block.is_none() && (matches!(r.ty, Ty::Struct(..)) || basic(&r.ty, "Record")) {
-            if let Some(bad) = no_json(&r.ty, &mut vec![]) {
+        if name == "to_row" && args.is_empty() && block.is_none() && (matches!(r.ty, Ty::Struct(..)) || basic(self.prog, &r.ty, "Record")) {
+            if let Some(bad) = no_json(self.prog, &r.ty, &mut vec![]) {
                 return err(line, format!("{bad} cannot be written in a row"));
             }
             return ok(Ty::Hash(bx2(Ty::Str), bx2(Ty::Str)), TKind::Convert("rt_to_row", bx(r)));
@@ -2730,7 +2781,7 @@ impl<'a> Checker<'a> {
         let fields = match of {
             Ty::Struct(_, fields) => &fields[..],
             // Never runs: each type has a version of its own.
-            Ty::Var(n) if n == "Record" => &[],
+            Ty::Var(n) if self.prog.is_record(n) => &[],
             _ => return err(line, format!("{of} is not a struct, so it has no fields")),
         };
         let named = |n: &str, kind| (Some(n.to_string()), Expr { line, kind });
@@ -2746,7 +2797,7 @@ impl<'a> Checker<'a> {
         self.expr(&all, Some(&Ty::Hash(bx2(Ty::Str), bx2(each))))
     }
     fn convert(&mut self, line: u32, name: &str, ty: Ty, from: &Expr) -> Res<TExpr> {
-        if let Some(bad) = no_json(&ty, &mut vec![]) {
+        if let Some(bad) = no_json(self.prog, &ty, &mut vec![]) {
             return err(line, format!("{bad} cannot be read with {name}"));
         }
         let row = Ty::Hash(bx2(Ty::Str), bx2(Ty::Str));
@@ -2767,7 +2818,7 @@ impl<'a> Checker<'a> {
             Some(Ty::Float) => 1,
             Some(Ty::Str) => 2,
             // Never runs: each type has a version of its own.
-            Some(ty) if basic(&ty, "Comparable") => 0,
+            Some(ty) if basic(self.prog, &ty, "Comparable") => 0,
             _ => return err(line, "only Int, Float and String can be sorted: use sort_by with one of them"),
         };
         let args = vec![a, keys, t(Ty::Int, line, TKind::Int(kind))];
@@ -2937,12 +2988,12 @@ pub fn core(ty: &Ty) -> Option<&'static str> {
 /// Interfaces of the language: what `<` compares, what finds the values of a hash, and
 /// what can be a row of a database.
 const BASIC: [&str; 3] = ["Comparable", "Key", "Record"];
-fn basic(ty: &Ty, interface: &str) -> bool {
+fn basic(prog: &Program, ty: &Ty, interface: &str) -> bool {
     match ty {
         Ty::Int | Ty::Str => interface != "Record",
         Ty::Float => interface == "Comparable",
-        Ty::Struct(..) => interface == "Record" && no_json(ty, &mut vec![]).is_none(),
-        Ty::Var(n) => n == interface,
+        Ty::Struct(..) => interface == "Record" && no_json(prog, ty, &mut vec![]).is_none(),
+        Ty::Var(n) => n == interface || interface == "Record" && prog.is_record(n),
         _ => false,
     }
 }
@@ -2989,7 +3040,7 @@ fn type_named(e: &Expr) -> Option<TypeAst> {
     })
 }
 /// The part of a type that JSON does not have. `seen` are the names already checked.
-pub fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
+pub fn no_json(prog: &Program, ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
     if let Some(name) = ty.name() {
         if seen.iter().any(|s| s == name) {
             return None;
@@ -3000,12 +3051,12 @@ pub fn no_json(ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
         Ty::Int | Ty::Float | Ty::Bool | Ty::Str => None,
         Ty::Rec(n) => {
             seen.pop();
-            no_json(n.def(), seen)
+            no_json(prog, n.def(), seen)
         }
-        Ty::Var(n) if n == "Record" => None,
+        Ty::Var(n) if prog.is_record(n) => None,
         // The name of the variant takes that place.
         Ty::Enum(n, v) if &**n != "json.Value" && v.iter().flat_map(|v| &v.1).any(|f| f.0.as_deref() == Some("type")) => Some(ty.clone()),
-        Ty::Array(_) | Ty::Opt(_) | Ty::Hash(..) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..) => ty.parts().into_iter().find_map(|t| no_json(t, seen)),
+        Ty::Array(_) | Ty::Opt(_) | Ty::Hash(..) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..) => ty.parts().into_iter().find_map(|t| no_json(prog, t, seen)),
         _ => Some(ty.clone()),
     }
 }

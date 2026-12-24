@@ -1,0 +1,95 @@
+# An interface can also give methods of the type. In them its name is the type that includes it.
+interface Named
+  include Record
+
+  def self.label -> String
+    Named.name.downcase
+  end
+
+  def self.parse(rows: [{String => String}]) -> [Named]
+    [Named].from_rows(rows)
+  end
+
+  def self.one(row: {String => String}, extra: String = "default") -> Named
+    puts extra
+    Named.from_row(row)
+  end
+
+  def self.columns -> [String]
+    Named.fields.keys
+  end
+
+  def self.each_label(times: Int, &block: String -> Nil)
+    times.times { |i| yield "#{Named.label} #{i}" }
+  end
+
+  def copy -> Named
+    Named.from_row(self.to_row)
+  end
+
+  def describe -> String
+    "#{Named.label} #{self.to_row.keys.join(",")}"
+  end
+end
+
+interface Made
+  def self.make(n: Int) -> Made
+end
+
+struct Post
+  include Named
+  id: Int = 0
+  title: String
+end
+
+struct Comment
+  include Named
+  text: String
+
+  # Its own comes first.
+  def self.label -> String
+    "a comment"
+  end
+end
+
+struct Page[T]
+  include Made
+  items: [T]
+
+  def self.make(n: Int) -> Page[T]
+    Page[T].new([])
+  end
+end
+
+struct Dot
+  include Made
+  n: Int
+
+  def self.make(n: Int) -> Dot
+    Dot.new(n)
+  end
+end
+
+enum Color
+  Red
+end
+
+def twice(of: Made) -> [Made]
+  [Made.make(1), Made.make(2)]
+end
+
+def label_of(x: Named) -> String
+  "#{Named.label}, #{Named.columns}"
+end
+
+puts Post.label, Comment.label
+puts Post.parse([{"id" => "3", "title" => "a"}])
+puts Post.one({"id" => "4", "title" => "b"}).title.upcase
+puts Comment.one({"text" => "c"}, "given")
+puts Post.columns, Comment.columns
+Post.each_label(2) { |l| puts l }
+puts Post.new(5, "x").copy, Comment.new("y").describe
+puts Page[Int].make(1)
+puts twice(Dot.new(0))
+puts label_of(Post.new(1, "z")), label_of(Comment.new("w"))
+puts Post.name, Color.name, Page[Int].name

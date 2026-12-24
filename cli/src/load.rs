@@ -79,22 +79,25 @@ fn include(prog: &mut Program) -> Res<()> {
             if !prog.interfaces.contains_key(&full) {
                 return err(i.line, format!("include needs an interface, and {} is not one", i.name));
             }
-            let prefix = format!("{full}#");
-            for (key, d) in prog.defs.range(prefix.clone()..).take_while(|d| d.0.starts_with(&prefix)) {
-                let name = &key[prefix.len()..];
+            // `#` for the methods of its values, and `.` for those of the type.
+            for (key, d) in ["#", "."].iter().flat_map(|mark| {
+                let prefix = format!("{full}{mark}");
+                prog.defs.range(prefix.clone()..).take_while(move |d| d.0.starts_with(&prefix))
+            }) {
+                let name = &key[full.len()..];
                 let method = name.split('(').next().unwrap();
-                let own = format!("{}#{method}", s.name);
+                let own = format!("{}{method}", s.name);
                 // What the type has of its own comes first.
-                if d.body.is_none() || prog.defs.contains_key(&own) || s.fields.iter().any(|f| f.0 == method) {
+                if d.body.is_none() || prog.defs.contains_key(&own) || s.fields.iter().any(|f| Some(f.0.as_str()) == method.strip_prefix('#')) {
                     continue;
                 }
-                let copy = Def { name: if d.owner.is_some() { d.name.clone() } else { format!("{}#{name}", s.name) }, owner: d.owner.as_ref().map(|_| s.name.clone()), from: Some(full.clone()), ..d.clone() };
-                if let Some(other) = new.insert(format!("{}#{name}", s.name), copy) {
+                let copy = Def { name: if d.owner.is_some() { d.name.clone() } else { format!("{}{name}", s.name) }, owner: d.owner.as_ref().map(|_| s.name.clone()), from: Some(full.clone()), ..d.clone() };
+                if let Some(other) = new.insert(format!("{}{name}", s.name), copy) {
                     let other = other.from.unwrap();
-                    return err(i.line, if other == full { format!("{} is already included", i.name) } else { format!("{other} and {full} both have '{method}': write one in {}", s.name) });
+                    return err(i.line, if other == full { format!("{} is already included", i.name) } else { format!("{other} and {full} both have '{}': write one in {}", &method[1..], s.name) });
                 }
                 if [&full, &s.name].iter().any(|t| prog.added_types.contains(t)) {
-                    prog.added.push(format!("{}#{name}", s.name));
+                    prog.added.push(format!("{}{name}", s.name));
                 }
             }
         }
@@ -185,6 +188,7 @@ impl Loader {
             file.structs.iter_mut().for_each(|s| s.name = format!("{package}.{}", s.name));
             file.constants.iter_mut().for_each(|c| c.name = format!("{package}.{}", c.name));
             file.interfaces.iter_mut().for_each(|i| i.1 = format!("{package}.{}", i.1));
+            file.records.iter_mut().for_each(|n| *n = format!("{package}.{n}"));
             for d in file.defs.iter_mut().filter(|d| !d.name.starts_with(RENDER)) {
                 match &mut d.owner {
                     Some(o) => *o = format!("{package}.{o}"),
@@ -207,8 +211,10 @@ impl Loader {
             prog.added_types.push(name.clone());
             prog.interfaces.insert(name.clone(), *line);
             // The console can define it again with other methods.
-            prog.defs.retain(|key, _| !key.starts_with(&format!("{name}#")));
+            prog.defs.retain(|key, _| !["#", "."].iter().any(|mark| key.starts_with(&format!("{name}{mark}"))));
+            prog.records.remove(name);
         }
+        prog.records.extend(file.records.iter().cloned());
         // A new definition may have other default values.
         let keys = file.defs.iter().map(def_key).chain(file.structs.iter().flat_map(|s| {
             let variants = s.variants.iter().map(|v| format!("{}.{}", s.name, v.0));

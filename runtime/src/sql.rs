@@ -404,6 +404,55 @@ unsafe fn with<T>(id: i64, f: impl FnOnce(&Connection) -> Res<T>) -> Res<T> {
     }
 }
 
+/// What a task does with the database `pool` goes through the connection `pinned`.
+#[derive(Clone)]
+pub(crate) struct Transaction {
+    pool: i64,
+    pinned: i64,
+    /// Whether this task started it, or the one that started this task.
+    own: bool,
+}
+pub(crate) fn inherited(all: &[Transaction]) -> Vec<Transaction> {
+    all.iter().map(|t| Transaction { own: false, ..*t }).collect()
+}
+pub(crate) fn enter(ctx: &mut Ctx, pool: i64, pinned: i64) {
+    ctx.transactions.push(Transaction { pool, pinned, own: true });
+}
+pub(crate) fn leave(ctx: &mut Ctx) {
+    ctx.transactions.pop();
+}
+fn current(ctx: &Ctx, id: i64) -> Option<&Transaction> {
+    ctx.transactions.iter().rev().find(|t| t.pool == id || t.pinned == id)
+}
+/// The connection of the transaction that this task is in, or 0.
+pub(crate) fn inside(ctx: &Ctx, id: i64) -> Res<u64> {
+    match current(ctx, id) {
+        Some(t) if !t.own => Err("a task that starts inside of a transaction cannot start another".into()),
+        t => Ok(t.map_or(0, |t| t.pinned as u64)),
+    }
+}
+/// The database at `address`, which every call shares.
+pub(crate) unsafe fn shared(address: &str) -> Res<u64> {
+    static SHARED: Mutex<BTreeMap<String, i64>> = Mutex::new(BTreeMap::new());
+    let known = || lock(&SHARED).get(address).copied().filter(|id| find(*id).is_ok());
+    if let Some(id) = known() {
+        return Ok(id as u64);
+    }
+    let id = open(address)?;
+    let mut all = lock(&SHARED);
+    match all.get(address).copied().filter(|id| find(*id).is_ok()) {
+        // Another task was faster.
+        Some(first) => {
+            close(id as i64);
+            Ok(first as u64)
+        }
+        None => {
+            all.insert(address.into(), id as i64);
+            Ok(id)
+        }
+    }
+}
+
 pub(crate) unsafe fn open(address: &str) -> Res<u64> {
     if !["sqlite:", "postgres://", "postgresql://"].iter().any(|p| address.starts_with(p)) {
         return Err("the address of a database starts with sqlite: or postgres://".into());
@@ -430,10 +479,11 @@ pub(crate) unsafe fn close(id: i64) {
         }
     }
 }
-pub(crate) unsafe fn script(id: i64, sql: &str) -> Res<()> {
-    with(id, |c| c.script(sql))
+pub(crate) unsafe fn script(ctx: &Ctx, id: i64, sql: &str) -> Res<()> {
+    with(current(ctx, id).map_or(id, |t| t.pinned), |c| c.script(sql))
 }
 pub(crate) unsafe fn run(ctx: &mut Ctx, id: i64, sql: &str, values: &[&str]) -> Res<(u64, i64)> {
+    let id = current(ctx, id).map_or(id, |t| t.pinned);
     let mut rows = Rows { ctx, names: vec![], rows: vec![] };
     let changed = with(id, |c| c.run(sql, values, &mut rows))?;
     Ok((rows.array(), changed))
