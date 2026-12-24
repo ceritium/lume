@@ -53,3 +53,10 @@ In a project that uses the package, it is the command of that same version. Anyw
 ## One style
 
 `lume fmt` writes all your files in the only style there is. It has no options, so there is nothing to discuss. `lume fmt --check` is for continuous integration.
+
+`lume touches` lists the functions that reach files, the network, databases, other programs or the environment, and the call that leads there. The ones that are not in the list only compute. It also says what each package can reach, even in functions that you do not call, so you know what you add:
+
+```
+src/routes.lume:59  add  databases (web.Table.insert), files (notes)
+package web  databases, files
+```

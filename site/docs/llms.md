@@ -16,7 +16,7 @@ Lume is not Ruby. What works in Ruby and does not here, or is different:
 - A function in a variable is `double = ->(x: Int) { x * 2 }`, of type `(Int -> Int)`, and only `double.call(4)` runs it. It has copies of the variables around it, so it cannot change them. Blocks can.
 - `7 / 2` is `3`, as in Ruby, and `7 / 2.0` is `3.5`.
 - `import json` brings a standard package, and `require "./orders"` a file of the project.
-- `lume run FILE` runs a program, `lume fmt` formats, and in a project `lume check` only looks for errors and `lume test` runs the tests.
+- `lume run FILE` runs a program, `lume fmt` formats, `lume touches FILE` lists the functions that reach files, the network and so on, and in a project `lume check` only looks for errors and `lume test` runs the tests.
 
 ## Documentation
 

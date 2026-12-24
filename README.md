@@ -432,6 +432,12 @@ generate note title:String text:Text` adds a table with its pages and its test.
     lume fmt --check      # lists those that are not, for continuous integration
     lume fmt - < a.lume   # for editors
 
+`lume touches` lists the functions that reach outside of the program, with the first call that
+leads there, and what each package can reach. The rest only compute:
+
+    src/routes.lume:59  add  databases (web.Table.insert), files (notes)
+    package web  databases, files
+
 There are no options. As in gofmt, you decide where lines end, and the rest is
 decided: indentation, spaces, a blank line around each definition, comments side by
 side, `&&` instead of `and`, and blocks with braces in one line and `do ... end` in
