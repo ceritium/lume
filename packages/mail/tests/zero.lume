@@ -1,0 +1,6 @@
+import mail
+
+test "an address can have a 0" do
+  assert mail.address("Ana 0 <ana80@example.com>") == "ana80@example.com"
+  assert mail.Message.new("ana80@example.com", ["b@example.com"], "10").encode.include?("Subject: 10\r\n")
+end

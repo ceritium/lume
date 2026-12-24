@@ -26,6 +26,7 @@ test "there and back" do
   assert z.read("folder/año.bin") == entries[2].content
   assert z.read("empty")&.size == 0
   assert z.read("other") == nil
+  assert zip.read(zip.write([zip.Entry.new("10.txt")])).names == ["10.txt"]
   assert z.items[0].time.iso == "2026-12-24T10:30:08Z"
   assert z.items[0].packed < 50
   assert zip.read(zip.write([])).items.empty?

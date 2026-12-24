@@ -16,5 +16,9 @@ a version, change it in its `lume.toml`, merge, and from the root of an updated 
 
 ## Others
 
-`packages/mail` sends emails, `packages/zip` reads and writes zip files, and `packages/image`
-reads, changes and writes PNG and JPEG images. They have no repository of their own yet, so they are not in the index.
+These have no repository of their own yet, so they are not in the index:
+
+- `packages/mail` sends emails.
+- `packages/ftp` reads and writes files in an FTP server, with TLS.
+- `packages/zip` reads and writes zip files.
+- `packages/image` reads, changes and writes PNG and JPEG images.

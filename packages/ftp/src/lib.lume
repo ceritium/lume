@@ -1,0 +1,238 @@
+# A client of FTP, with TLS (FTPS).
+import net
+import time
+
+struct Entry
+  name: String
+  folder?: Bool
+  # Folders have 0.
+  size: Int
+  time: time.Time?
+end
+
+struct Answer
+  code: Int
+  lines: [String]
+end
+
+struct Client
+  control: net.Connection
+  tls: Bool
+
+  def folder -> String
+    line = ask("PWD", 257)[0]
+    # The path is between quotes, and the quotes of its name are double.
+    path = line[(line.index("\"") || -1) + 1..-1]
+    out = ""
+    i = 0
+    while i < path.size
+      if path[i] == "\""
+        break if path[i + 1] != "\""
+        i += 1
+      end
+      out += path[i]
+      i += 1
+    end
+    out
+  end
+
+  def enter(folder: String)
+    ask("CWD #{folder}", 250)
+  end
+
+  # What there is in a folder, in the order of the server.
+  def list(folder: String = "") -> [Entry]
+    out: [Entry] = []
+    text(receive(command("MLSD", folder), 100_000_000)).split("\n").map(&.strip).each do |line|
+      at = line.index(" ")
+      next unless at
+      kind = ""
+      size = 0
+      moment: time.Time? = nil
+      line[0...at].split(";").each do |fact|
+        middle = fact.index("=") || fact.size
+        value = fact[middle + 1..-1]
+        case fact[0...middle].downcase
+        when "type" then kind = value.downcase
+        when "size" then size = value.to_i || 0
+        when "modify" then moment = time.parse(value[0...14], "%Y%m%d%H%M%S")
+        else nil
+        end
+      end
+      # The folder itself and the one that has it are also there.
+      out.push!(Entry.new(line[at + 1..-1], kind == "dir", size, moment)) if kind != "cdir" && kind != "pdir"
+    end
+    out
+  end
+
+  # Only the names, for servers that do not have the rest.
+  def names(folder: String = "") -> [String]
+    text(receive(command("NLST", folder), 100_000_000)).split("\n").map(&.strip).reject(&.empty?)
+  end
+
+  def read(path: String, max: Int = 1_000_000_000) -> Bytes
+    receive("RETR #{path}", max)
+  end
+
+  def write(path: String, content: Bytes)
+    send("STOR #{path}", content)
+  end
+
+  def append(path: String, content: Bytes)
+    send("APPE #{path}", content)
+  end
+
+  def size(path: String) -> Int
+    ask("SIZE #{path}", 213)[0].strip.to_i || 0
+  end
+
+  def delete(path: String)
+    ask("DELE #{path}", 250)
+  end
+
+  def rename(from: String, to: String)
+    ask("RNFR #{from}", 350)
+    ask("RNTO #{to}", 250)
+  end
+
+  def make_folder(path: String)
+    ask("MKD #{path}", 257)
+  end
+
+  def delete_folder(path: String)
+    ask("RMD #{path}", 250)
+  end
+
+  # Any other command, with the code that it has to answer.
+  def ask(line: String, want: Int) -> [String]
+    say(line)
+    reply(want)
+  end
+
+  # ---- inside ----
+
+  def say(line: String)
+    # A name with a line of its own would be another command.
+    raise "this has characters that FTP does not allow: #{line}" if ["\r", "\n", "\0"].any? { |c| line.include?(c) }
+    control.write_text(line + "\r\n")
+  end
+
+  # With `want` 1 or 2 only the first number of the code has to be that.
+  def reply(want: Int) -> [String]
+    a = answer
+    raise "the FTP server said: #{a.code} #{a.lines[0]}" if a.code != want && a.code / 100 != want
+    a.lines
+  end
+
+  def answer -> Answer
+    first = control.read_line
+    raise "the connection closed before the end" unless first
+    lines = [first[4..-1]]
+    if first[3...4] == "-"
+      while !lines[-1].starts_with?(first[0...3] + " ")
+        line = control.read_line
+        raise "the connection closed before the end" unless line
+        lines.push!(line)
+        raise "the FTP server does not stop" if lines.size > 1000
+      end
+    end
+    Answer.new(first[0...3].to_i || 0, lines)
+  end
+
+  # Each file goes in a connection of its own. The address that some servers give is
+  # not used: it can be a private one, or that of another machine.
+  def data(line: String) -> net.Connection
+    say("EPSV")
+    a = answer
+    port = 0
+    if a.code == 229
+      # (|||6446|)
+      port = a.lines[0].split("|")[3].to_i || 0 if a.lines[0].split("|").size > 4
+    else
+      # (127,0,0,1,25,46)
+      numbers = ask("PASV", 227)[0].split(",")
+      if numbers.size == 6
+        last = numbers[5].split(")")[0].replace(".", "").strip
+        port = (numbers[4].to_i || 0) * 256 + (last.to_i || 0)
+      end
+    end
+    raise "the FTP server gave no port" if port < 1 || port > 65535
+    c = net.connect(control.host, port, timeout: control.timeout)
+    begin
+      say(line)
+      reply(1)
+      c.secure if tls
+      c
+    rescue => e
+      c.close
+      raise
+    end
+  end
+
+  def receive(line: String, max: Int) -> Bytes
+    c = data(line)
+    begin
+      out = c.read_all(max)
+      c.close
+      reply(2)
+      out
+    rescue => e
+      c.close
+      raise
+    end
+  end
+
+  def send(line: String, content: Bytes)
+    c = data(line)
+    begin
+      c.write(content)
+      c.close
+      reply(2)
+    rescue => e
+      c.close
+      raise
+    end
+  end
+end
+
+# Closes it at the end, also after an error. A connection is secure, or it is an error: only
+# `insecure` sends the password and the files as they are.
+def open(host: String, user: String = "anonymous", password: String = "anonymous@", port: Int = 21, insecure: Bool = false, timeout: Float = 30.0, &block: Client -> T) -> T
+  # In this port, TLS is there from the start.
+  net.open(host, port, tls: port == 990, timeout: timeout) do |c|
+    f = Client.new(c, !insecure || port == 990)
+    f.reply(220)
+    if f.tls
+      begin
+        f.ask("AUTH TLS", 234) if port != 990
+      rescue => e
+        raise "#{host} does not offer TLS (#{e})"
+      end
+      c.secure if port != 990
+      f.ask("PBSZ 0", 200)
+      f.ask("PROT P", 200)
+    end
+    f.say("USER #{user}")
+    a = f.answer
+    if a.code == 331
+      f.ask("PASS #{password}", 230)
+    elsif a.code != 230
+      raise "the FTP server said: #{a.code} #{a.lines[0]}"
+    end
+    # Files as they are, without changing the ends of their lines.
+    f.ask("TYPE I", 200)
+    result = yield f
+    f.say("QUIT")
+    result
+  end
+end
+
+def command(name: String, path: String) -> String
+  if path.empty? then name else "#{name} #{path}" end
+end
+
+def text(data: Bytes) -> String
+  out = data.text
+  raise "the FTP server gave names that are not UTF-8" unless out
+  out
+end
