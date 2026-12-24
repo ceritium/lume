@@ -3,7 +3,7 @@
 use crate::check::{def_key, Program};
 use crate::package::Packages;
 use crate::syntax::*;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Packages that come with the compiler.
@@ -50,6 +50,41 @@ pub struct Loader {
     pub testing: bool,
 }
 
+/// Copies the methods with a body of each interface to the types that include it. In the
+/// console any of them can have changed, so it starts again.
+fn include(prog: &mut Program) -> Res<()> {
+    prog.defs.retain(|_, d| d.from.is_none());
+    let mut new: BTreeMap<String, Def> = BTreeMap::new();
+    for s in prog.structs.values() {
+        for i in &s.includes {
+            let full = prog.full(&i.name, i.line);
+            if !prog.interfaces.contains_key(&full) {
+                return err(i.line, format!("include needs an interface, and {} is not one", i.name));
+            }
+            let prefix = format!("{full}#");
+            for (key, d) in prog.defs.range(prefix.clone()..).take_while(|d| d.0.starts_with(&prefix)) {
+                let name = &key[prefix.len()..];
+                let method = name.split('(').next().unwrap();
+                let own = format!("{}#{method}", s.name);
+                // What the type has of its own comes first.
+                if d.body.is_none() || prog.defs.contains_key(&own) || s.fields.iter().any(|f| f.0 == method) {
+                    continue;
+                }
+                let copy = Def { name: if d.owner.is_some() { d.name.clone() } else { format!("{}#{name}", s.name) }, owner: d.owner.as_ref().map(|_| s.name.clone()), from: Some(full.clone()), ..d.clone() };
+                if let Some(other) = new.insert(format!("{}#{name}", s.name), copy) {
+                    let other = other.from.unwrap();
+                    return err(i.line, if other == full { format!("{} is already included", i.name) } else { format!("{other} and {full} both have '{method}': write one in {}", s.name) });
+                }
+                if [&full, &s.name].iter().any(|t| prog.added_types.contains(t)) {
+                    prog.added.push(format!("{}#{name}", s.name));
+                }
+            }
+        }
+    }
+    prog.defs.append(&mut new);
+    Ok(())
+}
+
 impl Loader {
     pub fn new(packages: Packages) -> Self {
         Loader { packages, ..Default::default() }
@@ -81,6 +116,7 @@ impl Loader {
             scope.dir = dir.display().to_string();
         }
         self.add(&file, prog)?;
+        include(prog)?;
         Ok(file.main)
     }
     /// The main file of a package, to check it on its own.

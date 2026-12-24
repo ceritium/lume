@@ -330,6 +330,25 @@ methods, or fields with those names, and does not declare it:
       list.reduce(list[0]) { |best, x| if x.price > best.price then x else best end }
     end
 
+It can also have methods with a body, for the structs and enums that include it. They are
+copied to each one, so there are no parents. What a type has of its own comes first:
+
+    interface Priced
+      def price -> Float
+
+      def with_tax(rate: Float = 0.21) -> Float
+        price * (1.0 + rate)
+      end
+    end
+
+    struct Book
+      include Priced
+      title: String
+      price: Float
+    end
+
+    Book.new("Emma", 10.0).with_tax    # => 12.1
+
 `Comparable` is there for what `<` can compare, which is Int, Float and String, and `Key`
 for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,
 so a function can read it from a row, `Record.from_row(row)`, and write it, `x.to_json`.

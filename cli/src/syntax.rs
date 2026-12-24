@@ -354,8 +354,10 @@ pub struct Def {
     pub on_type: bool,
     pub params: Vec<(String, TypeAst)>,
     pub ret: Option<TypeAst>,
-    /// The methods of an interface have none.
+    /// The methods of an interface can have none.
     pub body: Option<Body>,
+    /// The interface that it comes from, if its type includes one.
+    pub from: Option<String>,
 }
 impl Def {
     /// Does it give the value of a parameter? See `default_key`.
@@ -372,6 +374,12 @@ pub struct StructDef {
     pub fields: Vec<(String, TypeAst)>,
     /// Only enums have them.
     pub variants: Vec<(String, Vec<(String, TypeAst)>)>,
+    pub includes: Vec<Include>,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Include {
+    pub line: u32,
+    pub name: String,
 }
 #[derive(Debug, Default)]
 pub struct File {
@@ -503,7 +511,7 @@ pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token
     (p.toks, p.pos) = (body, 0);
     let body = Some(p.body(&["end"])?);
     let mut defs = p.defaults;
-    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body });
+    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body, from: None });
     Ok(File { defs, templates: p.templates, ..Default::default() })
 }
 
@@ -622,7 +630,7 @@ impl Parser {
         let name = self.constant("a name for the enum")?;
         let params = self.type_params()?;
         self.end_of_statement()?;
-        let mut variants: Vec<(String, Vec<_>)> = vec![];
+        let (mut variants, mut includes): (Vec<(String, Vec<_>)>, _) = (vec![], vec![]);
         loop {
             self.newlines();
             if self.kw("end") {
@@ -632,6 +640,9 @@ impl Parser {
                 let d = self.def(Some(name.clone()))?;
                 file.defs.push(d);
                 self.end_of_statement()?;
+                continue;
+            }
+            if self.include(&mut includes)? {
                 continue;
             }
             let v = self.constant("a variant, which starts with a capital letter,")?;
@@ -653,7 +664,7 @@ impl Parser {
         if variants.is_empty() {
             return err(line, format!("enum {name} needs at least one variant"));
         }
-        Ok(StructDef { line, name, params, fields: vec![], variants })
+        Ok(StructDef { line, name, params, fields: vec![], variants, includes })
     }
     fn case(&mut self) -> Res<Kind> {
         let subject = self.expr()?;
@@ -734,11 +745,14 @@ impl Parser {
         let Tok::Const(name) = self.peek().clone() else { return self.unexpected("a struct name") };
         self.next();
         let params = self.type_params()?;
-        let mut fields = vec![];
+        let (mut fields, mut includes) = (vec![], vec![]);
         loop {
             self.newlines();
             if self.kw("end") {
                 break;
+            }
+            if self.include(&mut includes)? {
+                continue;
             }
             if self.kw("def") {
                 let d = self.def(Some(name.clone()))?;
@@ -755,8 +769,20 @@ impl Parser {
             }
             self.end_of_statement()?;
         }
-        file.structs.push(StructDef { line, name, params, fields, variants: vec![] });
+        file.structs.push(StructDef { line, name, params, fields, variants: vec![], includes });
         Ok(())
+    }
+    /// `include Priced`. It can also be the name of a field.
+    fn include(&mut self, to: &mut Vec<Include>) -> Res<bool> {
+        if !self.is_kw("include") || self.peek2() == &Tok::Op(":") {
+            return Ok(false);
+        }
+        let line = self.line();
+        self.next();
+        let TypeAst::Name(name) = self.type_ast()? else { return err(line, "include needs the name of an interface") };
+        to.push(Include { line, name });
+        self.end_of_statement()?;
+        Ok(true)
     }
     /// `= 3` after a parameter or a field of `of`.
     fn default(&mut self, of: &str, name: &str, ty: &TypeAst) -> Res<()> {
@@ -764,7 +790,7 @@ impl Parser {
         if self.op("=") {
             self.newlines();
             let body = Some(vec![self.expr()?]);
-            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body });
+            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body, from: None });
         }
         Ok(())
     }
@@ -812,8 +838,8 @@ impl Parser {
         let line = self.line();
         let name = self.constant("a name for the interface")?;
         let before = file.defs.len();
+        self.end_of_statement()?;
         loop {
-            self.end_of_statement()?;
             self.newlines();
             if self.kw("end") {
                 break;
@@ -822,9 +848,19 @@ impl Parser {
                 return self.unexpected("the first line of a method or 'end'");
             }
             let known = self.defaults.len();
-            let d = self.signature(Some(name.clone()))?;
-            if let Some(d) = self.defaults.get(known) {
-                return err(d.line, "the methods of an interface cannot have default values, because each type has its own");
+            let mut d = self.signature(Some(name.clone()))?;
+            self.end_of_statement()?;
+            self.newlines();
+            // Without a body, what comes next is another method or the end of the interface.
+            if !self.is_kw("def") && !self.is_kw("end") {
+                if d.on_type {
+                    return err(d.line, "an interface can only give methods of values, not of the type");
+                }
+                d.body = Some(self.body(&["end"])?);
+                self.next();
+                self.end_of_statement()?;
+            } else if let Some(d) = self.defaults.get(known) {
+                return err(d.line, "the methods of an interface without a body cannot have default values, because each type has its own");
             }
             file.defs.push(d);
         }
@@ -855,7 +891,7 @@ impl Parser {
         let of = method_key(owner.as_deref(), on_type, &name);
         let params = if self.op("(") { self.params(&of)? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
-        Ok(Def { line, name, owner, on_type, params, ret, body: None })
+        Ok(Def { line, name, owner, on_type, params, ret, body: None, from: None })
     }
     /// `Int, String -> Bool`
     fn arrow(&mut self) -> Res<(Vec<TypeAst>, Box<TypeAst>)> {

@@ -64,6 +64,8 @@ Reading a position that does not exist, as in `xs[9]`, is an error and not a `ni
 
 To know what a method does in a class with parents, you have to read the parents. An enum has all its variants together, and adding one shows every place that has to change. An interface only says which methods are needed, and a type has it without saying so.
 
+Types that share methods `include` an interface that has them written. It is a copy: there are no parents, no `super` and no fields that come from another place.
+
 An interface is one known type in each call, so calling its methods costs nothing more. **It costs** that a list cannot mix types with the same interface: for that there is an enum.
 
 ## Blocks are part of the call
