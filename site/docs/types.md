@@ -91,6 +91,30 @@ card ending in 4242
 cash
 ```
 
+There is no `Int | String`: a parameter or a result that can be one type or another is an enum too, and each variant says what it means.
+
+```lume
+enum Key
+  Number(value: Int)
+  Name(value: String)
+end
+
+def look_for(key: Key) -> String
+  case key
+  when Number(n) then "the one with id #{n}"
+  when Name(text) then "those called #{text}"
+  end
+end
+
+puts look_for(Key.Number(3))
+puts look_for(Key.Name("Ana"))
+```
+
+```output
+the one with id 3
+those called Ana
+```
+
 ## Interfaces
 
 An interface says what a value can do. A type has it by having the methods, without declaring it.

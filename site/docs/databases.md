@@ -70,7 +70,66 @@ One inside of another only undoes what is its own.
 
 ## Models
 
-The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record: with `include ar.Model`, a struct has `Post.all`, `Post.find(3)` and `post.save`, and with `has_many comments: Comment`, `post.comments`.
+The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record. `lume add ar`, and a struct with `include ar.Model` knows how to find and save itself:
+
+```ruby
+import ar
+
+struct Post
+  include ar.Model
+
+  id: Int = 0
+  title: String
+
+  has_many comments: Comment
+  #=> def comments -> ar.Many[Comment]
+end
+
+struct Comment
+  include ar.Model
+
+  id: Int = 0
+  text: String
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+end
+
+ar.connect("sqlite:blog.db")
+ar.migrate([
+  "create table posts (id #{ar.id}, title text not null)",
+  "create table comments (id #{ar.id}, text text not null, post_id bigint not null references posts (id))",
+])
+
+post = Post.new(title: "Hello").save
+post.comments.create(Comment.new(text: "First"))
+puts Post.all(order: "id desc")
+puts post.comments.count
+```
+
+- `has_many`, `has_one` and `belongs_to` are [macros](/docs/types). `lume fmt` writes the lines with `#=>`, which say what each one adds.
+- Without `ar.connect`, the database is the one of `DATABASE_URL`.
+
+What all your models share goes in an interface of yours that includes `ar.Model`:
+
+```ruby
+interface Model
+  include ar.Model
+  def id -> Int            # asks for what its methods use
+
+  def saved? -> Bool
+    id > 0
+  end
+end
+
+struct Post
+  include Model
+
+  id: Int = 0
+  title: String
+end
+```
 
 ## The fields of a struct
 
