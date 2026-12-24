@@ -191,6 +191,43 @@ puts Song.title
 Song: name, year
 ```
 
+An interface can include others, to add to them or to change what they give:
+
+```lume
+interface Named
+  def name -> String
+
+  def label -> String
+    "a #{name}"
+  end
+
+  def greeting -> String
+    "I am #{label}"
+  end
+end
+
+interface Loud
+  include Named
+
+  def label -> String
+    name.upcase
+  end
+end
+
+struct Dog
+  include Loud
+  name: String
+end
+
+puts Dog.new("poodle").greeting
+```
+
+```output
+I am POODLE
+```
+
+What the struct writes comes first, then the interface that it includes, and then those that this one includes. The macros come too.
+
 ## Macros
 
 A macro has fields and methods for the structs that use it, with two words to fill in: one stands for a name, also inside of others such as `add_row`, and the other for a type. `Self` is the struct.

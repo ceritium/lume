@@ -1,0 +1,110 @@
+# An interface can include others: what it writes comes before what they give.
+interface Named
+  include Record
+
+  def self.label -> String
+    Named.name.downcase
+  end
+
+  def describe -> String
+    "#{Named.label} #{self.to_row.keys.join(",")}"
+  end
+
+  def same -> Named
+    self
+  end
+
+  macro tag(row: Row)
+    def row_tag -> String
+      "row of #{describe}"
+    end
+  end
+end
+
+interface Counted
+  include Named
+  def count -> Int
+
+  def twice -> Int
+    count * 2
+  end
+end
+
+interface Model
+  include Counted
+
+  def self.label -> String
+    "model"
+  end
+
+  def shout -> String
+    "#{same.describe.upcase} #{twice} #{Model.label}"
+  end
+end
+
+interface Other
+  include Named
+
+  def other -> String
+    describe
+  end
+end
+
+struct Tag
+end
+
+# Named comes by two ways, and it is the same.
+struct Note
+  include Model
+  include Other
+  count: Int
+  tag tag: Tag
+  #=> def tag_tag -> String
+end
+
+interface Sized
+  def count -> Int
+
+  def twice -> Int
+    count * 2
+  end
+
+  def copy -> Sized
+    self
+  end
+end
+
+interface Wide
+  include Sized
+
+  def half -> Int
+    copy.count / 2
+  end
+end
+
+struct Page[T]
+  include Wide
+  items: [T]
+
+  def count -> Int
+    items.size
+  end
+end
+
+def show(x: Named) -> String
+  x.describe
+end
+
+def all(x: Model) -> String
+  "#{show(x)} #{x.same.shout} #{x.twice}"
+end
+
+note = Note.new(2)
+puts note.shout
+puts note.other
+puts note.tag_tag
+puts note.same
+puts Note.label
+puts all(note)
+puts Page.new([1, 2]).copy.twice
+puts Page.new(["a", "b"]).half

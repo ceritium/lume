@@ -70,38 +70,64 @@ fn ends<'a>(prog: &'a Program, value: &Expr, open: &mut Vec<&'a str>) -> Res<()>
         _ => Ok(()),
     }
 }
-/// Copies the methods with a body of each interface to the types that include it. In the
-/// console any of them can have changed, so it starts again.
+/// The methods with a body that some interfaces give to `to`, as `#save` or `.all`, and the
+/// interface where each one is written.
+fn given(prog: &Program, includes: &[Include], to: &str) -> Res<BTreeMap<String, String>> {
+    let mut all: Vec<String> = vec![];
+    for i in includes {
+        let full = prog.full(&i.name, i.line);
+        if !prog.interfaces.contains_key(&full) {
+            return err(i.line, format!("include needs an interface, and {} is not one", i.name));
+        }
+        if all.contains(&full) {
+            return err(i.line, format!("{} is already included", i.name));
+        }
+        if prog.chain(vec![full.clone()]).iter().any(|i| i == to) {
+            return err(i.line, format!("{to} includes itself"));
+        }
+        all.push(full);
+    }
+    let mut have: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for i in prog.chain(all) {
+        for (key, _) in ["#", "."].iter().flat_map(|mark| prog.methods(&i, mark)).filter(|d| d.1.body.is_some()) {
+            have.entry(key[i.len()..].into()).or_default().push(i.clone());
+        }
+    }
+    // What the type has of its own comes first.
+    let field = |name: &str| prog.structs.get(to).is_some_and(|s| s.fields.iter().any(|f| Some(f.0.as_str()) == name.strip_prefix('#')));
+    have.retain(|name, _| !prog.defs.contains_key(&format!("{to}{name}")) && !field(name));
+    for (name, from) in &have {
+        if let Some(other) = prog.clash(from) {
+            let line = includes.iter().rev().find(|i| prog.chain(vec![prog.full(&i.name, i.line)]).contains(other)).unwrap().line;
+            return err(line, format!("{} and {other} both have '{}': write one in {to}", from[0], &name[1..]));
+        }
+    }
+    Ok(have.into_iter().map(|(name, from)| (name, from[0].clone())).collect())
+}
+/// Copies the methods of each interface to the types that include it. In the console any of
+/// them can have changed, so it starts again.
 fn include(prog: &mut Program) -> Res<()> {
     prog.defs.retain(|_, d| d.from.is_none());
+    for (name, includes) in prog.parents.iter().filter(|p| prog.interfaces.contains_key(p.0)) {
+        given(prog, includes, name)?;
+    }
     let mut new: BTreeMap<String, Def> = BTreeMap::new();
     for s in prog.structs.values() {
-        for i in &s.includes {
-            let full = prog.full(&i.name, i.line);
-            if !prog.interfaces.contains_key(&full) {
-                return err(i.line, format!("include needs an interface, and {} is not one", i.name));
+        for (name, from) in given(prog, &s.includes, &s.name)? {
+            // With the values of its parameters, which are functions too.
+            let key = format!("{from}{name}");
+            let values = format!("{key}(");
+            for (key, d) in prog.defs.get_key_value(&key).into_iter().chain(prog.defs.range(values.clone()..).take_while(|d| d.0.starts_with(&values))) {
+                let own = format!("{}{}", s.name, &key[from.len()..]);
+                let copy = Def { name: if d.owner.is_some() { d.name.clone() } else { own.clone() }, owner: d.owner.as_ref().map(|_| s.name.clone()), from: Some(from.clone()), ..d.clone() };
+                new.insert(own, copy);
             }
-            // `#` for the methods of its values, and `.` for those of the type.
-            for (key, d) in ["#", "."].iter().flat_map(|mark| {
-                let prefix = format!("{full}{mark}");
-                prog.defs.range(prefix.clone()..).take_while(move |d| d.0.starts_with(&prefix))
-            }) {
-                let name = &key[full.len()..];
-                let method = name.split('(').next().unwrap();
-                let own = format!("{}{method}", s.name);
-                // What the type has of its own comes first.
-                if d.body.is_none() || prog.defs.contains_key(&own) || s.fields.iter().any(|f| Some(f.0.as_str()) == method.strip_prefix('#')) {
-                    continue;
-                }
-                let copy = Def { name: if d.owner.is_some() { d.name.clone() } else { format!("{}{name}", s.name) }, owner: d.owner.as_ref().map(|_| s.name.clone()), from: Some(full.clone()), ..d.clone() };
-                if let Some(other) = new.insert(format!("{}{name}", s.name), copy) {
-                    let other = other.from.unwrap();
-                    return err(i.line, if other == full { format!("{} is already included", i.name) } else { format!("{other} and {full} both have '{}': write one in {}", &method[1..], s.name) });
-                }
-                if [&full, &s.name].iter().any(|t| prog.added_types.contains(t)) {
-                    prog.added.push(format!("{}{name}", s.name));
-                }
-            }
+        }
+        let mut near = prog.chain(s.includes.iter().map(|i| prog.full(&i.name, i.line)).collect());
+        near.push(s.name.clone());
+        if near.iter().any(|i| prog.added_types.contains(i)) {
+            let (hash, dot) = (format!("{}#", s.name), format!("{}.", s.name));
+            prog.added.extend(new.keys().filter(|k| k.starts_with(&hash) || k.starts_with(&dot)).cloned());
         }
     }
     prog.defs.append(&mut new);
@@ -116,6 +142,7 @@ fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
         let prefix = format!("{}.", prog.full(name.rsplit('.').next().unwrap(), *line));
         prog.macros.retain(|key, m| m.of.is_none() || !key.starts_with(&prefix));
     }
+    prog.parents.extend(file.parents.iter().cloned());
     for m in &file.macros {
         let name = prog.macro_key(m);
         // The console can define it again.
@@ -231,6 +258,7 @@ impl Loader {
             file.constants.iter_mut().for_each(|c| c.name = format!("{package}.{}", c.name));
             file.interfaces.iter_mut().for_each(|i| i.1 = format!("{package}.{}", i.1));
             file.records.iter_mut().for_each(|n| *n = format!("{package}.{n}"));
+            file.parents.iter_mut().for_each(|p| p.0 = format!("{package}.{}", p.0));
             for d in file.defs.iter_mut().filter(|d| !d.name.starts_with(RENDER)) {
                 match &mut d.owner {
                     Some(o) => *o = format!("{package}.{o}"),

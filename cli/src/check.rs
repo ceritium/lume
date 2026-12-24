@@ -532,6 +532,8 @@ pub struct Program {
     pub interfaces: BTreeMap<String, u32>,
     /// The interfaces that include Record.
     pub records: BTreeSet<String>,
+    /// The other interfaces that each one includes.
+    pub parents: BTreeMap<String, Vec<Include>>,
     pub macros: BTreeMap<String, Macro>,
     pub defs: BTreeMap<String, Def>,
     pub constants: BTreeMap<String, Constant>,
@@ -543,7 +545,39 @@ pub struct Program {
 impl Program {
     /// Whether a type that is not known yet has to be a struct that can be JSON.
     fn is_record(&self, var: &str) -> bool {
-        var == "Record" || self.records.iter().any(|r| short(r) == var)
+        var == "Record" || self.interfaces.keys().filter(|i| short(i) == var).any(|i| self.chain(vec![i.clone()]).iter().any(|i| self.records.contains(i)))
+    }
+    /// Some interfaces and all that they include. Each one goes before those that it includes, so
+    /// the first that has a method is the one that says what it does.
+    pub fn chain(&self, of: Vec<String>) -> Vec<String> {
+        fn visit(prog: &Program, full: String, seen: &mut BTreeSet<String>, out: &mut Vec<String>) {
+            if seen.insert(full.clone()) {
+                prog.parents_of(&full).into_iter().rev().for_each(|p| visit(prog, p, seen, out));
+                out.push(full);
+            }
+        }
+        let (mut seen, mut out) = (BTreeSet::new(), vec![]);
+        of.into_iter().rev().for_each(|i| visit(self, i, &mut seen, &mut out));
+        out.reverse();
+        out
+    }
+    fn parents_of(&self, full: &str) -> Vec<String> {
+        self.parents.get(full).into_iter().flatten().map(|i| self.full(&i.name, i.line)).collect()
+    }
+    /// Another one of `have`, from a chain, that the first does not include: a mistake.
+    pub fn clash<'a>(&self, have: &'a [String]) -> Option<&'a String> {
+        let known = self.chain(have.first().cloned().into_iter().collect());
+        have.iter().find(|i| !known.contains(i))
+    }
+    /// Those that an interface writes, without their default values. `mark` is `#` for the methods
+    /// of its values, and `.` for those of the type.
+    pub fn methods<'a>(&'a self, full: &str, mark: &str) -> impl Iterator<Item = (&'a String, &'a Def)> + use<'a> {
+        let prefix = format!("{full}{mark}");
+        self.defs.range(prefix.clone()..).take_while(move |d| d.0.starts_with(&prefix)).filter(|d| !d.1.is_default())
+    }
+    /// The key of a method of a type or of an interface: `mark` is `#`, or `.` for those of the type.
+    fn method(&self, of: &str, mark: &str, name: &str) -> Option<String> {
+        self.chain(vec![of.into()]).iter().map(|i| format!("{i}{mark}{name}")).find(|key| self.defs.contains_key(key))
     }
     pub fn constant(&self, name: &str, line: u32) -> Option<&Constant> {
         self.constants.get(&self.full(name, line))
@@ -571,8 +605,10 @@ impl Program {
     }
     /// The macro of a line of `s`: one of the interfaces that it includes, or one on its own.
     pub fn used(&self, s: &StructDef, u: &Use) -> Res<&Macro> {
-        let mut found: Vec<String> = s.includes.iter().map(|i| format!("{}.{}", self.full(&i.name, i.line), u.name)).chain([self.full(&u.name, u.line)]).collect();
-        found.retain(|key| self.macros.contains_key(key));
+        let mut have = self.chain(s.includes.iter().map(|i| self.full(&i.name, i.line)).collect());
+        have.retain(|i| self.macros.contains_key(&format!("{i}.{}", u.name)));
+        let mut found: Vec<String> = have.first().into_iter().chain(self.clash(&have)).map(|i| format!("{i}.{}", u.name)).collect();
+        found.extend(Some(self.full(&u.name, u.line)).filter(|key| self.macros.contains_key(key)));
         found.dedup();
         match &found[..] {
             [key] => return Ok(&self.macros[key]),
@@ -1000,14 +1036,16 @@ impl<'a> Checker<'a> {
             };
             return if basic(self.prog, ty, interface) { Ok(()) } else { err(line, format!("{ty} cannot be {interface}: only {only} can")) };
         }
-        let prefix = format!("{full}#");
-        if self.methods(ty, at).is_some_and(|m| m == prefix) {
-            return Ok(());
+        if let Ty::Var(n) = ty {
+            if [at, line].iter().any(|l| prog.chain(vec![self.full(n, *l)]).contains(&full)) {
+                return Ok(());
+            }
         }
-        if prog.records.contains(&full) && !basic(prog, ty, "Record") {
+        let chain = prog.chain(vec![full]);
+        if chain.iter().any(|i| prog.records.contains(i)) && !basic(prog, ty, "Record") {
             return err(line, format!("{ty} cannot be {interface}: only structs that can be JSON can"));
         }
-        for (_, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)).filter(|m| !m.1.is_default()) {
+        for (_, m) in chain.iter().flat_map(|i| prog.methods(i, "#")) {
             let mut types: Types = self.type_vars(m)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
             types.insert(short(m.owner.as_ref().unwrap()).into(), ty.clone());
             let sig = self.signature(m, &types)?;
@@ -1037,26 +1075,26 @@ impl<'a> Checker<'a> {
                 Err(e) if e.line != line => return Err(e),
                 Err(e) => e.msg,
             };
-            let missing = m.body.is_some() && self.methods(ty, at).is_some_and(|t| !prog.defs.contains_key(&format!("{t}{}", m.name)));
+            let missing = m.body.is_some() && self.type_name(ty, at).is_some() && self.method(ty, at, &m.name).is_none();
             let hint = if missing { format!(" (write include {interface} in {ty} to have it)") } else { String::new() };
             return err(line, format!("{ty} cannot be {interface}: {why}{hint}"));
         }
-        let prefix = format!("{full}.");
-        for (key, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)).filter(|m| !m.1.is_default()) {
+        for (full, (_, m)) in chain.iter().flat_map(|i| prog.methods(i, ".").map(move |m| (i, m))) {
             let own = ty.id().map(|id| format!("{}.{}", id.base(), m.name)).unwrap_or_default();
             let Some(d) = prog.defs.get(&own) else {
                 let hint = if m.body.is_some() && ty.id().is_some() { format!(" (write include {interface} in {ty} to have it)") } else { String::new() };
-                return err(line, format!("{ty} cannot be {interface}: {ty} has no 'def self.{}'{hint}", &key[prefix.len()..]));
+                return err(line, format!("{ty} cannot be {interface}: {ty} has no 'def self.{}'{hint}", m.name));
             };
-            if d.from.as_ref() == Some(&full) {
+            if d.from.as_ref() == Some(full) {
                 continue;
             }
             let mut types: Types = self.type_vars(m)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
-            types.insert(short(&full).into(), ty.clone());
+            types.insert(short(full).into(), ty.clone());
             let asked = self.signature(m, &types)?;
             let id = ty.id().unwrap();
             let mut types: Types = self.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
             types.extend(prog.structs[id.base()].params.iter().cloned().zip(id.args().iter().cloned()));
+            types.extend(d.from.iter().map(|i| (short(i).into(), ty.clone())));
             let takes = |s: &Sig| s.params.iter().map(|p| p.1.clone()).collect::<Vec<_>>();
             if d.ret.is_some() || m.ret.is_none() {
                 let own = self.signature(d, &types)?;
@@ -1068,13 +1106,16 @@ impl<'a> Checker<'a> {
         }
         Ok(())
     }
-    /// How the names of the methods of a type start.
-    fn methods(&self, ty: &Ty, line: u32) -> Option<String> {
+    /// The full name of a type that can have methods.
+    fn type_name(&self, ty: &Ty, line: u32) -> Option<String> {
         match ty {
-            Ty::Struct(n, _) | Ty::Enum(n, _) => Some(format!("{}#", n.base())),
-            Ty::Var(n) => Some(format!("{}#", self.full(n, line))),
+            Ty::Struct(n, _) | Ty::Enum(n, _) => Some(n.base().into()),
+            Ty::Var(n) => Some(self.full(n, line)),
             _ => None,
         }
+    }
+    fn method(&self, ty: &Ty, line: u32, name: &str) -> Option<String> {
+        self.prog.method(&self.type_name(ty, line)?, "#", name)
     }
     /// Returns the signature, checking the body first if nobody has yet.
     fn func(&mut self, key: &str, types: &Types, line: u32) -> Res<Sig> {
@@ -1220,8 +1261,12 @@ impl<'a> Checker<'a> {
                 self.satisfies(line, &types[n], n, d.line)?;
             }
         }
+        // An interface uses the code of another as it was checked, where its name is this one.
+        let other = self.of_interface(d).filter(|i| matches!(me, Ty::Var(n) if n != i)).map(String::from);
+        types.extend(other.iter().map(|i| (i.clone(), Ty::Var(i.clone()))));
         let sig = if d.body.is_none() { self.signature(d, &types)? } else { self.func(key, &types, line)? };
-        Ok((sig.ret, version(key, &types), all))
+        let ret = other.map_or(sig.ret.clone(), |i| sig.ret.with(&Types::from([(i, me.clone())])));
+        Ok((ret, version(key, &types), all))
     }
     fn want_with(&mut self, e: &Expr, ty: &Ty, types: &mut Types) -> Res<TExpr> {
         if ty.unknown(types).is_none() {
@@ -2449,7 +2494,7 @@ impl<'a> Checker<'a> {
                 if let (Some((off, ty)), true) = (field(&ty, name), args.is_empty()) {
                     return ok(ty, TKind::Field(bx(self.local(s, line)), off));
                 }
-                if self.methods(&ty, line).is_some_and(|m| self.prog.defs.contains_key(&(m + name))) {
+                if self.method(&ty, line, name).is_some() {
                     let me = Expr { line, kind: Kind::Name("self".into()) };
                     return self.call(line, Some(&me), name, args, block, want);
                 }
@@ -2584,9 +2629,8 @@ impl<'a> Checker<'a> {
                 Kind::Const(c) if self.types.contains_key(c) => self.types[c].clone(),
                 _ => Ty::Nil,
             };
-            let key = format!("{n}.{name}");
             let want = want.map(|w| if let Ty::Opt(t) = w { t } else { w });
-            if self.prog.defs.contains_key(&key) {
+            if let Some(key) = self.prog.method(n, ".", name) {
                 if given == Ty::Nil && self.prog.interfaces.contains_key(n) {
                     return err(line, format!("{short} is an interface: call '{name}' on a type that includes it"));
                 }
@@ -2638,8 +2682,8 @@ impl<'a> Checker<'a> {
                     ok(Ty::Opt(v.clone()), TKind::HashDelete(p, bx(k)))
                 }
                 (Ty::Array(elem), "pop!", []) => ok((**elem).clone(), TKind::Pop(p)),
-                (ty, _, _) if self.methods(ty, line).is_some_and(|m| self.prog.defs.contains_key(&(m + name))) => {
-                    let key = self.methods(ty, line).unwrap() + name;
+                (ty, _, _) if self.method(ty, line, name).is_some() => {
+                    let key = self.method(ty, line, name).unwrap();
                     let (ret, key, args) = self.call_with(line, &key, name, ty, vec![], Some(p.root), args, block, None)?;
                     ok(ret, TKind::CallBang(key, p, args))
                 }
@@ -2665,12 +2709,9 @@ impl<'a> Checker<'a> {
             }
             return ok(gives, TKind::Invoke(bx(r), detach_all(values)));
         }
-        if let Some(methods) = self.methods(&r.ty, line) {
-            let key = methods + name;
-            if self.prog.defs.contains_key(&key) {
-                let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block, None)?;
-                return ok(ret, TKind::Call(key, detach_all(all)));
-            }
+        if let Some(key) = self.method(&r.ty, line, name) {
+            let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block, None)?;
+            return ok(ret, TKind::Call(key, detach_all(all)));
         }
         if name == "to_json" && args.is_empty() && block.is_none() {
             if let Some(bad) = no_json(self.prog, &r.ty, &mut vec![]) {
