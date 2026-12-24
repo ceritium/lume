@@ -68,6 +68,12 @@ Types that share methods `include` an interface that has them written. It is a c
 
 An interface is one known type in each call, so calling its methods costs nothing more. **It costs** that a list cannot mix types with the same interface: for that there is an enum.
 
+## No macros
+
+A macro is code that writes code: what you read is not what runs, and an error can point to a line that nobody wrote. What they are used for has other ways here. `include` shares methods, a type such as `Page[Order]` works with any other, `Note.fields` and `to_row` are for [code that works with any struct](/docs/databases), and a generator writes normal files that you can read and change.
+
+**It costs** repeating by hand what none of those can do.
+
 ## Blocks are part of the call
 
 A block goes with a call and cannot be kept in a variable. So it can change the variables around it without them living longer than their function, and it needs no memory of its own.
