@@ -74,6 +74,9 @@ fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool) -> Res<(Vec<StrT
                     'n' => '\n',
                     't' => '\t',
                     'r' => '\r',
+                    '0' if i < c.len() => '\0',
+                    'e' => '\x1b',
+                    other if other.is_ascii_alphanumeric() => return err(*line, format!("\\{other} is not valid in a string; for a \\ write \\\\")),
                     other => other,
                 });
                 i += 1;
