@@ -53,7 +53,12 @@ http.serve(0) { |req|
     case req.path
     when "/private" then http.logged(req) { http.text(greeting + name) }
     when "/broken" then http.logged(req) { http.text([name][3]) }
-    else handle(req, greeting)
+    else
+      if req.path.starts_with?("/logged")
+        http.logged(req) { http.Response.new(200, {"X-Content-Type-Options" => "nosniff"}, "odd", nil, []) }
+      else
+        handle(req, greeting)
+      end
     end
   }
 }
@@ -148,6 +153,9 @@ def check(port):
     }.items():
         expect(data[:50], int(talk(port, data).split()[1]), status)
     expect("cut short", talk(port, b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\nabc", close=True), b"")
+    # A path cannot write lines of its own in the log.
+    expect("its own nosniff", get(port, "/logged%0AGET%20/x%1B%5B2J")[1].count("x-content-type-options: nosniff"), 1)
+    expect("nosniff", get(port, "/hello")[1].count("x-content-type-options: nosniff"), 1)
     # Clients that leave without reading must not end the server.
     for _ in range(20):
         s = socket.create_connection(("127.0.0.1", port), 20)
@@ -178,7 +186,7 @@ for command in [[lume, "run", SOURCE], [binary]]:
         server.kill()
     log = server.stderr.read()
     expect("errors in the log", len(re.findall(r"^error: GET .*$", log, re.M)), 5)
-    expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \n")
+    expect("log", re.sub(r"\d+ ms", "", server.stdout.read()), "GET /private 200 \nGET /broken 500 \nGET /logged\\nGET /x\\u{1b}[2J 200 \n")
     expect("line inside of a middleware", 'error: GET "/broken": line 43: index 3' in log, True)
     expect("line of the error", 'error: GET "/fail": line 17: index 5 out of bounds for array of size 1' in log, True)
 # The limits of each program: what is in memory and what goes to files.

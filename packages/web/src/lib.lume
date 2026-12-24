@@ -23,7 +23,7 @@ struct App
     response = begin
       self.answer(c) { |c| yield c }
     rescue => e
-      puts "error: #{req.verb} #{req.path}: #{e}"
+      puts "error: #{req.line}: #{e}"
       web_page("Something went wrong\n", 500)
     end
     self.finish(c, response)
@@ -42,7 +42,6 @@ struct App
     out.delete_cookie!("notice") if seen && out.status != 303
     defaults = {
       "content-security-policy" => policy,
-      "x-content-type-options" => "nosniff",
       "referrer-policy" => "strict-origin-when-cross-origin",
       "cache-control" => "private, no-store",
     }

@@ -38,4 +38,6 @@ a\n<%# locals: (a: Int) %>~2: the locals go before everything else
 <%= yield %>\n<%= render "t" %>~2: render 
 <title><%= render "t" %></title>~1: a template can only go where there can be tags
 <%= render "none" %>~1: cannot read 
+<a href="<%= "java" %>:<%= "x" %>">b</a>~1: a value cannot be what an address has before its ':'
+<a href="<% [1].each do |i| %>:<%= i %><% end %>">b</a>~1: a value cannot be what an address has before its ':'
 <p><%= time.now.unix %></p>~1: unknown name 'time': for the package, write import time in this file, or <% import time %> in a template

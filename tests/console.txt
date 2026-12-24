@@ -168,6 +168,8 @@ size * 200
 end
 end
 Crate.new(4).twice
+(1..9_000_000_000_000_000_000).to_a
+1 + 1
 LIMIT = 3
 def double_limit -> Int
 LIMIT * 2

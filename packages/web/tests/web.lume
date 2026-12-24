@@ -89,7 +89,7 @@ test "errors and headers" do
   broken = ask(app, app.request("GET", "/broken"))
   assert broken.status == 500
   assert !broken.body.include?("broken")
-  assert broken.headers["x-content-type-options"] == "nosniff"
+  assert broken.headers["cache-control"] == "private, no-store"
 end
 
 test "forms" do

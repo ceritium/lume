@@ -329,7 +329,7 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
     if !(200..600).contains(&status) {
         return failed(ctx, stream, format!("{status} is not a valid status"));
     }
-    let mut headers = String::from("x-content-type-options: nosniff\r\n");
+    let (mut headers, mut sniff) = (String::new(), true);
     let entries = &*(out[1] as *const Hash as *const Array);
     for i in 0..entries.len {
         let get = |slot| str_ref(*entries.data.add(i * 2 + slot) as *const usize);
@@ -338,8 +338,12 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
             return failed(ctx, stream, format!("the header {name:?} has characters that are not allowed"));
         }
         if !["content-length", "connection", "transfer-encoding", "date"].contains(&name.to_ascii_lowercase().as_str()) {
+            sniff &= !name.eq_ignore_ascii_case("x-content-type-options");
             headers += &format!("{name}: {value}\r\n");
         }
+    }
+    if sniff {
+        headers += "x-content-type-options: nosniff\r\n";
     }
     let cookies = &*(out[5] as *const Array);
     for i in 0..cookies.len {

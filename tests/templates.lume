@@ -18,3 +18,6 @@ page = render("views/layout", title: "By hand") do
 end
 puts page
 puts "#{render("views/articles/related", articles: [a, b]).size}"
+# Two values cannot make a scheme that none of them has.
+puts render("views/links", a: "java", b: "script:alert(1)")
+puts render("views/links", a: "https://example.com", b: "/a:b", secure: false)
