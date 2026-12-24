@@ -55,6 +55,8 @@ end
 
 `req` has `verb`, `path`, `query`, `form`, `headers`, `body`, `files`, `remote_ip` and `cookie(name)`. The server has no TLS, so on the internet it needs a proxy in front.
 
+A response with a file, as those of `http.static`, answers to `Range`: a player can jump to any part of a video, and a download can go on where it was.
+
 ## Addresses with parts that change
 
 ```lume
