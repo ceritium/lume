@@ -1176,6 +1176,9 @@ impl Parser {
         let mut takes = vec![];
         while !self.op("->") {
             takes.push(self.type_ast()?);
+            if self.is_op(")") {
+                return err(self.line(), "these parentheses are for the type of a function, such as (Int -> String). For one type or another, use an enum");
+            }
             if !self.is_op("->") {
                 self.expect(",")?;
             }
@@ -1184,6 +1187,9 @@ impl Parser {
     }
     fn type_ast(&mut self) -> Res<TypeAst> {
         let t = self.plain_type()?;
+        if self.is_op("|") && matches!(self.peek2(), Tok::Const(_)) {
+            return err(self.line(), "a value has only one type: for one or another, use an enum");
+        }
         Ok(if self.op("?") { TypeAst::Opt(Box::new(t)) } else { t })
     }
     fn plain_type(&mut self) -> Res<TypeAst> {
