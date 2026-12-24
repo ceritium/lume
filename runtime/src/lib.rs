@@ -204,18 +204,28 @@ impl Ctx {
         self.ptr += size;
         p as *mut u8
     }
+    /// Makes room for something large. False if there is not enough memory.
+    fn room(&mut self, size: usize) -> bool {
+        self.ptr.checked_add(size).is_some_and(|end| end <= self.end) || self.try_chunk(size).is_ok()
+    }
     #[cold]
     fn add_chunk(&mut self, size: usize) {
+        if let Err(layout) = self.try_chunk(size) {
+            std::alloc::handle_alloc_error(layout.expect("allocation too large"));
+        }
+    }
+    /// The error has what did not fit, or nothing if no memory could have it.
+    fn try_chunk(&mut self, size: usize) -> Result<(), Option<Layout>> {
         let chunk = match self.spare.pop() {
             Some(c) if c.size >= size => c,
             _ => {
                 let size = size.max(self.next_size);
-                self.next_size = (self.next_size * 2).min(max_chunk());
-                let layout = Layout::from_size_align(size, 16).expect("allocation too large");
+                let layout = Layout::from_size_align(size, 16).map_err(|_| None)?;
                 let base = unsafe { alloc(layout) };
                 if base.is_null() {
-                    std::alloc::handle_alloc_error(layout);
+                    return Err(Some(layout));
                 }
+                self.next_size = (self.next_size * 2).min(max_chunk());
                 Chunk { base, size }
             }
         };
@@ -223,6 +233,7 @@ impl Ctx {
         self.end = self.ptr + chunk.size;
         self.bytes += chunk.size;
         self.chunks.push(chunk);
+        Ok(())
     }
     fn mark(&self) -> (usize, usize) {
         (self.chunks.len(), self.ptr)
@@ -296,6 +307,12 @@ pub unsafe extern "C" fn rt_array_new(ctx: &mut Ctx, cap: usize, slots: usize) -
     let data = ctx.alloc(cap * slots * 8) as *mut u64;
     header.write(Array::of(0, cap, data));
     header
+}
+/// `rt_array_new` for any size. It is null if there is not enough memory.
+#[no_mangle]
+pub unsafe extern "C" fn rt_array_try(ctx: &mut Ctx, cap: i64, slots: usize) -> *mut Array {
+    let bytes = usize::try_from(cap).ok().and_then(|n| n.checked_mul(slots * 8)?.checked_add(size_of::<Array>()));
+    if bytes.is_some_and(|n| ctx.room(n)) { rt_array_new(ctx, cap as usize, slots) } else { std::ptr::null_mut() }
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_grow(ctx: &mut Ctx, a: &mut Array, slots: usize) {
@@ -458,6 +475,8 @@ pub extern "C" fn rt_clock() -> f64 {
 
 // ---- errors ----
 
+const BAD_FLOAT: &str = "float cannot be converted to Int";
+
 #[no_mangle]
 pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) {
     let msg = match kind {
@@ -468,7 +487,8 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
         4 => "array is empty".to_string(),
         5 => format!("cannot shift {a} bits: it has to be between 0 and 63"),
         6 => "interrupted".to_string(),
-        _ => "float cannot be converted to Int".to_string(),
+        7 => BAD_FLOAT.to_string(),
+        _ => format!("there is not enough memory for a list of {a}"),
     };
     ctx.error = Some(Failure { line, msg });
 }

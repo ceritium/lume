@@ -277,7 +277,7 @@ fn host(name: &str) -> Host {
     runtime! {
         rt_mark(_ _) rt_reset(_ _) rt_loop(_ _) rt_evacuate(_ _ _ _) rt_harvest(_ _ _ _) rt_copy(_ _ _)
         rt_buf_value(_ _ _ _) rt_equal(_ _ _)
-        rt_alloc(_ _) rt_array_new(_ _ _) rt_array_grow(_ _ _) rt_array_copy(_ _ _) rt_array_slice(_ _ _ _ _ _)
+        rt_alloc(_ _) rt_array_new(_ _ _) rt_array_try(_ _ _) rt_array_grow(_ _ _) rt_array_copy(_ _ _) rt_array_slice(_ _ _ _ _ _)
         rt_array_concat(_ _ _ _) rt_array_reverse(_ _ _) rt_array_sort(_ _ _ _ _)
         rt_hash_new(_ _ _) rt_hash_find(_ _ _ _) rt_hash_entry(_ _ _ _ _) rt_hash_remove(_ _ _ _) rt_hash_copy(_ _ _)
         rt_str_concat(_ _ _) rt_str_eq(_ _) rt_str_cmp(_ _) rt_str_size(_)

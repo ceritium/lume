@@ -247,6 +247,17 @@ interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\ni
 struct B\nx: Int\nend\nenum A\ninclude B\nC\nend~line 5: include needs an interface, and B is not one
 interface P\ndef price -> Float\ndef tax -> Float\ncost * 0.2\nend\nend~line 4: unknown name 'cost'
 interface Q\ndef self.make -> Int\n1\nend\nend~line 2: an interface can only give methods of values
+puts 1e30.to_i~line 1: float cannot be converted to Int
+puts 1e30.round~line 1: float cannot be converted to Int
+puts (-1e30).floor~line 1: float cannot be converted to Int
+puts (0.0 / 0.0).ceil~line 1: float cannot be converted to Int
+puts (1..9_000_000_000_000_000_000).to_a~line 1: there is not enough memory for a list of 9000000000000000000
+puts (1..9_000_000_000_000_000_000).map { |i| i }~line 1: there is not enough memory for a list of 9000000000000000000
+puts (1..9_000_000_000_000_000_000).par_map { |i| i }~line 1: there is not enough memory for a list of 9000000000000000000
+puts (1..100_000_000_000_000).to_a~line 1: there is not enough memory for a list of 100000000000000
+puts "ab" * 4_000_000_000_000_000_000~line 1: cannot repeat a string 4000000000000000000 times
+puts "a" * 1_000_000_000_000_000~line 1: cannot repeat a string 1000000000000000 times
+puts "a" * -1~line 1: cannot repeat a string -1 times
 A = B\nB = A + 1~the value of A depends on itself
 MAX = [1, 2]~line 1: a constant is a number, a text, true or false, or operations with them
 Max = 3~line 1: a constant has its whole name in capitals, such as MAX

@@ -24,6 +24,11 @@ struct Request
     if content.size > 0 then content else body.bytes end
   end
 
+  # The verb and the path as they go in a log, in one line.
+  def line -> String
+    "#{verb} #{Runtime.http_printable(path)}"
+  end
+
   # The first file of a field. One that accepts several has them all in `files`.
   def file(field: String) -> Upload?
     files.find { |f| f.field == field }
@@ -207,10 +212,10 @@ def logged(req: Request, &block: -> Response) -> Response
   start = clock
   begin
     response = yield
-    puts "#{req.verb} #{req.path} #{response.status} #{((clock - start) * 1000.0).to_i} ms"
+    puts "#{req.line} #{response.status} #{((clock - start) * 1000.0).to_i} ms"
     response
   rescue => e
-    puts "#{req.verb} #{req.path} 500 #{((clock - start) * 1000.0).to_i} ms"
+    puts "#{req.line} 500 #{((clock - start) * 1000.0).to_i} ms"
     raise
   end
 end

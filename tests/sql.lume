@@ -51,5 +51,7 @@ begin
 rescue => e
   puts e
 end
+# All of its digits, as PostgreSQL gives them.
+puts db.query("select ? as a, 0.1 + 0.2 as b, 1e300 as c, 2.0 as d", 0.1 + 0.2)
 db.close
 db.query("select 1")

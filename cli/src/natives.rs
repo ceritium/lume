@@ -41,6 +41,7 @@ pub const NATIVES: &[Native] = &[
     // For the templates. Nobody can write names with spaces.
     n("String", "html link", &[], "String", "rt_n_html_link"),
     n("String", "html path", &[], "String", "rt_n_html_path"),
+    n("String", "html part", &[], "String", "rt_n_html_part"),
     n("String", "html style", &[], "String", "rt_n_html_style"),
     n("String", "html script", &[], "String", "rt_n_html_script"),
     n("String", "url_encode", &[], "String", "rt_n_url_encode"),
@@ -115,6 +116,7 @@ pub const NATIVES: &[Native] = &[
     n("Runtime", "net_secure", &["Int", "String", "Float"], "Nil", "rt_n_net_secure"),
     n("Runtime", "net_close", &["Int"], "Nil", "rt_n_net_close"),
     n("Runtime", "http_find", &["String", "String"], "String?", "rt_n_http_find"),
+    n("Runtime", "http_printable", &["String"], "String", "rt_n_http_printable"),
     n("Runtime", "http_digest", &["String"], "String", "rt_n_http_digest"),
     n("Runtime", "http_read", &["String"], "String", "rt_n_http_read"),
     n("Runtime", "sql_open", &["String"], "Int", "rt_n_sql_open"),

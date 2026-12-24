@@ -1,0 +1,7 @@
+<%# locals: (a: String, b: String, secure: Bool = true) %>
+<a href="<%= a %><%= b %>">1</a>
+<a href=" <% if secure %><%= a %><% end %><%= b %>">2</a>
+<a href="java<%= b %>">3</a>
+<a href="<% [a, b].each do |x| %><%= x %><% end %>">4</a>
+<a href="<%= a %>/<%= b %>?q=<%= b %>">5</a>
+<a href="<% if secure %>https<% else %>http<% end %>://<%= a %>:80/<%= b %>">6</a>

@@ -29,6 +29,7 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_equal", &[PTR, PTR, PTR], &[I64]),
     ("rt_alloc", &[PTR, I64], &[PTR]),
     ("rt_array_new", &[PTR, I64, I64], &[PTR]),
+    ("rt_array_try", &[PTR, I64, I64], &[PTR]),
     ("rt_array_grow", &[PTR, PTR, I64], &[]),
     ("rt_array_copy", &[PTR, PTR, I64], &[PTR]),
     ("rt_hash_new", &[PTR, I64, I64], &[PTR]),
@@ -71,8 +72,9 @@ const BOUNDS: i64 = 2;
 const STACK: i64 = 3;
 const EMPTY: i64 = 4;
 const SHIFT: i64 = 5;
-const BAD_FLOAT: i64 = 5;
 const INTERRUPT: i64 = 6;
+const BAD_FLOAT: i64 = 7;
+const MEMORY: i64 = 8;
 
 #[derive(Clone, Copy)]
 pub enum Callee {
@@ -841,6 +843,14 @@ impl<M: Module> Gen<'_, '_, M> {
     fn new_array(&mut self, cap: Value, slots: usize) -> Value {
         let slots = self.int(slots as i64);
         self.rt_ctx("rt_array_new", &[cap, slots]).unwrap()
+    }
+    /// For sizes that the program calculates, which can be more than what fits in memory.
+    fn new_list(&mut self, n: Value, slots: usize) -> Value {
+        let slots = self.int(slots as i64);
+        let a = self.rt_ctx("rt_array_try", &[n, slots]).unwrap();
+        let bad = self.b.ins().icmp_imm_s(IntCC::Equal, a, 0);
+        self.check(bad, MEMORY, self.line, Some(n), None);
+        a
     }
     fn push(&mut self, a: Value, vals: &[Value]) {
         let (len, cap) = (self.len(a), self.load(I64, a, 8));
@@ -1733,7 +1743,7 @@ impl<M: Module> Gen<'_, '_, M> {
             TKind::ToArray(a) => {
                 let v = self.expr(a);
                 let n = self.size_of(&a.ty, &v);
-                let out = self.new_array(n, 1);
+                let out = self.new_list(n, 1);
                 let data = self.data(out);
                 self.each(&a.ty, &v, |g, x, i, _| {
                     let p = g.offset(data, i, 1);
@@ -1755,7 +1765,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 let v = self.expr(over);
                 let n = self.size_of(&over.ty, &v);
                 let slots = task.body.ty.slots();
-                let out = self.new_array(n, slots);
+                let out = self.new_list(n, slots);
                 let (src, data) = (if over.ty == Ty::Range { v[0] } else { self.data(v[0]) }, self.data(out));
                 let env = self.environment(&task.captures, &[src, data]);
                 let id = self.be.declare_task();
@@ -1884,7 +1894,7 @@ impl<M: Module> Gen<'_, '_, M> {
             (IterOp::Each, _) => vec![],
             (IterOp::Map, Ty::Array(t)) => {
                 let n = self.size_of(&over.ty, &v);
-                vec![self.new_array(n, t.slots())]
+                vec![self.new_list(n, t.slots())]
             }
             (IterOp::Select, Ty::Array(t)) => {
                 let n = self.int(0);

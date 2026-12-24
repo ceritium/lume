@@ -8,4 +8,5 @@ nil
 sql: no such table: nope
 sql: the statement needs 1 values, found 2
 sql: only one statement can run at a time: use script for several
-error: line 55: sql: the database is closed
+[{"a" => "0.30000000000000004", "b" => "0.30000000000000004", "c" => "1e300", "d" => "2.0"}]
+error: line 57: sql: the database is closed
