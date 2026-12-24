@@ -1,7 +1,32 @@
+# What is wrong with a field.
+enum Problem
+  Missing
+  Short(min: Int)
+  Long(max: Int)
+  NotNumber
+  Small(min: Int)
+  Large(max: Int)
+  NotOption
+end
+
+# The text of a problem, unless `web.app` receives another function.
+def english(problem: Problem) -> String
+  case problem
+  when Missing then "is missing"
+  when Short(min) then "needs #{min} characters or more"
+  when Long(max) then "can have #{max} characters at most"
+  when NotNumber then "has to be a number"
+  when Small(min) then "has to be #{min} or more"
+  when Large(max) then "has to be #{max} or less"
+  when NotOption then "is not one of the options"
+  end
+end
+
 # Reads the fields of a form and remembers what is wrong with each one. Everything arrives
 # as text: `value` gives it back as it came, to show the form again.
 struct Form
   values: {String => String}
+  words: (Problem -> String) = ->(p: Problem) { english(p) }
   errors: {String => String} = {}
 
   def ok? -> Bool
@@ -21,16 +46,20 @@ struct Form
     self.errors[name] = problem if errors[name] == nil
   end
 
+  def problem!(name: String, problem: Problem)
+    self.wrong!(name, words.call(problem))
+  end
+
   # Without spaces around. An empty one is an error, unless `optional`.
   def text!(name: String, max: Int = 255, min: Int = 1, optional: Bool = false) -> String
     text = self.value(name).strip
     return text if text.empty? && optional
     if text.empty?
-      self.wrong!(name, "is missing")
+      self.problem!(name, Problem.Missing)
     elsif text.size < min
-      self.wrong!(name, "needs #{min} characters or more")
+      self.problem!(name, Problem.Short(min))
     elsif text.size > max
-      self.wrong!(name, "can have #{max} characters at most")
+      self.problem!(name, Problem.Long(max))
     end
     text
   end
@@ -38,8 +67,8 @@ struct Form
   # As it came, because spaces are part of a password.
   def password!(name: String, min: Int = 8) -> String
     text = self.value(name)
-    self.wrong!(name, "needs #{min} characters or more") if text.size < min
-    self.wrong!(name, "can have 200 characters at most") if text.size > 200
+    self.problem!(name, Problem.Short(min)) if text.size < min
+    self.problem!(name, Problem.Long(200)) if text.size > 200
     text
   end
 
@@ -47,14 +76,14 @@ struct Form
   def int!(name: String, min: Int? = nil, max: Int? = nil) -> Int
     n = self.value(name).strip.to_i
     if n == nil
-      self.wrong!(name, "has to be a number")
+      self.problem!(name, Problem.NotNumber)
       return 0
     end
     if min
-      self.wrong!(name, "has to be #{min} or more") if n < min
+      self.problem!(name, Problem.Small(min)) if n < min
     end
     if max
-      self.wrong!(name, "has to be #{max} or less") if n > max
+      self.problem!(name, Problem.Large(max)) if n > max
     end
     n
   end
@@ -63,7 +92,7 @@ struct Form
   def float!(name: String) -> Float
     x = self.value(name).strip.to_f
     if x == nil
-      self.wrong!(name, "has to be a number")
+      self.problem!(name, Problem.NotNumber)
       return 0.0
     end
     x
@@ -72,7 +101,7 @@ struct Form
   # One of the options of a select. Browsers can send others.
   def choice!(name: String, options: [String]) -> String
     text = self.value(name)
-    self.wrong!(name, "is not one of the options") if !options.include?(text)
+    self.problem!(name, Problem.NotOption) if !options.include?(text)
     text
   end
 

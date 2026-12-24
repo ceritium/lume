@@ -13,7 +13,8 @@ end
 
 # A program and its arguments, which go to it as they are: no shell reads them, so
 # text from anywhere is safe there. A status that is not 0 is not an error, but a
-# program that does not exist is, and so is one that takes too long, which is ended.
+# program that does not exist is, and so is one that takes too long, which ends with those
+# that it started.
 # `timeout` is in seconds.
 def run(command: [String], input: String = "", folder: String = "", timeout: Float = 60.0) -> Result
   parts = Runtime.process_run(command, input, folder, timeout)

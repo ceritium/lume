@@ -353,6 +353,11 @@ copied to each one, so there are no parents. What a type has of its own comes fi
 for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,
 so a function can read it from a row, `Record.from_row(row)`, and write it, `x.to_json`.
 
+A constant has its whole name in capitals, and any function of any file sees it. Its value is
+a number, a text, `true` or `false`, or operations with them:
+
+    MAX_SIZE = 10 * 1024 * 1024
+
 `next` ends a block, or a turn of a loop, with a value if it has one. `break` leaves
 a `while` or an `each`:
 

@@ -1,0 +1,6 @@
+KB = 1024
+PAGE = 20
+
+def half_page -> Int
+  PAGE / 2
+end

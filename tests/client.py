@@ -205,6 +205,7 @@ expect("another authority", "invalid peer certificate" in run([lume, "run", "one
 # answer, as when both sides decide at the same time. `/quiet-close` closes after the answer.
 opened, seen = [], []
 def keep(s, context):
+    path = ""
     if context:
         s = context.wrap_socket(s, server_side=True)
     f, n = s.makefile("rb"), 0
@@ -226,6 +227,8 @@ def keep(s, context):
             break
     f.close()
     s.close()
+    if path == "/quiet-close":
+        open("closed", "w").close()
 def serve_keeping(context=None):
     listener = socket.create_server(("127.0.0.1", 0), backlog=64)
     def loop():
@@ -243,7 +246,10 @@ puts (1..3).map { |i| show(url, "/a") }.join(",")
 puts http.put(url, "x").body
 puts http.post(url, "y").body
 puts show(url, "/quiet-close").size
-sleep(0.1)
+while !File.exists?("closed")
+  sleep(0.01)
+end
+File.delete("closed")
 puts show(url, "/a")
 puts show(url, "/drop")
 puts show(url, "/close")

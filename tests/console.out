@@ -82,3 +82,8 @@ error: line 1: Box already exists with other fields; restart the console to chan
 => 800
 error: line 1: there is not enough memory for a list of 9000000000000000000
 => 2
+=> double_limit() -> Int
+=> 6
+=> 20
+error: line 2: expected Int, found String
+=> 10

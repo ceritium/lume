@@ -1,0 +1,4 @@
+# Each value of puts goes on its own line, as in Ruby.
+puts 1, "a", [2]
+puts -1, 2.5
+puts("x", 1 == 1)

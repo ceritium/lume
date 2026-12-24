@@ -119,6 +119,26 @@ test "forms" do
   assert bad.value("city") == "abcdef"
 end
 
+def spanish(problem: web.Problem) -> String
+  case problem
+  when Short(min) then "necesita #{min} o más"
+  when Missing then "falta"
+  else web.english(problem)
+  end
+end
+
+test "forms in other languages" do
+  app = web.app(sql.open("sqlite::memory:"), words: ->(p: web.Problem) { spanish(p) })
+  res = app.handle(app.request("POST", "/", form: {"name" => "", "age" => "x", "city" => "a"})) do |c|
+    form = c.form
+    form.text!("name")
+    form.text!("city", min: 3)
+    form.int!("age")
+    http.json(form.errors.to_json)
+  end
+  assert res.body == {"name" => "falta", "city" => "necesita 3 o más", "age" => "has to be a number"}.to_json
+end
+
 test "paths and numbers" do
   c = web.Context.new(http.Request.new("GET", "/notes/3", {}, {}, "", {}, []), web.app(sql.open("sqlite::memory:")), {}, nil)
   assert c.under?("/notes") && c.under?("/notes/3") && !c.under?("/note")

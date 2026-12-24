@@ -15,6 +15,7 @@ struct App
   # Whether visitors arrive with HTTPS, also when a proxy has the certificate.
   https: Bool
   policy: String
+  words: (Problem -> String)
 
   # Answers a request with the block, or with a file of `assets`.
   def handle(req: http.Request, &block: Context -> http.Response) -> http.Response
@@ -121,7 +122,7 @@ struct Context
   end
 
   def form -> Form
-    Form.new(req.form)
+    Form.new(req.form, app.words)
   end
 
   # Whether a request that changes something comes from a page of this site. Browsers say
@@ -181,9 +182,9 @@ def web_page(text: String, status: Int) -> http.Response
 end
 
 # Without a secret there is a new one each time, so sessions end with the program.
-def app(db: sql.Db, assets: http.Assets? = nil, secret: String? = nil, https: Bool = false, policy: String = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'") -> App
+def app(db: sql.Db, assets: http.Assets? = nil, secret: String? = nil, https: Bool = false, policy: String = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", words: (Problem -> String) = ->(p: Problem) { english(p) }) -> App
   if secret
     raise "the secret has to have 32 characters or more" if secret.size < 32
   end
-  App.new(db, assets, secret || crypto.token, https, policy)
+  App.new(db, assets, secret || crypto.token, https, policy, words)
 end

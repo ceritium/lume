@@ -170,4 +170,13 @@ end
 Crate.new(4).twice
 (1..9_000_000_000_000_000_000).to_a
 1 + 1
+LIMIT = 3
+def double_limit -> Int
+LIMIT * 2
+end
+double_limit
+LIMIT = 10
+double_limit
+LIMIT = "text"
+LIMIT
 :quit

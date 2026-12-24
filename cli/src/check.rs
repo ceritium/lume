@@ -535,12 +535,16 @@ pub struct Program {
     /// The line of each one. Their methods are in `defs`, without a body.
     pub interfaces: BTreeMap<String, u32>,
     pub defs: BTreeMap<String, Def>,
+    pub constants: BTreeMap<String, Constant>,
     pub files: BTreeMap<u32, Scope>,
     /// Functions that the last file or console line defined.
     pub added: Vec<String>,
     pub added_types: Vec<String>,
 }
 impl Program {
+    pub fn constant(&self, name: &str, line: u32) -> Option<&Constant> {
+        self.constants.get(&self.full(name, line))
+    }
     /// The full name of `name` in the file of `line`, which may start with that
     /// of an imported package.
     pub fn full(&self, name: &str, line: u32) -> String {
@@ -670,6 +674,9 @@ impl<'a> Checker<'a> {
     }
 
     fn program(&mut self, main: &Body, globals: &[(String, Ty)], console: bool) -> Res<TFunc> {
+        for c in self.prog.constants.values() {
+            self.expr(&c.value, None)?;
+        }
         for (key, d) in &self.prog.defs {
             // With types that nothing is known about, it is right for any other.
             let mut types: Types = self.type_vars(d)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
@@ -1554,6 +1561,7 @@ impl<'a> Checker<'a> {
                 p.ty = elem.open();
                 Ok(p)
             }
+            Kind::Const(n) => err(e.line, format!("{n} is not a variable: a constant gets its value once, outside of the functions")),
             _ => err(e.line, "only variables, fields and array elements can be modified"),
         }
     }
@@ -1632,6 +1640,12 @@ impl<'a> Checker<'a> {
                 }
                 self.call(line, None, n, &[], &None, expected)
             }
+            Kind::Const(n) if self.prog.constant(n, line).is_some() => {
+                let prog = self.prog;
+                let v = self.expr(&prog.constant(n, line).unwrap().value, expected)?;
+                Ok(TExpr { line, ..v })
+            }
+            Kind::Const(n) if is_constant(short(n)) && n.len() > 1 && !self.prog.structs.contains_key(&self.full(n, line)) => err(line, format!("unknown constant {n}")),
             Kind::Const(n) | Kind::Generic(n, _) => err(line, format!("{n} is a type; use {n}.new(...) to create a value")),
             Kind::Array(items) => {
                 let mut elem = match expected.map(without_nil) {
@@ -2064,6 +2078,11 @@ impl<'a> Checker<'a> {
                 };
                 (line, test)
             }
+            // Without parentheses, only the type says if it is a variant or a constant.
+            Pattern::Variant { line, name, fields: None } if matches!(ty, Ty::Int | Ty::Float | Ty::Str | Ty::Bool) && self.prog.constant(name, *line).is_some() => {
+                let c = self.want(&Expr { line: *line, kind: Kind::Const(name.clone()) }, &ty)?;
+                (*line, t(Ty::Bool, *line, TKind::Bin("==", bx(inner), bx(c))))
+            }
             Pattern::Variant { line, name, fields: names } => {
                 let line = *line;
                 let Ty::Enum(_, variants) = &ty else { return err(line, format!("{ty} has no variant '{name}'")) };
@@ -2389,12 +2408,16 @@ impl<'a> Checker<'a> {
                 return err(line, format!("'{name}' does not take a block"));
             }
             return match (name, args) {
-                ("puts", [(None, e)]) => {
-                    let v = self.expr(e, None)?;
-                    if v.ty.no_value() {
-                        return err(line, "this expression has no value to print");
+                ("puts", [_, ..]) if args.iter().all(|a| a.0.is_none()) => {
+                    let mut lines = vec![];
+                    for (_, e) in args {
+                        let v = self.expr(e, None)?;
+                        if v.ty.no_value() {
+                            return err(line, "this expression has no value to print");
+                        }
+                        lines.push(t(Ty::Nil, line, TKind::Puts(bx(v))));
                     }
-                    ok(Ty::Nil, TKind::Puts(bx(v)))
+                    if lines.len() == 1 { Ok(lines.remove(0)) } else { ok(Ty::Nil, TKind::Seq(lines)) }
                 }
                 ("puts", []) => ok(Ty::Nil, TKind::Puts(bx(t(Ty::Str, line, TKind::Str(vec![]))))),
                 ("clock", []) => ok(Ty::Float, TKind::Clock),
@@ -2412,9 +2435,20 @@ impl<'a> Checker<'a> {
                 }
                 ("exit", []) => self.native(line, natives::function(name).unwrap(), vec![], &[(None, Expr { kind: Kind::Int(0), line })]),
                 (_, _) if natives::function(name).is_some() => self.native(line, natives::function(name).unwrap(), vec![], args),
+                ("puts", _) => err(line, "the values of puts have no names"),
+                ("clock", _) => err(line, "clock takes no values"),
+                ("assert" | "raise", _) => err(line, format!("{name} takes one value")),
+                _ if crate::load::is_standard(name) || self.prog.files.values().any(|f| f.package == name) => {
+                    err(line, format!("unknown name '{name}': for the package, write import {name} in this file, or <% import {name} %> in a template"))
+                }
                 _ => err(line, format!("unknown name '{name}'")),
             };
         };
+        let (prog, mut recv) = (self.prog, recv);
+        while let Kind::Const(n) = &recv.kind {
+            let Some(c) = prog.constant(n, recv.line) else { break };
+            recv = &c.value;
+        }
         if let Kind::Name(alias) = &recv.kind {
             let imported = self.prog.files.get(&file_of(line)).is_some_and(|s| s.imports.contains_key(alias));
             if imported && self.lookup(alias).is_none() {

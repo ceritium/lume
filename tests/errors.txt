@@ -236,6 +236,9 @@ puts 0x~line 1: 0x is not a number
 puts 0b12~line 1: 0b12 is not a number
 puts 0xffffffffffffffffff~line 1: 0xffffffffffffffffff does not fit in Int
 puts "a\\d"~line 1: \d is not valid in a string; for a \ write \\
+puts time.now~line 1: unknown name 'time': for the package, write import time in this file
+raise "a", "b"~raise takes one value
+puts a: 3~the values of puts have no names
 interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\nend~line 8: A cannot be Priced: A has no method 'price'
 interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\ninclude Priced\ninclude Priced\nprice: Float\nend~line 9: Priced is already included
 interface Priced\ndef price -> Float\ndef tax -> Float\nprice * 0.2\nend\nend\nstruct A\nprice: Float\nend\ndef f(x: Priced) -> Float\nx.tax\nend\nf(A.new(1.0))~line 13: A cannot be Priced: A has no method 'tax' (write include Priced in A to have it)
@@ -255,3 +258,11 @@ puts (1..100_000_000_000_000).to_a~line 1: there is not enough memory for a list
 puts "ab" * 4_000_000_000_000_000_000~line 1: cannot repeat a string 4000000000000000000 times
 puts "a" * 1_000_000_000_000_000~line 1: cannot repeat a string 1000000000000000 times
 puts "a" * -1~line 1: cannot repeat a string -1 times
+A = B\nB = A + 1~the value of A depends on itself
+MAX = [1, 2]~line 1: a constant is a number, a text, true or false, or operations with them
+Max = 3~line 1: a constant has its whole name in capitals, such as MAX
+def f\nMAX = 3\nend~line 2: MAX is not a variable: a constant gets its value once
+MAX = 1\nMAX = 2~line 2: 'MAX' is already defined above
+struct ABC\nend\nABC = 3~line 3: 'ABC' is already defined above
+puts NOPE~line 1: unknown constant NOPE
+MAX = "a" + 1~line 1: cannot use '+' with String and Int

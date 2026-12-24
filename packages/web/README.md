@@ -104,6 +104,27 @@ wrong with it. `form.wrong!(name, problem)` adds something else, such as a name 
 taken. Then `form.ok?` decides, and the template has `form.value(name)` and
 `form.error(name)`.
 
+The problems are in English unless `web.app` receives a function that writes them. `web.Problem`
+is an enum, so the compiler says which ones a translation forgets:
+
+```ruby
+def spanish(problem: web.Problem) -> String
+  case problem
+  when Missing then "falta"
+  when Short(min) then "necesita #{min} caracteres o más"
+  when Long(max) then "puede tener #{max} caracteres como mucho"
+  when NotNumber then "tiene que ser un número"
+  when Small(min) then "tiene que ser #{min} o más"
+  when Large(max) then "tiene que ser #{max} o menos"
+  when NotOption then "no es una de las opciones"
+  end
+end
+
+app = web.app(db, words: ->(p: web.Problem) { spanish(p) })
+```
+
+A site with several languages can give each form its own: `web.Form.new(c.req.form, words)`.
+
 ## Models
 
 A table reads and writes the fields of a struct, which have the names of its columns:
