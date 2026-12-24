@@ -286,3 +286,6 @@ macro m\nend~line 1: expected '('
 interface A\nmacro m(row: Row)\ndef row -> Int\n1\nend\nend\nend\nstruct B\nend\nstruct C\nm b: B\nend~line 11: unknown macro 'm': m comes with include A
 interface A\nmacro m(row: Row)\ndef row -> Int\n1\nend\nend\nend\ninterface D\nmacro m(row: Row)\ndef row -> Int\n2\nend\nend\nend\nstruct B\nend\nstruct C\ninclude A\ninclude D\nm b: B\nend~line 20: both A.m and D.m are macros that C can use as 'm': it can only have one
 interface A\nmacro m(row: Row)\nend\nmacro m(row: Row)\nend\nend~line 4: the macro 'm' is already defined
+def foo(n: (Int, String))\nn\nend~line 1: these parentheses are for the type of a function, such as (Int -> String). For one type or another, use an enum
+def foo(n: Int | String)\nn\nend~line 1: a value has only one type: for one or another, use an enum
+def foo -> Int | Nil\n1\nend~line 1: a value has only one type
