@@ -74,7 +74,7 @@ res = process.run(["echo", "hello"], timeout: 5.0)
 puts res.output if res.ok?
 ```
 
-No shell reads the arguments, so text from anywhere is safe there.
+No shell reads the arguments, so text from anywhere is safe there. After the `timeout`, and with Ctrl+C, the program ends with all those that it started.
 
 ## Other protocols
 

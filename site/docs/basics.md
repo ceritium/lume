@@ -22,6 +22,8 @@ puts count > 2 && price < 3.0
 true
 ```
 
+`puts` with several values writes each one on its line: `puts 1, "a"`.
+
 ## Constants
 
 A name with all its letters in capitals is a constant. Any function of any file sees it, and other packages write `shop.MAX_SIZE`.
