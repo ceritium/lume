@@ -15,7 +15,7 @@ const PTR: Type = I64;
 /// Size of the arena position that `rt_mark` saves.
 const MARK_BYTES: u32 = 16;
 /// Size of `Loop` in the runtime. Its last field is the limit.
-const LOOP_BYTES: u32 = 48;
+const LOOP_BYTES: u32 = 80;
 
 /// name, parameters, results
 const RUNTIME: &[(&str, &[Type], &[Type])] = &[

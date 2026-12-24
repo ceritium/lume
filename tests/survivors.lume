@@ -1,0 +1,39 @@
+# Loops where megabytes stay, change and are dropped, between passes that move only the new.
+struct Item
+  name: String
+  tags: [String]
+end
+
+items: [Item] = []
+index: {String => [Int]} = {}
+last = ""
+6000.times do |i|
+  junk = "#{i} " * 300
+  items.push!(Item.new("item #{i}" + junk[0...700], [last, "tag #{i % 7}"]))
+  # What is old points to what is new.
+  items[items.size / 2].tags.push!("late #{i}")
+  items[items.size / 3].name = "again #{i}" if i % 5 == 0
+  key = "key #{i % 1000}"
+  index[key] = (index[key] || []) + [i] if i % 3 == 0
+  last = "last #{i}"
+  # Most of it goes away, and it starts again.
+  items = items[5000..i].map { |x| x } + items[0...1000] if i == 5500
+end
+puts items.size
+puts items[0].name[0...10]
+puts items[0].tags
+puts items[501].name
+puts items[1500].tags
+puts index.size
+puts index["key 999"]
+puts items.map { |x| x.name.size + x.tags.map { |t| t.size }.sum }.sum
+
+# The same in a while, with a list that grows alone.
+rows: [Bytes] = []
+above = [0]
+while rows.size < 1500
+  now = (0...900).map { |k| (k + rows.size + above[0]) % 256 }
+  rows.push!(now.to_bytes)
+  above = now
+end
+puts rows.map { |r| r[0] * 3 + r[899] }.sum
