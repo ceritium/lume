@@ -1,0 +1,489 @@
+# Creates packages in local git repositories and uses them from a project.
+#
+#   lume run tests/tools/packages.lume LUME FOLDER    # both with their whole path
+import process
+
+def tmp -> String
+  arguments[1]
+end
+
+def url(name: String) -> String
+  "file://#{tmp}/#{name}"
+end
+
+# What the command says, which has to end well or badly.
+def run(command: [String], folder: String = "app", ok: Bool = true) -> String
+  settings = ["LUME_HOME=#{tmp}/home", "LUME_INDEX=#{url("index")}", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"]
+  who = ["AUTHOR_NAME", "AUTHOR_EMAIL", "COMMITTER_NAME", "COMMITTER_EMAIL"].map { |w| "GIT_#{w}=test@example.com" }
+  r = process.run(["env"] + settings + who + command, folder: "#{tmp}/#{folder}")
+  raise "#{command.join(" ")} in #{folder} ended with #{r.status}:\n#{r.output}#{r.errors}" if r.ok? != ok
+  r.output + r.errors
+end
+
+def lume(line: String, folder: String = "app") -> String
+  run([arguments[0]] + line.words, folder)
+end
+
+def fails(line: String, folder: String = "app") -> String
+  run([arguments[0]] + line.words, folder, ok: false)
+end
+
+def git(line: String, folder: String) -> String
+  run(["git"] + line.words, folder)
+end
+
+def expect(what: String, got: String, want: String)
+  raise "#{what}: expected #{want.to_json} in:\n#{got}" if !got.include?(want)
+end
+
+def same(what: String, got: String, want: String)
+  raise "#{what}:\n#{got}" if got != want
+end
+
+def read(path: String) -> String
+  File.read("#{tmp}/#{path}")
+end
+
+def write(path: String, text: String)
+  File.mkdir("#{tmp}/#{path.split("/")[0...-1].join("/")}")
+  File.write("#{tmp}/#{path}", text)
+end
+
+def replace(path: String, from: String, to: String)
+  write(path, read(path).replace(from, to))
+end
+
+def commit(repo: String)
+  git("init -q", repo) if !File.exists?("#{tmp}/#{repo}/.git")
+  git("add -A", repo)
+  git("commit -q --allow-empty -m x", repo)
+end
+
+def release(name: String, version: String, code: String, needs: String = "")
+  write("#{name}/lume.toml", <<~TOML)
+    [package]
+    name = "#{name}"
+    version = "#{version}"
+    [dependencies]
+    #{needs}
+  TOML
+  write("#{name}/src/lib.lume", code)
+  commit(name)
+  git("tag -a v#{version} -m #{version}", name)
+end
+
+def index(name: String, address: String)
+  write("index/packages/#{name}.toml", "git = \"#{address}\"\n")
+  commit("index")
+end
+
+def version_of(name: String) -> String
+  read("#{name}/lume.toml").split("version = \"")[1].split("\"")[0]
+end
+
+File.mkdir("#{tmp}/x")
+release("words", "1.0.0", <<~CODE)
+  def shout(s: String) -> String
+    s.upcase
+  end
+CODE
+release("words", "1.2.0", <<~CODE)
+  require "./marks"
+  def shout(s: String) -> String
+    s.upcase + mark
+  end
+  def fail(n: Int) -> Int
+    1 / n
+  end
+CODE
+# The file that 1.2.0 needs was missing: 1.2.1 has it.
+write("words/src/marks.lume", <<~CODE)
+  struct Mark
+    text: String
+  end
+  def mark -> String
+    Mark.new("!").text
+  end
+CODE
+release("words", "1.2.1", read("words/src/lib.lume"))
+release("words", "2.0.0", <<~CODE)
+  struct Mark
+    text: String
+  end
+  def shout(s: String) -> String
+    "two"
+  end
+CODE
+release("greet", "0.1.0", <<~CODE, "words = \"1.0\"")
+  import words
+  def hello(name: String) -> String
+    words.shout("hello " + name)
+  end
+CODE
+index("words", url("words"))
+index("greet", url("greet"))
+
+expect("new", lume("new app", "."), "Created app")
+expect("run", lume("run"), "Hello\n")
+expect("new twice", fails("new app", "."), "app already exists")
+expect("bad name", fails("new My-App", "."), "is not a name for a package")
+expect("standard name", fails("add http"), "comes with Lume")
+expect("no project", fails("run", "x"), "there is no lume.toml here")
+
+expect("add", lume("add greet"), "Added greet 0.1.0")
+expect("manifest", read("app/lume.toml"), "greet = \"0.1\"\n")
+expect("lock", read("app/lume.lock"), "name = \"words\"\nversion = \"1.2.1\"")
+write("app/src/main.lume", <<~CODE)
+  import greet
+  puts greet.hello("ana")
+  puts arguments
+CODE
+expect("use", lume("run a b"), "HELLO ANA!\n[\"a\", \"b\"]\n")
+expect("list", lume("packages"), "words 1.2.1 (#{url("words")})")
+lume("build")
+expect("binary", run(["#{tmp}/app/build/app"], "x"), "HELLO ANA!")
+write("app/src/main.lume", "import words\n")
+expect("only declared packages", fails("run"), "unknown package 'words': add it with lume add words")
+
+# A package can bring a command, which runs with the version of the project or with the newest.
+["web", "ar"].each do |name|
+  run(["cp", "-R", "#{arguments[0].split("/target/")[0]}/packages/#{name}", "#{tmp}/#{name}"], ".")
+  index(name, url(name))
+  commit(name)
+  git("tag v#{version_of(name)}", name)
+end
+expect("no command", fails("exec greet"), "the package greet has no command")
+expect("unknown command", fails("exec nope", "x"), "there is no package 'nope' in the index")
+expect("new site", lume("exec web new blog", "x"), "Created blog")
+raise "lume exec left a lock outside of a project" if File.exists?("#{tmp}/x/lume.lock")
+expect("version of the site", read("x/blog/lume.toml"), "web = \"0.2\"")
+expect("resource", lume("exec web generate blog_post title:String text:Text order:Int price:Float public:Bool", "x/blog"), "http://localhost:3000/blog_posts")
+expect("accounts", lume("exec web generate accounts", "x/blog"), "The resources now ask for an account")
+lume("exec web generate box open:Bool", "x/blog")
+expect("owned", lume("exec web generate reply text:Text blog_post:BlogPost user:User", "x/blog"), "Each user only sees their own.")
+expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> ar.Many[Reply]\nend")
+expect("nested twice", lume("exec web generate vote up:Bool reply:Reply", "x/blog"), "the page of a reply")
+expect("two parents", fails("exec web generate y a:Int box:Box reply:Reply", "x/blog"), "can belong to one other")
+["edit", "int", "string"].each do |name|
+  expect("a resource called #{name}", fails("exec web generate #{name} a:Int", "x/blog"), "#{name} cannot be the name of a resource")
+end
+expect("field of the owner", fails("exec web generate y user_id:Int user:User", "x/blog"), "the field user_id is repeated")
+# Its table is a word of SQL.
+lume("exec web generate value a:Int", "x/blog")
+lume("exec web generate reference a:Int value:Value", "x/blog")
+expect("accounts twice", fails("exec web generate accounts", "x/blog"), "this site already has src/models/user.lume")
+write("web/src/main.lume", "puts \"newer\"\n")
+replace("web/lume.toml", version_of("web"), "0.9.0")
+commit("web")
+git("tag v0.9.0", "web")
+expect("newest command", lume("exec web", "x"), "newer")
+routes = read("x/blog/src/routes.lume")
+expect("command of the lock", fails("exec web generate box open:Bool", "x/blog"), "src/models/box.lume already exists")
+same("a failed generate changed the routes", read("x/blog/src/routes.lume"), routes)
+same("style of the site", lume("fmt --check", "x/blog"), "")
+tests = lume("test", "x/blog")
+same("tests of the site", "#{tests.split("1 passed").size - 1} #{tests.include?("4 passed")}", "7 true")
+expect("console of the site", run(["sh", "-c", "echo BlogPost.count | #{arguments[0]} console"], "x/blog"), "=> 0\n")
+# Through a link, as when it is installed in a folder of the PATH.
+run(["ln", "-s", arguments[0], "#{tmp}/x/lume"], "x")
+expect("build with a link", run(["#{tmp}/x/lume", "build"], "x/blog"), "Built build/blog")
+
+# The lock keeps versions until lume update, and works without the network.
+release("words", "1.3.0", <<~CODE)
+  def shout(s: String) -> String
+    "three"
+  end
+CODE
+write("app/src/main.lume", <<~CODE)
+  import greet
+  puts greet.hello("ana")
+CODE
+File.rename("#{tmp}/words", "#{tmp}/away")
+expect("offline", lume("run"), "HELLO ANA!")
+lock = read("app/lume.lock")
+fails("update")
+File.rename("#{tmp}/away", "#{tmp}/words")
+same("a failed update changed the lock", read("app/lume.lock"), lock)
+expect("update", lume("update words"), "words: 1.2.1 -> 1.3.0")
+expect("updated", lume("run"), "three")
+expect("update again", lume("update"), "Everything is up to date")
+
+# A single version for those that are compatible.
+manifest = read("app/lume.toml")
+expect("conflict", fails("add words --version =1.9.0"), "no version of words fits: app wants =1.9.0. There are: 1.0.0, 1.2.0, 1.2.1, 1.3.0, 2.0.0")
+same("a failed add changed the manifest", read("app/lume.toml"), manifest)
+expect("exact", lume("add words --version =1.2.1"), "Added words 1.2.1")
+write("app/src/main.lume", <<~CODE)
+  import words as w
+  import greet
+  puts greet.hello(w.shout("x"))
+  puts w.fail(0)
+CODE
+expect("error in a package", fails("run"), "HELLO X!!\nerror: words/src/lib.lume: line 6: division by zero")
+# And one for each of those that are not.
+release("loud", "0.1.0", "import words\n", "words = \"1.3\"")
+lume("add words --version =1.2.1")
+expect("conflict between two", fails("add loud --git #{url("loud")}"), "no version of words fits: app wants =1.2.1, greet wants 1.0, loud wants 1.3")
+expect("two versions", lume("add words --version 2"), "Added words 2.0.0")
+write("app/src/main.lume", <<~CODE)
+  import words
+  import greet
+  puts greet.hello("x") + words.shout("x")
+CODE
+expect("each with its own", lume("run"), "HELLO X!two")
+expect("list both", lume("packages"), "words 1.2.1 (#{url("words")})\nwords 2.0.0 (#{url("words")})")
+expect("another name", lume("add words --version 1.0 --as words_old"), "Added words 1.2.1")
+expect("manifest with a name", read("app/lume.toml"), "words_old = { package = \"words\", version = \"1.0\" }")
+write("app/src/main.lume", <<~CODE)
+  import words
+  import words_old as old
+  puts old.shout("x") + words.shout("x")
+  m: words.Mark = old.Mark.new("x")
+CODE
+expect("types of two versions", fails("run"), "expected words 2.0.0.Mark, found words 1.2.1.Mark")
+write("app/src/main.lume", <<~CODE)
+  import words
+  import words_old as old
+  puts old.Mark.new("x")
+  puts old.shout("x") + words.shout("x")
+  puts old.fail(0)
+CODE
+expect("line of the right version", fails("run"), <<~TEXT.strip)
+  Mark(text: "x")
+  X!two
+  error: words 1.2.1/src/lib.lume: line 6: division by zero
+TEXT
+lume("build")
+expect("binary with two versions", run(["#{tmp}/app/build/app"], ok: false), "X!two")
+lume("remove words_old")
+expect("remove", lume("remove words"), "Removed words")
+expect("remove twice", fails("remove words"), "words is not in the [dependencies]")
+expect("unknown", fails("add nope"), "there is no package 'nope' in the index")
+run(["cp", "-R", "words", "other"], ".")
+expect("two places", fails("add words --git #{url("other")}"), "words comes from two places")
+expect("no commands in addresses", run([arguments[0], "add", "words", "--git", "ext::sh -c id"], ok: false), "is not an https, ssh or file address")
+
+# A tag that moves does not change what the lock says.
+lock = read("app/lume.lock")
+write("greet/src/lib.lume", <<~CODE)
+  def hello(name: String) -> String
+    "changed"
+  end
+CODE
+commit("greet")
+git("tag -f -a v0.1.0 -m x", "greet")
+write("app/src/main.lume", <<~CODE)
+  import greet
+  puts greet.hello("ana")
+CODE
+run(["rm", "-r", "home/packages"], ".")
+expect("moved tag", lume("run"), "HELLO ANA")
+run(["rm", "-rf", "home"], ".")
+expect("moved tag in a new machine", lume("run"), "HELLO ANA")
+git("checkout -q --orphan rewritten", "greet")
+commit("greet")
+git("tag -f -a v0.1.0 -m x", "greet")
+run(["rm", "-rf", "home"], ".")
+expect("rewritten history", fails("run"), "no longer has the commit")
+same("a moved tag changed the lock", read("app/lume.lock"), lock)
+
+# Two packages that need each other, by path.
+[{"left", "right"}, {"right", "left"}].each do |name, other|
+  write("#{name}/lume.toml", <<~TOML)
+    [package]
+    name = "#{name}"
+    version = "0.1.0"
+    [dependencies]
+    #{other} = { path = "../#{other}" }
+  TOML
+end
+write("left/src/lib.lume", <<~CODE)
+  import right
+  interface Sized
+    def larger(than: Sized) -> Bool
+  end
+  struct Box
+    n: Int
+    def larger(than: Box) -> Bool
+      n > than.n
+    end
+  end
+  def one -> Int
+    1
+  end
+  def both -> Int
+    right.two(Box.new(5))
+  end
+CODE
+write("right/src/lib.lume", <<~CODE)
+  import left
+  def two(b: left.Box) -> Int
+    left.one + if largest(b, left.Box.new(4)).larger(b) then 100 else b.n end
+  end
+  def largest(a: left.Sized, b: left.Sized) -> left.Sized
+    if a.larger(b) then a else b end
+  end
+CODE
+lume("new local", ".")
+lume("add left --path ../left", "local")
+write("local/src/main.lume", "import left\nputs left.both\n")
+expect("cycle", lume("run", "local"), "6\n")
+
+# Tests of a library, which import it by its name, and of a program.
+lume("new tested --lib", ".")
+expect("first test", lume("test", "tested"), "tests/tested.lume\n  1 passed\n")
+write("tested/tests/more.lume", <<~CODE)
+  import tested
+  def same(a: Int, b: Int)
+    assert a == b
+  end
+  test "in a function" do
+    same(1, 2)
+  end
+  test "text" do
+    assert tested.hello("Eva") == "Hello"
+  end
+  test "others" do
+    assert [1] == [1]
+    assert 1 > 2
+  end
+  test "optional" do
+    name: String? = tested.hello("x")
+    assert name
+    assert name.size == 7
+    assert name.size == 7 && name == "y"
+  end
+  test "error" do
+    puts [1][4]
+  end
+CODE
+write("tested/tests/stops.lume", <<~CODE)
+  test "fine" do
+    assert true
+  end
+  puts 1 / (1 - 1)
+CODE
+expect("failed tests", fails("test", "tested"), <<~TEXT)
+  tests/more.lume
+    FAIL  in a function
+          line 3: expected 2, found 1
+    FAIL  text
+          line 9: expected "Hello", found "Hello Eva"
+    FAIL  others
+          line 13: 1 > 2 is false
+    FAIL  optional
+          line 19: the condition is false
+    FAIL  error
+          line 22: index 4 out of bounds for array of size 1
+    0 passed, 5 failed
+  tests/stops.lume
+  tests/tested.lume
+    1 passed
+  error: line 4: division by zero
+  2 of 3 files failed
+TEXT
+expect("no tests", fails("test"), "error: there is no folder tests here")
+lume("new adder", ".")
+write("adder/src/sums.lume", <<~CODE)
+  def add(a: Int, b: Int) -> Int
+    a + b
+  end
+CODE
+write("adder/tests/sums.lume", <<~CODE)
+  require "../src/sums"
+  test "adds" do
+    assert add(1, 2) == 3
+  end
+CODE
+expect("tests of a program", lume("test", "adder/src"), "tests/sums.lume\n  1 passed\n")
+
+# Publishing is a tag.
+lume("new tools --lib", ".")
+expect("check", fails("run", "tools"), "this package is a library")
+lume("check", "tools")
+commit("tools")
+git("init -q --bare remote.git", ".")
+git("remote add origin #{url("remote.git")}", "tools")
+write("tools/src/lib.lume", "def broken -> Int\n  nope\nend\n")
+expect("publish broken code", fails("publish", "tools"), "line 2: unknown name 'nope'")
+write("tools/src/lib.lume", "def fine -> Int\n  7\nend\n")
+expect("publish without a commit", fails("publish", "tools"), "not in git yet")
+commit("tools")
+expect("publish", lume("publish", "tools"), "Published tools 0.1.0")
+expect("publish again", fails("publish", "tools"), "v0.1.0 is already published")
+lume("add tools --git #{url("remote.git")}", "local")
+write("local/src/main.lume", "import tools\nputs tools.fine\n")
+expect("use what was published", lume("run", "local"), "7\n")
+
+# Several packages can live in folders of the same repository, each with its own tags.
+many = url("many.git")
+git("init -q --bare many.git", ".")
+write("many/README.md", "Two packages\n")
+write("many/packages/base/lume.toml", <<~TOML)
+  [package]
+  name = "base"
+  version = "0.3.0"
+TOML
+write("many/packages/base/src/lib.lume", "def ten -> Int\n  10\nend\n")
+write("many/packages/top/lume.toml", <<~TOML)
+  [package]
+  name = "top"
+  version = "1.0.0"
+  [dependencies]
+  base = "0.3"
+TOML
+write("many/packages/top/src/lib.lume", "import base\ndef twenty -> Int\n  base.ten * 2\nend\n")
+commit("many")
+git("tag v9.0.0", "many")
+git("remote add origin #{many}", "many")
+git("push -q origin HEAD v9.0.0", "many")
+["base", "top"].each { |name| index(name, "#{many}#packages/#{name}") }
+expect("publish a folder", lume("publish", "many/packages/base"), "Published base 0.3.0 at #{many}#packages/base")
+expect("publish a folder again", fails("publish", "many/packages/base"), "base-v0.3.0 is already published")
+lume("check", "many/packages/top")
+commit("many")
+lume("publish", "many/packages/top")
+lume("new user", ".")
+expect("add a folder", lume("add top", "user"), "Added top 1.0.0")
+write("user/src/main.lume", "import top\nputs top.twenty\n")
+expect("use a folder", lume("run", "user"), "20\n")
+expect("lock of a folder", read("user/lume.lock"), "version = \"0.3.0\"\ngit = \"#{many}#packages/base\"")
+run(["rm", "-rf", "home"], ".")
+expect("use a folder from the lock", lume("run", "user"), "20\n")
+top = File.list("#{tmp}/home/packages").find { |name| name.starts_with?("top") } || raise("top is not there")
+raise "a package in a folder brings the rest of its repository" if File.exists?("#{tmp}/home/packages/#{top}/README.md")
+["../x", "", "/x", "-x", "a/../b"].each do |folder|
+  expect("folder #{folder}", fails("add base --git #{many}##{folder}", "user"), "has to end with the folder of a package")
+end
+
+# A package can need a newer Lume: those versions are left out.
+def needs(version: String, lume: String)
+  write("fresh/lume.toml", <<~TOML)
+    [package]
+    name = "fresh"
+    version = "#{version}"
+    lume = "#{lume}"
+  TOML
+  write("fresh/src/lib.lume", "def version -> String\n  \"#{version}\"\nend\n")
+  commit("fresh")
+  git("tag v#{version}", "fresh")
+end
+
+this = lume("--version", ".").words[1]
+expect("version of a new project", read("user/lume.toml"), "lume = \"#{this}\"")
+newer = "needs Lume 99.0.0, and this is #{this}"
+needs("0.2.0", "99.0.0")
+lume("new old", ".")
+expect("all need a newer one", fails("add fresh --git #{url("fresh")}", "old"), "fresh 0.2.0 #{newer}: update Lume")
+needs("0.1.0", "0.1.0")
+expect("the newest that works", lume("add fresh --git #{url("fresh")}", "old"), "fresh 0.2.0 #{newer}: using fresh 0.1.0")
+replace("old/lume.toml", "version = \"0.1\"", "version = \"*\"")
+said = lume("update", "old")
+same("it says it once", "#{said.split("needs Lume").size - 1}", "1")
+replace("old/lume.lock", "0.1.0", "0.2.0")
+replace("old/lume.lock", git("rev-parse v0.1.0", "fresh").strip, git("rev-parse v0.2.0", "fresh").strip)
+expect("the lock needs a newer one", fails("run", "old"), "or try lume update fresh")
+lume("update fresh", "old")
+lume("run", "old")
+replace("old/lume.toml", "lume = \"#{this}\"", "lume = \"99.0.0\"")
+expect("the project needs a newer one", fails("run", "old"), "old 0.1.0 #{newer}: update Lume\n")
