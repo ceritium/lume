@@ -1,0 +1,24 @@
+# The results of a map whose type contains itself.
+enum Tree
+  Leaf(value: Int)
+  Node(items: [Tree], name: String)
+end
+
+def tree(i: Int, garbage: Int) -> Tree
+  junk = "x" * garbage
+  if i % 3 == 0 then Tree.Leaf(i + junk.size - garbage) else Tree.Node([Tree.Leaf(i), Tree.Node([], "in")], "node #{i}") end
+end
+
+def total(t: Tree) -> Int
+  case t
+  when Leaf(value) then value
+  when Node(items, name) then items.map { |i| total(i) }.sum + name.size
+  end
+end
+
+[{10, 1}, {5000, 2000}].each do |n, garbage|
+  all = (1..n).map { |i| tree(i, garbage) }
+  puts all.size
+  puts all.map { |t| total(t) }.sum
+end
+puts (1..2).map { |i| tree(i, 1) }

@@ -173,6 +173,9 @@ class G:
             if z<.2: return f'{a} = Tree.Leaf({g.a(vs)})'
             if z<.35: return f'{a} = {b}'
             if z<.5: return f'{a} = Tree.Node({g.s(vs)}, [{a}, {b}]) if count({a}) + count({b}) < 40'
+            if z<.53:
+                x=g.id('x')
+                return f'{a} = Tree.Node({g.s(vs)}, {g.a(vs,1)}.map {{ |{x}| planted({x}) }})'
             if z<.6: return f'{a} = Tree.Node({g.s(vs)}, ts) if ts.map {{ |x| count(x) }}.sum < 40'
             if z<.7: return f'ts.push!({a}) if ts.size < 4'
             if z<.8: return f'ts[0] = {a}'
@@ -229,6 +232,9 @@ class G:
         return f'''enum Tree
 Leaf(xs: [String])
 Node(name: String, kids: [Tree])
+end
+def planted(name: String) -> Tree
+Tree.Node(name + "!", [Tree.Leaf([name, name + "?"])])
 end
 def count(t: Tree) -> Int
 case t
