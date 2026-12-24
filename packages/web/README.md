@@ -7,8 +7,8 @@ bottom, templates, and what every site ends up writing.
     lume add web                # in a project that exists
 
 [`examples/notes`](https://github.com/ceritium/lume/tree/main/examples/notes) is a whole
-program with it. It is as experimental as [Lume](https://github.com/ceritium/lume), where its
-code is, in `packages/web`: https://github.com/ceritium/lume-web has a copy of each version.
+program with it. It is as experimental as [Lume](https://github.com/ceritium/lume). Up to 0.2.0
+its versions are in https://github.com/ceritium/lume-web, and `lume update web` brings the new ones.
 
 ## A program
 

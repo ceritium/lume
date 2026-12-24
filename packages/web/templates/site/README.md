@@ -1,6 +1,6 @@
 # NAME
 
-A site in [Lume](https://github.com/ceritium/lume), with its packages [web](https://github.com/ceritium/lume-web) and
+A site in [Lume](https://github.com/ceritium/lume), with its packages [web](https://github.com/ceritium/lume/tree/main/packages/web) and
 [ar](https://github.com/ceritium/lume/tree/main/packages/ar), for the tables.
 
     lume run        # http://localhost:3000
