@@ -236,6 +236,7 @@ fn reason(status: i64) -> &'static str {
         200 => "OK",
         201 => "Created",
         204 => "No Content",
+        206 => "Partial Content",
         301 => "Moved Permanently",
         302 => "Found",
         303 => "See Other",
@@ -248,6 +249,7 @@ fn reason(status: i64) -> &'static str {
         408 => "Request Timeout",
         409 => "Conflict",
         413 => "Content Too Large",
+        416 => "Range Not Satisfiable",
         422 => "Unprocessable Content",
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
@@ -356,14 +358,53 @@ unsafe fn answer(ctx: &mut Ctx, job: Job, r: &Request, stream: &mut TcpStream) -
         return send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut body) }) && keep;
     }
     let name = str_ref(out[4] as *const usize);
-    if let Some(mut data) = crate::embed::contents(name) {
-        let size = data.len() as u64;
-        return send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut data) }) && keep;
+    let embedded = crate::embed::contents(name);
+    let opened = match embedded {
+        Some(data) => Ok((data.len() as u64, None)),
+        None => std::fs::File::open(name).and_then(|f| Ok((f.metadata()?.len(), Some(f)))),
+    };
+    let (size, file) = match opened {
+        Ok(f) => f,
+        Err(e) => return failed(ctx, stream, format!("{name}: {e}")),
+    };
+    let (mut status, mut from, mut len) = (status, 0, size);
+    if status == 200 {
+        headers += "accept-ranges: bytes\r\n";
+        // Only the version that it already has a part of. Without an etag nobody knows.
+        let same = r.header("if-range").is_none_or(|v| !v.starts_with("W/") && headers.lines().any(|h| h.split_once(": ").is_some_and(|(n, tag)| n.eq_ignore_ascii_case("etag") && tag == v)));
+        match r.header("range").filter(|_| r.verb == "GET" && same).map(|v| range(v, size)) {
+            Some(Some(part)) if part.is_empty() => {
+                headers += &format!("content-range: bytes */{size}\r\n");
+                return send(stream, 416, &headers, 0, keep, None) && keep;
+            }
+            Some(Some(part)) => {
+                headers += &format!("content-range: bytes {}-{}/{size}\r\n", part.start, part.end - 1);
+                (status, from, len) = (206, part.start, part.end - part.start);
+            }
+            _ => {}
+        }
     }
-    match std::fs::File::open(name).and_then(|f| Ok((f.metadata()?.len(), f))) {
-        Ok((size, mut f)) => send(stream, status, &headers, size, keep, if no_body { None } else { Some(&mut f) }) && keep,
-        Err(e) => failed(ctx, stream, format!("{name}: {e}")),
+    let mut body: Box<dyn Read> = match (file, embedded) {
+        (Some(mut f), _) => match std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(from)) {
+            Ok(_) => Box::new(f),
+            Err(e) => return failed(ctx, stream, format!("{name}: {e}")),
+        },
+        (None, data) => Box::new(&data.unwrap()[from as usize..]),
+    };
+    send(stream, status, &headers, len, keep, if no_body { None } else { Some(&mut *body) }) && keep
+}
+/// The part of a file that `bytes=0-99`, `bytes=100-` or `bytes=-100` asks for, which is empty
+/// if the file does not have it. Several parts at once get the whole file, as what is not valid.
+fn range(value: &str, size: u64) -> Option<std::ops::Range<u64>> {
+    let (from, to) = value.strip_prefix("bytes=")?.trim().split_once('-')?;
+    let number = |s: &str| s.bytes().all(|c| c.is_ascii_digit()).then(|| s.parse().unwrap_or(u64::MAX));
+    if from.is_empty() {
+        let last = number(to).filter(|_| !to.is_empty())?;
+        return Some(size - last.min(size)..size);
     }
+    let from = number(from)?;
+    let to = if to.is_empty() { u64::MAX } else { number(to)? };
+    if to < from { None } else { Some(from.min(size)..to.saturating_add(1).min(size)) }
 }
 
 fn converse(stream: TcpStream, job: Job) {
