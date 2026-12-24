@@ -125,6 +125,48 @@ puts label(Menu.new(2))
 19.0 euros
 ```
 
+## Methods that several types share
+
+An interface can also give methods, written with the ones that it asks for. A struct or an enum gets them with `include`.
+
+```lume
+interface Priced
+  def price -> Float
+
+  def with_tax(rate: Float = 0.21) -> Float
+    price * (1.0 + rate)
+  end
+end
+
+struct Book
+  include Priced
+  title: String
+  price: Float
+end
+
+struct Ticket
+  include Priced
+  child: Bool
+
+  def price -> Float
+    if child then 5.0 else 10.0 end
+  end
+end
+
+puts Book.new("Emma", 20.0).with_tax
+puts Ticket.new(true).with_tax(0.1)
+```
+
+```output
+24.2
+5.5
+```
+
+- An interface never adds fields: what a struct keeps is always written in it.
+- If the type has a method with that name, its own is the one that counts.
+- Two interfaces that give the same method are an error, until the type writes its own.
+- Without `price`, the error is in the line of the `include`.
+
 ## Types that each use decides
 
 A capital letter stands for any type.

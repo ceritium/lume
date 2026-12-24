@@ -540,6 +540,18 @@ pub struct Program {
     pub added: Vec<String>,
     pub added_types: Vec<String>,
 }
+impl Program {
+    /// The full name of `name` in the file of `line`, which may start with that
+    /// of an imported package.
+    pub fn full(&self, name: &str, line: u32) -> String {
+        let scope = self.files.get(&file_of(line));
+        match (name.split_once('.'), scope) {
+            (Some((alias, name)), Some(s)) if s.imports.contains_key(alias) => format!("{}.{name}", s.imports[alias]),
+            (None, Some(s)) if !s.package.is_empty() => format!("{}.{name}", s.package),
+            _ => name.into(),
+        }
+    }
+}
 pub fn def_key(d: &Def) -> String {
     method_key(d.owner.as_deref(), d.on_type, &d.name)
 }
@@ -649,7 +661,8 @@ impl<'a> Checker<'a> {
             if let Some(p) = s.params.iter().find(|p| !c.is_var(p, s.line)) {
                 return err(s.line, format!("the types of {name} are capital letters, such as T, or interfaces, and {p} is neither"));
             }
-            c.struct_ty(name, s.params.iter().map(|p| Ty::Var(p.clone())).collect(), s.line)?;
+            let ty = c.struct_ty(name, s.params.iter().map(|p| Ty::Var(p.clone())).collect(), s.line)?;
+            s.includes.iter().for_each(|i| c.bounds.push((i.line, ty.clone(), i.name.clone(), i.line)));
         }
         c.ready = true;
         c.check_bounds()?;
@@ -665,6 +678,9 @@ impl<'a> Checker<'a> {
                 types.insert(me.clone(), Ty::Var(me));
                 self.signature(d, &types)?;
                 continue;
+            }
+            if let Some(me) = self.of_interface(d) {
+                types.insert(me.into(), Ty::Var(me.into()));
             }
             self.func(key, &types, 0)?;
         }
@@ -799,15 +815,8 @@ impl<'a> Checker<'a> {
         self.fresh.push((id.to_string(), s.line));
         Ok(ty)
     }
-    /// The full name of `name` in the file of `line`, which may start with that
-    /// of an imported package.
     fn full(&self, name: &str, line: u32) -> String {
-        let scope = self.prog.files.get(&file_of(line));
-        match (name.split_once('.'), scope) {
-            (Some((alias, name)), Some(s)) if s.imports.contains_key(alias) => format!("{}.{name}", s.imports[alias]),
-            (None, Some(s)) if !s.package.is_empty() => format!("{}.{name}", s.package),
-            _ => name.into(),
-        }
+        self.prog.full(name, line)
     }
     fn ty(&mut self, a: &TypeAst, line: u32) -> Res<Ty> {
         Ok(match a {
@@ -871,7 +880,7 @@ impl<'a> Checker<'a> {
     fn params(&mut self, d: &Def) -> Res<Vec<(String, Ty)>> {
         let mut params = vec![];
         if let Some(o) = d.owner.as_ref().filter(|_| !d.on_type) {
-            let me = if d.body.is_none() {
+            let me = if self.of_interface(d).is_some() {
                 self.types[short(o)].clone()
             } else {
                 let args = self.prog.structs.get(o).map_or(vec![], |s| s.params.iter().map(|p| self.types[p].clone()).collect());
@@ -886,6 +895,10 @@ impl<'a> Checker<'a> {
             params.push((n.clone(), self.ty(ty, d.line)?));
         }
         Ok(params)
+    }
+    /// The name of the interface that a method belongs to, which stands for the type itself.
+    fn of_interface<'d>(&self, d: &'d Def) -> Option<&'d str> {
+        d.owner.as_ref().filter(|o| self.prog.interfaces.contains_key(*o)).map(|o| short(o))
     }
     fn is_interface(&self, full: &str) -> bool {
         self.prog.interfaces.contains_key(full) || BASIC.contains(&short(full)) && !self.prog.structs.contains_key(full)
@@ -911,13 +924,15 @@ impl<'a> Checker<'a> {
         let (mut out, mut ret) = (vec![], vec![]);
         d.params.iter().for_each(|p| names(&p.1, &mut out));
         d.ret.iter().for_each(|t| names(t, &mut ret));
-        out.retain(known);
+        // In a method that an interface gives, its name is the type that includes it.
+        let given = d.from.as_ref().map(|i| short(i));
+        out.retain(|n| known(n) && given != Some(n));
         if d.is_default() {
             ret.retain(known);
             return Ok(ret);
         }
         out.extend(d.owner.iter().filter_map(|o| self.prog.structs.get(o)).flat_map(|s| s.params.clone()));
-        let me = d.owner.as_ref().filter(|_| d.body.is_none()).map(|o| short(o));
+        let me = self.of_interface(d).or(given);
         if let Some(n) = ret.into_iter().find(|n| known(n) && !out.contains(n) && me != Some(n)) {
             return err(d.line, format!("no parameter of '{}' says what {n} is", d.name));
         }
@@ -948,7 +963,7 @@ impl<'a> Checker<'a> {
         if self.methods(ty, at).is_some_and(|m| m == prefix) {
             return Ok(());
         }
-        for (_, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)) {
+        for (_, m) in prog.defs.range(prefix.clone()..).take_while(|m| m.0.starts_with(&prefix)).filter(|m| !m.1.is_default()) {
             let mut types: Types = self.type_vars(m)?.into_iter().map(|n| (n.clone(), Ty::Var(n))).collect();
             types.insert(short(m.owner.as_ref().unwrap()).into(), ty.clone());
             let sig = self.signature(m, &types)?;
@@ -978,7 +993,9 @@ impl<'a> Checker<'a> {
                 Err(e) if e.line != line => return Err(e),
                 Err(e) => e.msg,
             };
-            return err(line, format!("{ty} cannot be {interface}: {why}"));
+            let missing = m.body.is_some() && self.methods(ty, at).is_some_and(|t| !prog.defs.contains_key(&format!("{t}{}", m.name)));
+            let hint = if missing { format!(" (write include {interface} in {ty} to have it)") } else { String::new() };
+            return err(line, format!("{ty} cannot be {interface}: {why}{hint}"));
         }
         Ok(())
     }
@@ -997,7 +1014,12 @@ impl<'a> Checker<'a> {
             return Ok(f.sig.clone());
         }
         let d = &self.prog.defs[key];
-        let outside = std::mem::replace(&mut self.types, types.clone());
+        let mut inside = types.clone();
+        if let (Some(i), Some(o)) = (&d.from, &d.owner) {
+            let args = self.prog.structs[o].params.iter().map(|p| types[p].clone()).collect();
+            inside.insert(short(i).into(), self.struct_ty(o, args, d.line)?);
+        }
+        let outside = std::mem::replace(&mut self.types, inside);
         let saved = std::mem::take(&mut self.f);
         let sig = self.func_body(key, &name, d, line);
         self.f = saved;
@@ -1069,9 +1091,12 @@ impl<'a> Checker<'a> {
         let vars = self.type_vars(d)?;
         let mut open: Types = vars.iter().map(|n| (n.clone(), Ty::Var(n.clone()))).collect();
         let mut types = Types::new();
-        if let (Some(o), None) = (&d.owner, &d.body) {
-            open.insert(short(o).into(), me.clone());
-            types.insert(short(o).into(), me.clone());
+        if let Some(i) = self.of_interface(d) {
+            open.insert(i.into(), me.clone());
+            types.insert(i.into(), me.clone());
+        }
+        if let Some(i) = &d.from {
+            open.insert(short(i).into(), me.clone());
         }
         if let (Some(s), Some(id)) = (d.owner.as_ref().and_then(|o| self.prog.structs.get(o)), me.id()) {
             types.extend(s.params.iter().cloned().zip(id.args().iter().map(|t| t.clone().open())));

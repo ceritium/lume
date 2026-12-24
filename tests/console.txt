@@ -150,4 +150,22 @@ f = ->(x: Int) { x + n }
 n = 10
 f.call(1)
 f
+interface Doubled
+def size -> Int
+def twice -> Int
+size * 2
+end
+end
+struct Crate
+include Doubled
+size: Int
+end
+Crate.new(4).twice
+interface Doubled
+def size -> Int
+def twice -> Int
+size * 200
+end
+end
+Crate.new(4).twice
 :quit
