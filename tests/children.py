@@ -1,5 +1,7 @@
 """The programs that a program starts end with it: after a timeout and with Ctrl+C."""
 import os, signal, subprocess, sys, tempfile, time
+# What runs in the background of a script ignores Ctrl+C, and so do its programs.
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 lume = os.path.abspath("../target/release/lume")
 tmp = tempfile.TemporaryDirectory(prefix="lume-process-")
 def alive(pid):
