@@ -6,20 +6,28 @@ struct Post
   id: Int = 0
   title: String
 
-  def comments -> ar.Many[Comment]
-    Comment.many("post_id", id)
-  end
+  ar.has_many comments: Comment
+  #=> def comments -> ar.Many[Comment]
+  ar.has_one cover: Cover
+  #=> def cover -> Cover?
+end
+
+struct Cover
+  include ar.Model
+  id: Int = 0
+  ar.belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+  image: String
 end
 
 struct Comment
   include ar.Model
   id: Int = 0
-  post_id: Int = 0
+  ar.belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
   text: String
-
-  def post -> Post?
-    Post.find(post_id)
-  end
 end
 
 struct BlogEntry
@@ -48,6 +56,7 @@ end
 ar.migrate([
   "create table posts (id #{ar.id}, title text not null)",
   "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
+  "create table covers (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, image text not null)",
 ])
 
 test "a model, without giving it a database" do
@@ -82,6 +91,14 @@ test "what belongs to another row" do
   assert post.comments.delete_all == 2
   assert post.comments.empty?
   assert other.comments.count == 1
+end
+
+test "one of each" do
+  post = Post.new(title: "with a cover").save
+  assert post.cover == nil
+  cover = Cover.new(post_id: post.id, image: "a.png").save
+  assert post.cover == cover
+  assert cover.post == post
 end
 
 test "transactions reach every model" do

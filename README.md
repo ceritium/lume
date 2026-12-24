@@ -355,6 +355,22 @@ copied to each one, so there are no parents. What a type has of its own comes fi
 With `def self.`, an interface gives methods of the type, where its own name is the type that
 includes it. That is how `include ar.Model`, of `packages/ar`, gives `Post.all` and `post.save`.
 
+A macro is a template of fields and methods, with a name and a type to fill in. `lume fmt`
+writes below each use what it adds, and `lume expand FILE` shows its code:
+
+    macro has_many(rows: Row)
+      def rows -> Many[Row]
+        Row.many(key_of(Self.name), id)
+      end
+    end
+
+    struct Post
+      include ar.Model
+      id: Int = 0
+      ar.has_many comments: Comment
+      #=> def comments -> ar.Many[Comment]
+    end
+
 `Comparable` is there for what `<` can compare, which is Int, Float and String, and `Key`
 for what can be the key of a hash: Int and String. `Record` is any struct that can be JSON,
 so a function can read it from a row, `Record.from_row(row)`, and write it, `x.to_json`.
@@ -470,7 +486,7 @@ generate note title:String text:Text` adds a table with its pages and its test.
 
     lume fmt              # writes every .lume file of this folder in the only style
     lume fmt --check      # lists those that are not, for continuous integration
-    lume fmt - < a.lume   # for editors
+    lume fmt - < a.lume   # for editors, without updating the comments of macros
 
 `lume touches` lists the functions that reach outside of the program, with the first call that
 leads there, and what each package can reach. The rest only compute:

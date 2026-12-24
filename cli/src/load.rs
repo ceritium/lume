@@ -106,6 +106,41 @@ fn include(prog: &mut Program) -> Res<()> {
     Ok(())
 }
 
+/// Adds to the structs what the macros that they use have. What a struct has of its own comes
+/// first.
+fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
+    for m in &file.macros {
+        let name = prog.full(&m.name, m.line);
+        // The console can define it again.
+        if prog.macros.get(&name).is_some_and(|old| old.line != m.line && file_of(m.line) != 0) {
+            return err(m.line, format!("the macro '{}' is already defined", m.name));
+        }
+        prog.macros.insert(name, m.clone());
+    }
+    for s in &mut file.structs {
+        let own = s.fields.len();
+        for u in &s.uses {
+            let Some(m) = prog.macros.get(&prog.full(&u.name, u.line)) else {
+                return err(u.line, format!("unknown macro '{}': a field needs its type, as in {}: Int", u.name, u.word));
+            };
+            let (fields, defs) = m.expand(u, &prog.full(&u.ty, u.line), &s.name, &s.params)?;
+            let has = |s: &StructDef, file: &[Def], name: &str| s.fields.iter().any(|f| f.0 == name) || file.iter().any(|d| d.owner.as_ref() == Some(&s.name) && d.name == name);
+            let mut skipped = vec![];
+            for f in fields {
+                if has(s, &file.defs, &f.0) {
+                    skipped.push(default_key(&s.name, &f.0));
+                } else {
+                    let after = s.fields.len() - own;
+                    s.fields.insert(u.at + after, f);
+                }
+            }
+            let new: Vec<Def> = defs.into_iter().filter(|d| !skipped.contains(&d.name) && (d.owner.is_none() || !has(s, &file.defs, &d.name))).collect();
+            file.defs.extend(new);
+        }
+    }
+    Ok(())
+}
+
 impl Loader {
     pub fn new(packages: Packages) -> Self {
         Loader { packages, ..Default::default() }
@@ -124,7 +159,7 @@ impl Loader {
         self.ids.clear();
         prog.added.clear();
         prog.added_types.clear();
-        let file = parse(src, 0, &dir.display().to_string())?;
+        let mut file = parse(src, 0, &dir.display().to_string())?;
         self.requires(&file, dir, "", prog)?;
         self.package(CORE, 0, "", prog)?;
         if self.testing {
@@ -136,6 +171,7 @@ impl Loader {
         if !dir.as_os_str().is_empty() {
             scope.dir = dir.display().to_string();
         }
+        expand(&mut file, prog)?;
         self.add(&file, prog)?;
         include(prog)?;
         prog.constants.values().try_for_each(|c| ends(prog, &c.value, &mut vec![&c.name]))?;
@@ -196,6 +232,7 @@ impl Loader {
                 }
             }
         }
+        expand(&mut file, prog)?;
         self.add(&file, prog)
     }
     fn add(&self, file: &File, prog: &mut Program) -> Res<()> {

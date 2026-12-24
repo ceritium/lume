@@ -1,0 +1,8 @@
+Purse(name: "mine", coin_count: 0, last_coin: nil, color: "red")
+false
+Purse(name: "mine", coin_count: 3, last_coin: Coin(value: 7), color: "red")
+true
+Purse 3 of Coin
+Drawer(coin_count: 1, last_coin: Coin(value: 1))
+a drawer
+3

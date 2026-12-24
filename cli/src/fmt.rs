@@ -1,6 +1,9 @@
 //! `lume fmt`: the only style. Keeps the line breaks of the author, as gofmt does,
 //! and decides the rest: indentation, spaces, blank lines and how blocks are written.
+use crate::check::Program;
+use crate::load::Loader;
 use crate::syntax::*;
+use std::path::Path;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pair {
@@ -46,11 +49,94 @@ impl Item {
     }
 }
 
+/// How the comments with what a macro adds start.
+const ADDS: &str = "#=>";
+
+/// The source in the only style, with what each macro adds to the structs of `file` in comments.
+/// If they cannot be known, those comments stay as they are, and it says why.
+pub fn file(src: &str, file: &Path) -> Res<(String, Option<String>)> {
+    let out = format(src)?;
+    let used = parse(&out, 0, "")?.structs.iter().any(|s| !s.uses.is_empty());
+    if !used && !items(&out)?.iter().any(adds) {
+        return Ok((out, None));
+    }
+    let added = match added(&out, file, false) {
+        Ok(a) => a,
+        Err(why) => return Ok((out, Some(why))),
+    };
+    // Lines move when the old comments go away, so it counts the macros instead.
+    let plain = style(&out, true)?;
+    let lines: Vec<u32> = parse(&plain, 0, "")?.structs.iter().flat_map(|s| s.uses.iter().map(|u| u.line)).collect();
+    let mut text = String::new();
+    for (i, line) in plain.lines().enumerate() {
+        text += &format!("{line}\n");
+        let indent = &line[..line.len() - line.trim_start().len()];
+        for at in (0..lines.len()).filter(|at| lines[*at] == i as u32 + 1) {
+            added[at].1.iter().for_each(|a| text += &format!("{indent}{ADDS} {a}\n"));
+        }
+    }
+    Ok((text, None))
+}
+fn adds(item: &Item) -> bool {
+    item.comment && item.text.starts_with(ADDS)
+}
+/// Each use of a macro in the source of `file`, and what it adds: the first line of each part,
+/// or `whole`.
+pub fn added(src: &str, file: &Path, whole: bool) -> Result<Vec<(String, Vec<String>)>, String> {
+    let dir = file.parent().unwrap_or(Path::new(""));
+    let mut loader = Loader::new(crate::package::packages_for(dir)?);
+    let mut prog = Program::default();
+    loader.main(src, dir, &mut prog).map_err(|e| e.show(&loader.names))?;
+    let parsed = parse(src, 0, "").map_err(|e| e.show(&[]))?;
+    let mut out = vec![];
+    for s in &parsed.structs {
+        for u in &s.uses {
+            let m = &prog.macros[&prog.full(&u.name, u.line)];
+            let package = &prog.files[&file_of(m.line)].package;
+            let alias = prog.files[&0].imports.iter().find(|i| i.1 == package).map(|i| i.0);
+            let full = |tok: &Tok, own: bool| {
+                let (Tok::Ident(name) | Tok::Const(name)) = tok else { return None };
+                let key = format!("{package}.{}", name.trim_end_matches('?'));
+                // In a method, its fields and its other methods come first.
+                let own = own || prog.structs[&s.name].fields.iter().any(|f| f.0 == *name) || prog.defs.contains_key(&format!("{}#{name}", s.name));
+                let known = prog.structs.contains_key(&key) || prog.interfaces.contains_key(&key) || prog.constants.contains_key(&key) || prog.defs.contains_key(&key);
+                alias.filter(|_| known && !own).map(|a| format!("{a}.{name}"))
+            };
+            let mut lines = m.show(u, &s.name, whole, &full);
+            // What the struct has of its own is not added.
+            let own = |name: &str| s.fields.iter().any(|f| f.0 == name) || parsed.defs.iter().any(|d| d.owner.as_ref() == Some(&s.name) && d.name == name);
+            let name = |l: &String| {
+                let l = l.trim_start_matches("def ").trim_start_matches("self.");
+                l[..l.find(|c: char| !(c.is_alphanumeric() || "_?!".contains(c))).unwrap_or(l.len())].to_string()
+            };
+            if whole {
+                let skipped: Vec<String> = m.show(u, &s.name, false, &full).iter().map(name).filter(|n| own(n)).collect();
+                if !skipped.is_empty() {
+                    lines.insert(0, format!("# {} has its own {}", s.name, skipped.join(", ")));
+                }
+            } else {
+                lines.retain(|l| !own(&name(l)));
+            }
+            out.push((format!("{} {}: {}", u.name, u.word, u.ty), lines));
+        }
+    }
+    Ok(out)
+}
+
 /// The source in the only style. Its meaning is compared with the original.
 pub fn format(src: &str) -> Res<String> {
+    style(src, false)
+}
+/// `bare` leaves out the comments with what macros add.
+fn style(src: &str, bare: bool) -> Res<String> {
     let src = &src.replace("\r\n", "\n");
     let before = parse(src, 0, "")?;
-    let items = items(src)?;
+    let mut items = items(src)?;
+    if bare && items.iter().any(adds) {
+        items.retain(|i| !adds(i));
+        items.iter_mut().for_each(|i| i.pair = None);
+        pairs(&mut items);
+    }
     let same = |out: &str| parse(out, 0, "").is_ok_and(|f| meaning(&f) == meaning(&before));
     let blocks: Vec<usize> = (0..items.len()).filter(|i| matches!(items[*i].pair, Some((end, Pair::Block)) if end > *i)).collect();
     let out = write(&items, &blocks);
@@ -73,7 +159,8 @@ pub fn format(src: &str) -> Res<String> {
 fn meaning(f: &File) -> String {
     let requires: Vec<_> = f.requires.iter().map(|r| &r.1).collect();
     let interfaces: Vec<_> = f.interfaces.iter().map(|i| &i.1).collect();
-    let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {interfaces:?}", f.constants, f.structs, f.defs, f.main, f.imports);
+    let macros: Vec<_> = f.macros.iter().map(|m| (&m.name, &m.word, &m.ty, &m.members)).collect();
+    let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {interfaces:?} {macros:?}", f.constants, f.structs, f.defs, f.main, f.imports);
     let mut parts = all.split("line: ");
     let mut out = parts.next().unwrap_or("").to_string();
     for p in parts {
@@ -234,6 +321,7 @@ fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
                 "def" | "struct" | "enum" | "while" | "begin" => Pair::Body,
                 "if" | "unless" if starts(items, i) => Pair::Body,
                 "interface" if starts(items, i) && matches!(items.get(i + 1).map(|n| &n.tok), Some(Tok::Const(_))) => Pair::Interface,
+                "macro" if starts(items, i) && matches!(items.get(i + 1).map(|n| &n.tok), Some(Tok::Ident(_))) => Pair::Body,
                 _ => continue,
             },
             _ => continue,
@@ -363,7 +451,7 @@ fn arrange(items: &[Item], change: &[usize]) -> Vec<Item> {
 fn separate(items: &mut [Item]) {
     for i in 0..items.len() {
         let Some((end, _)) = items[i].pair.filter(|p| p.0 > i) else { continue };
-        if !items[i].any(&["def", "struct", "enum", "interface"]) || items[i + 1..=end].iter().all(|n| n.breaks == 0) {
+        if !items[i].any(&["def", "struct", "enum", "interface", "macro"]) || items[i + 1..=end].iter().all(|n| n.breaks == 0) {
             continue;
         }
         // The comments right above it go with it.

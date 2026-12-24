@@ -536,6 +536,7 @@ pub struct Program {
     pub interfaces: BTreeMap<String, u32>,
     /// The interfaces that include Record.
     pub records: BTreeSet<String>,
+    pub macros: BTreeMap<String, Macro>,
     pub defs: BTreeMap<String, Def>,
     pub constants: BTreeMap<String, Constant>,
     pub files: BTreeMap<u32, Scope>,
@@ -554,6 +555,9 @@ impl Program {
     /// The full name of `name` in the file of `line`, which may start with that
     /// of an imported package.
     pub fn full(&self, name: &str, line: u32) -> String {
+        if let Some(whole) = name.strip_prefix(WHOLE) {
+            return whole.into();
+        }
         let scope = self.files.get(&file_of(line));
         match (name.split_once('.'), scope) {
             (Some((alias, name)), Some(s)) if s.imports.contains_key(alias) => format!("{}.{name}", s.imports[alias]),
@@ -668,6 +672,9 @@ impl<'a> Checker<'a> {
                 f: Frame::default(),
             };
         for (name, s) in &prog.structs {
+            if let Some(u) = s.uses.iter().find(|u| !prog.structs.contains_key(&prog.full(&u.ty, u.line))) {
+                return err(u.line, format!("unknown type {}", u.ty));
+            }
             if let Some(p) = s.params.iter().find(|p| !c.is_var(p, s.line)) {
                 return err(s.line, format!("the types of {name} are capital letters, such as T, or interfaces, and {p} is neither"));
             }
@@ -1066,6 +1073,9 @@ impl<'a> Checker<'a> {
         self.f = saved;
         self.types = outside;
         sig.map_err(|mut e| {
+            if let Some(at) = d.at.as_ref().filter(|a| (a.lines.0..=a.lines.1).contains(&e.line)) {
+                e = Error { line: at.line, msg: format!("{} (in the code of {})", e.msg, at.name), ..e };
+            }
             let made = types.iter().filter(|(n, t)| **t != Ty::Var(n.to_string()));
             made.for_each(|(n, t)| e.msg += &format!(" (where {n} is {t})"));
             e

@@ -320,6 +320,7 @@ const USAGE: &str = "usage: lume                       open the console
        lume build FILE [-o OUT]   create a standalone binary
        lume fmt [FILES...]        write them in the only style, or all those in this folder:
                                   [--check] only lists them, - goes from the input to the output
+       lume expand FILE           show the code that macros add to its structs
        lume touches FILE          list the functions that reach files, the network and so on
 
 in a project, which has a lume.toml:
@@ -451,7 +452,11 @@ fn main() {
             for file in files {
                 let name = file.strip_prefix(".").unwrap_or(&file).display().to_string();
                 let src = read(&name);
-                match fmt::format(&src) {
+                let done = fmt::file(&src, &file);
+                if let Ok((_, Some(why))) = &done {
+                    eprintln!("{name}: the comments with what its macros add stay as they are: {why}");
+                }
+                match done.map(|d| d.0) {
                     Ok(out) if out == src => {}
                     Ok(out) => {
                         println!("{name}");
@@ -468,6 +473,11 @@ fn main() {
             }
             if bad {
                 std::process::exit(1);
+            }
+        }
+        ["expand", file] => {
+            for (used, lines) in fmt::added(&read(file), Path::new(file), true).unwrap_or_else(|e| fail(format!("error: {file}: {e}"))) {
+                println!("# {used}\n{}\n", lines.join("\n"));
             }
         }
         ["check"] => {

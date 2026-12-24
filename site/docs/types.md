@@ -191,6 +191,44 @@ puts Song.title
 Song: name, year
 ```
 
+## Macros
+
+A macro has fields and methods for the structs that use it, with two words to fill in: one stands for a name, also inside of others such as `add_row`, and the other for a type. `Self` is the struct.
+
+```lume
+macro counted(row: Row)
+  row_count: Int = 0
+
+  def add_row(value: Row) -> Self
+    copy = self
+    copy.row_count += 1
+    copy
+  end
+end
+
+struct Coin
+  value: Int
+end
+
+struct Purse
+  counted coin: Coin
+  #=> coin_count: Int = 0
+  #=> def add_coin(value: Coin) -> Purse
+end
+
+puts Purse.new.add_coin(Coin.new(5))
+```
+
+```output
+Purse(coin_count: 1)
+```
+
+- `lume fmt` writes the lines with `#=>` and keeps them up to date, so whoever reads the struct, or looks for `add_coin`, finds it there. `lume fmt --check` fails if they are old.
+- `lume expand FILE` shows all the code.
+- They are only a template. Nothing runs while it compiles, and there are no conditions nor loops.
+- What the struct has of its own comes first, and an error is in the line that uses the macro.
+- Those of a package go with its name: `ar.has_many comments: Comment`.
+
 ## Types that each use decides
 
 A capital letter stands for any type.

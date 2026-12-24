@@ -358,6 +358,16 @@ pub struct Def {
     pub body: Option<Body>,
     /// The interface that it comes from, if its type includes one.
     pub from: Option<String>,
+    /// The macro that it comes from.
+    pub at: Option<At>,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct At {
+    /// Where the macro is used.
+    pub line: u32,
+    pub name: String,
+    /// The first and the last line of the macro.
+    pub lines: (u32, u32),
 }
 impl Def {
     /// Does it give the value of a parameter? See `default_key`.
@@ -375,6 +385,149 @@ pub struct StructDef {
     /// Only enums have them.
     pub variants: Vec<(String, Vec<(String, TypeAst)>)>,
     pub includes: Vec<Include>,
+    pub uses: Vec<Use>,
+}
+#[derive(Default)]
+struct Members {
+    fields: Vec<(String, TypeAst)>,
+    includes: Vec<Include>,
+    uses: Vec<Use>,
+}
+/// `ar.has_many comments: Comment`
+#[derive(Debug, Clone, PartialEq)]
+pub struct Use {
+    pub line: u32,
+    pub name: String,
+    pub word: String,
+    pub ty: String,
+    /// How many fields are written before it.
+    pub at: usize,
+}
+/// Fields and methods for the structs that use it, with two words to fill in, and `Self`.
+#[derive(Debug, Clone)]
+pub struct Macro {
+    pub line: u32,
+    last: u32,
+    pub name: String,
+    pub word: String,
+    pub ty: String,
+    toks: Vec<Token>,
+    /// Where each field starts and ends in `toks`, and each method without its body.
+    signatures: Vec<(usize, usize)>,
+    src: String,
+    /// What it has, to compare it with another.
+    pub members: String,
+}
+/// Names that start with this are complete: the file where they are does not change them.
+pub const WHOLE: char = ':';
+impl Macro {
+    /// `post`, and `post_id` or `add_post!` where the macro says `row_id` and `add_row!`.
+    fn word(&self, text: &str, word: &str) -> Option<String> {
+        let (name, mark) = text.split_at(text.trim_end_matches(['?', '!']).len());
+        let whole = format!("_{name}_").replace(&format!("_{}_", self.word), &format!("_{word}_"));
+        let new = format!("{}{mark}", &whole[1..whole.len() - 1]);
+        (new != text).then_some(new)
+    }
+    /// What follows the name of its type in `text`: `Row`, or `Row?`.
+    fn mark<'a>(&self, text: &'a str) -> Option<&'a str> {
+        text.strip_prefix(&self.ty).filter(|rest| ["", "?"].contains(rest))
+    }
+    /// The fields and the methods that `u` adds to `owner`, whose types are in `params`.
+    pub fn expand(&self, u: &Use, ty: &str, owner: &str, params: &[String]) -> Res<(Vec<(String, TypeAst)>, Vec<Def>)> {
+        let mut p = Parser::new(self.fill(&self.toks, &u.word, ty, owner, params), "");
+        let mut file = File::default();
+        let members = p.members(owner, &mut file)?;
+        file.defs.append(&mut p.defaults);
+        let at = At { line: u.line, name: u.name.clone(), lines: (self.line, self.last) };
+        file.defs.iter_mut().for_each(|d| d.at = Some(at.clone()));
+        Ok((members.fields, file.defs))
+    }
+    fn fill(&self, toks: &[Token], word: &str, ty: &str, owner: &str, params: &[String]) -> Vec<Token> {
+        let mut out = vec![];
+        for t in toks {
+            let mut add = |tok| out.push(Token { tok, ..t.clone() });
+            match &t.tok {
+                Tok::Ident(n) => add(Tok::Ident(self.word(n, word).unwrap_or(n.clone()))),
+                Tok::Const(n) if self.mark(n).is_some() => add(Tok::Const(format!("{WHOLE}{ty}{}", self.mark(n).unwrap()))),
+                Tok::Const(n) if n == "Self" => {
+                    add(Tok::Const(format!("{WHOLE}{owner}")));
+                    for (i, p) in params.iter().enumerate() {
+                        add(Tok::Op(if i == 0 { "[" } else { "," }));
+                        add(Tok::Const(p.clone()));
+                    }
+                    if !params.is_empty() {
+                        add(Tok::Op("]"));
+                    }
+                }
+                Tok::Str(parts) => add(Tok::Str(parts.iter().map(|p| match p {
+                    StrTok::Code(code) => StrTok::Code(self.fill(code, word, ty, owner, params)),
+                    lit => lit.clone(),
+                }).collect())),
+                other => add(other.clone()),
+            }
+        }
+        out
+    }
+    /// The source of what `u` adds to `owner`: only the first line of each part, or all of it.
+    /// `full` writes the other names as the file that uses the macro would.
+    pub fn show(&self, u: &Use, owner: &str, whole: bool, full: &dyn Fn(&Tok, bool) -> Option<String>) -> Vec<String> {
+        let c: Vec<char> = self.src.chars().collect();
+        let piece = |from: usize, to: usize| {
+            let (mut out, mut at) = (String::new(), self.toks[from].start);
+            for i in from..to {
+                let t = &self.toks[i];
+                if t.start < at {
+                    continue;
+                }
+                out.extend(&c[at..t.start]);
+                at = t.end;
+                let text: String = c[t.start..t.end].iter().collect();
+                // The name of a method, what follows a point and `name: value` are not those of the package.
+                let own = i > 0 && (self.toks[i - 1].tok == Tok::Op(".") || self.toks[i - 1].tok == Tok::Ident("def".into()));
+                let label = self.toks.get(i + 1).is_some_and(|n| n.tok == Tok::Op(":") && !n.space);
+                out += &match &t.tok {
+                    Tok::Ident(n) => self.word(n, &u.word).or(full(&t.tok, own || label)).unwrap_or(text),
+                    Tok::Const(n) if self.mark(n).is_some() => format!("{}{}", u.ty, self.mark(n).unwrap()),
+                    Tok::Const(n) if n == "Self" => owner.into(),
+                    Tok::Const(_) => full(&t.tok, own || label).unwrap_or(text),
+                    Tok::Str(_) => self.show_text(&text, u, owner),
+                    _ => text,
+                };
+            }
+            out
+        };
+        if !whole {
+            let one = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
+            return self.signatures.iter().map(|(a, b)| {
+                let method = *a > 0 && self.toks[a - 1].tok == Tok::Ident("def".into());
+                one(piece(a - usize::from(method), *b))
+            }).collect();
+        }
+        let first = self.toks.iter().position(|t| t.tok != Tok::Newline).unwrap_or(0);
+        // Without the `end` of the macro.
+        piece(first, self.toks.len() - 1).trim_end().lines().map(|l| l.strip_prefix("  ").unwrap_or(l).to_string()).collect()
+    }
+    /// The words inside of the `#{}` of a text.
+    fn show_text(&self, text: &str, u: &Use, owner: &str) -> String {
+        let (mut out, mut word, mut depth) = (String::new(), String::new(), 0);
+        let mut last = ' ';
+        for c in text.chars().chain(['\0']) {
+            if depth > 0 && (c.is_alphanumeric() || c == '_') {
+                word.push(c);
+                continue;
+            }
+            if !word.is_empty() {
+                let same = if word == self.ty { Some(u.ty.clone()) } else if word == "Self" { Some(owner.into()) } else { self.word(&word, &u.word) };
+                out += &same.unwrap_or(std::mem::take(&mut word));
+                word.clear();
+            }
+            depth += i32::from(c == '{' && (depth > 0 || last == '#')) - i32::from(c == '}' && depth > 0);
+            last = c;
+            out.push(c);
+        }
+        out.pop();
+        out
+    }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Include {
@@ -396,6 +549,7 @@ pub struct File {
     pub interfaces: Vec<(u32, String)>,
     /// The interfaces that include Record.
     pub records: Vec<String>,
+    pub macros: Vec<Macro>,
     pub defs: Vec<Def>,
     pub main: Body,
     pub requires: Vec<(u32, String)>,
@@ -456,6 +610,8 @@ pub struct Parser {
     pos: usize,
     /// The functions that give the values of parameters and fields without one.
     defaults: Vec<Def>,
+    /// Where each field and method starts and ends, without its body, for macros.
+    signatures: Vec<(usize, usize)>,
     /// In `test name do`, the block is for `test`.
     command: bool,
     /// The folder of the file, where its templates are looked for.
@@ -494,6 +650,10 @@ pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
         } else if p.is_kw("interface") && matches!(p.peek2(), Tok::Const(_)) {
             p.next();
             p.interface(&mut file)?;
+        } else if p.is_kw("macro") && matches!(p.peek2(), Tok::Ident(_)) {
+            p.next();
+            let m = p.macro_def(src)?;
+            file.macros.push(m);
         } else if p.kw("def") {
             let d = p.def(None)?;
             file.defs.push(d);
@@ -546,13 +706,13 @@ pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token
     (p.toks, p.pos) = (body, 0);
     let body = Some(p.body(&["end"])?);
     let mut defs = p.defaults;
-    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body, from: None });
+    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body, from: None, at: None });
     Ok(File { defs, templates: p.templates, ..Default::default() })
 }
 
 impl Parser {
     fn new(toks: Vec<Token>, dir: &str) -> Parser {
-        Parser { toks, pos: 0, defaults: vec![], command: false, dir: dir.into(), templates: vec![] }
+        Parser { toks, pos: 0, defaults: vec![], signatures: vec![], command: false, dir: dir.into(), templates: vec![] }
     }
     /// The name of the function that `render "show"` calls, which is that of a file.
     fn render(&mut self, line: u32, name: String, args: &mut Vec<(Option<String>, Expr)>) -> Res<String> {
@@ -699,7 +859,7 @@ impl Parser {
         if variants.is_empty() {
             return err(line, format!("enum {name} needs at least one variant"));
         }
-        Ok(StructDef { line, name, params, fields: vec![], variants, includes })
+        Ok(StructDef { line, name, params, fields: vec![], variants, includes, uses: vec![] })
     }
     fn case(&mut self) -> Res<Kind> {
         let subject = self.expr()?;
@@ -782,32 +942,79 @@ impl Parser {
         let Tok::Const(name) = self.peek().clone() else { return self.unexpected("a struct name") };
         self.next();
         let params = self.type_params()?;
-        let (mut fields, mut includes) = (vec![], vec![]);
+        let Members { fields, includes, uses } = self.members(&name, file)?;
+        file.structs.push(StructDef { line, name, params, fields, variants: vec![], includes, uses });
+        Ok(())
+    }
+    /// What a struct has, up to its end. The methods go to `file`.
+    fn members(&mut self, name: &str, file: &mut File) -> Res<Members> {
+        let mut out = Members::default();
         loop {
             self.newlines();
             if self.kw("end") {
-                break;
+                return Ok(out);
             }
-            if self.include(&mut includes)? {
+            if self.include(&mut out.includes)? || self.use_macro(&mut out)? {
                 continue;
             }
             if self.kw("def") {
-                let d = self.def(Some(name.clone()))?;
+                let d = self.def(Some(name.into()))?;
                 file.defs.push(d);
             } else {
+                let start = self.pos;
                 let field = self.ident("a field, a method or 'end'")?;
                 self.expect(":")?;
                 let ty = self.type_ast()?;
-                self.default(&name, &field, &ty)?;
-                if fields.iter().any(|(n, _)| *n == field) {
+                self.default(name, &field, &ty)?;
+                self.signatures.push((start, self.pos));
+                if out.fields.iter().any(|(n, _)| *n == field) {
                     return err(self.line(), format!("duplicate field '{field}'"));
                 }
-                fields.push((field, ty));
+                out.fields.push((field, ty));
             }
             self.end_of_statement()?;
         }
-        file.structs.push(StructDef { line, name, params, fields, variants: vec![], includes });
-        Ok(())
+    }
+    /// `ar.has_many comments: Comment` in a struct.
+    fn use_macro(&mut self, to: &mut Members) -> Res<bool> {
+        let (Tok::Ident(first), Tok::Ident(_) | Tok::Op(".")) = (self.peek().clone(), self.peek2()) else { return Ok(false) };
+        if KEYWORDS.contains(&first.as_str()) {
+            return Ok(false);
+        }
+        let line = self.line();
+        self.next();
+        let name = if self.op(".") { format!("{first}.{}", self.ident("the name of a macro")?) } else { first };
+        let word = self.ident("a name, as in has_many comments: Comment")?;
+        self.expect(":")?;
+        let TypeAst::Name(ty) = self.type_ast()? else { return err(line, format!("{name} needs the name of a struct, as in {name} {word}: Comment")) };
+        to.uses.push(Use { line, name, word, ty, at: to.fields.len() });
+        self.end_of_statement()?;
+        Ok(true)
+    }
+    /// `macro has_many(rows: Row)`, and what it adds to a struct.
+    fn macro_def(&mut self, src: &str) -> Res<Macro> {
+        let line = self.line();
+        let name = self.ident("a name for the macro")?;
+        self.expect("(")?;
+        let word = self.ident("a word that stands for a name, as in macro has_many(rows: Row)")?;
+        self.expect(":")?;
+        let ty = self.constant("a word that stands for a type, as in macro has_many(rows: Row)")?;
+        self.expect(")")?;
+        self.end_of_statement()?;
+        let (start, known) = (self.pos, (self.defaults.len(), self.signatures.len()));
+        let mut inside = File::default();
+        let members = self.members("Self", &mut inside)?;
+        if let Some(line) = members.includes.first().map(|i| i.line).or(members.uses.first().map(|u| u.line)) {
+            return err(line, "a macro only has fields and methods");
+        }
+        if self.templates.iter().any(|t| t.0 >= line) {
+            return err(line, "a macro cannot use templates");
+        }
+        inside.defs.extend(self.defaults.drain(known.0..));
+        let signatures = self.signatures.drain(known.1..).map(|(a, b)| (a - start, b - start)).collect();
+        let toks = self.toks[start..self.pos].to_vec();
+        let last = self.toks[self.pos - 1].line;
+        Ok(Macro { line, last, name, word, ty, toks, signatures, src: src.into(), members: format!("{:?} {:?}", members.fields, inside.defs) })
     }
     /// `include Priced`. It can also be the name of a field.
     fn include(&mut self, to: &mut Vec<Include>) -> Res<bool> {
@@ -827,7 +1034,7 @@ impl Parser {
         if self.op("=") {
             self.newlines();
             let body = Some(vec![self.expr()?]);
-            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body, from: None });
+            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body, from: None, at: None });
         }
         Ok(())
     }
@@ -915,7 +1122,9 @@ impl Parser {
         Ok(())
     }
     fn def(&mut self, owner: Option<String>) -> Res<Def> {
+        let start = self.pos;
         let mut d = self.signature(owner)?;
+        self.signatures.push((start, self.pos));
         self.end_of_statement()?;
         d.body = Some(self.body(&["end"])?);
         self.next();
@@ -935,7 +1144,7 @@ impl Parser {
         let of = method_key(owner.as_deref(), on_type, &name);
         let params = if self.op("(") { self.params(&of)? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
-        Ok(Def { line, name, owner, on_type, params, ret, body: None, from: None })
+        Ok(Def { line, name, owner, on_type, params, ret, body: None, from: None, at: None })
     }
     /// `Int, String -> Bool`
     fn arrow(&mut self) -> Res<(Vec<TypeAst>, Box<TypeAst>)> {

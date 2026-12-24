@@ -276,3 +276,10 @@ enum E\nA\nend\nputs E.fields~line 4: E is not a struct, so it has no fields
 struct A\nf: Bytes\nend\nputs A.new("a".bytes).to_row~line 4: Bytes cannot be written in a row
 def f(x: [T])\nputs T.fields\nend\nf([1])~T is not a struct, so it has no fields
 puts 3.to_row~Int has no method 'to_row'
+struct A\nhas_many bs: B\nend~line 2: unknown macro 'has_many': a field needs its type, as in bs: Int
+macro many(rows: Row)\ndef rows -> [Row]\n[]\nend\nend\nstruct A\nmany bs: B\nend~line 7: unknown type B
+macro many(rows: Row)\ndef rows -> [Row]\n[]\nend\nend\nstruct A\nmany bs: [Int]\nend~line 7: many needs the name of a struct
+macro m(row: Row)\ndef row -> Int\nRow.nope\nend\nend\nstruct B\nend\nstruct A\nm b: B\nend~line 9: B has no function 'nope' (in the code of m)
+macro m(row: Row)\nputs 1\nend~line 2: 
+macro m(row: Row)\ninclude Record\nend~line 2: a macro only has fields and methods
+macro m\nend~line 1: expected '('

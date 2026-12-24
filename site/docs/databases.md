@@ -73,7 +73,7 @@ One inside of another only undoes what is its own.
 
 ## Models
 
-The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record: with `include ar.Model`, a struct has `Post.all`, `Post.find(3)`, `post.save` and `post.comments`.
+The package [ar](https://github.com/ceritium/lume/tree/main/packages/ar) is Active Record: with `include ar.Model`, a struct has `Post.all`, `Post.find(3)` and `post.save`, and with `ar.has_many comments: Comment`, `post.comments`.
 
 ## The fields of a struct
 
