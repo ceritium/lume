@@ -68,6 +68,12 @@ Types that share methods `include` an interface that has them written. It is a c
 
 An interface is one known type in each call, so calling its methods costs nothing more. **It costs** that a list cannot mix types with the same interface: for that there is an enum.
 
+## Macros that you can read
+
+Some lines repeat in every struct, such as those of a relation between two tables. A macro writes them, but it is only a template with two words to fill in: it cannot run anything while the program compiles. And `lume fmt` writes in the struct what each one adds, because code that is nowhere cannot be found, neither by a person nor by an agent.
+
+**It costs** those comments in each struct, and that what needs a condition or a loop has to be a function, or code that you write.
+
 ## Blocks are part of the call
 
 A block goes with a call and cannot be kept in a variable. So it can change the variables around it without them living longer than their function, and it needs no memory of its own.

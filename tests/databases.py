@@ -115,7 +115,7 @@ try:
             sys.exit(f"packages/web with PostgreSQL: {models.stdout}{models.stderr}")
         subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", "records"], check=True)
         records = subprocess.run([LUME, "test", "tests/model.lume"], cwd="../packages/ar", env=dict(os.environ, DATABASE_URL=f"postgres://lume@/records?host={tmp}"), capture_output=True, text=True)
-        if records.returncode or "4 passed" not in records.stdout:
+        if records.returncode or "5 passed" not in records.stdout:
             sys.exit(f"packages/ar with PostgreSQL: {records.stdout}{records.stderr}")
         # And a site that packages/web generates.
         web = os.path.abspath("../packages/web")

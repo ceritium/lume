@@ -1,5 +1,6 @@
 # Rows of a table as values of a struct that know how to save themselves. See README.md.
 require "./many"
+require "./relations"
 require "./table"
 import sql
 

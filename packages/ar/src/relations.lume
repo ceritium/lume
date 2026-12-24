@@ -1,0 +1,31 @@
+# What one table has to do with another, in a line of each struct. `lume fmt` writes below it
+# what it adds.
+
+# The rows of another table whose column says this one: `ar.has_many comments: Comment` in a
+# Post, for the comments with its id in `post_id`.
+macro has_many(rows: Row)
+  def rows -> Many[Row]
+    Row.many(key_of(Self.name), id)
+  end
+end
+
+# The only one, or nil: `ar.has_one profile: Profile` in a User.
+macro has_one(row: Row)
+  def row -> Row?
+    Row.many(key_of(Self.name), id).first
+  end
+end
+
+# A column with the id of a row of another table: `ar.belongs_to post: Post` in a Comment.
+macro belongs_to(row: Row)
+  row_id: Int = 0
+
+  def row -> Row?
+    Row.find(row_id)
+  end
+end
+
+# The column that says which Post something belongs to: post_id
+def key_of(name: String) -> String
+  "#{snake(name)}_id"
+end

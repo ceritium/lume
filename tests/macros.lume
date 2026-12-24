@@ -1,0 +1,65 @@
+# Fields and methods for the structs that use it.
+macro counted(thing: Thing)
+  thing_count: Int = 0
+  last_thing: Thing? = nil
+
+  def add_thing!(value: Thing, times: Int = 1)
+    self.thing_count += times
+    self.last_thing = value
+  end
+
+  def thing? -> Bool
+    thing_count > 0
+  end
+
+  def thing_text -> String
+    "#{Self.name} #{thing_count} #{label(Thing.name)}"
+  end
+
+  def self.with_thing(value: Thing) -> Self
+    Self.new(thing_count: 1, last_thing: value)
+  end
+end
+
+def label(name: String) -> String
+  "of #{name}"
+end
+
+struct Coin
+  value: Int
+end
+
+struct Purse
+  name: String = "mine"
+  counted coin: Coin
+  #=> coin_count: Int = 0
+  #=> last_coin: Coin? = nil
+  #=> def add_coin!(value: Coin, times: Int = 1)
+  #=> def coin? -> Bool
+  #=> def coin_text -> String
+  #=> def self.with_coin(value: Coin) -> Purse
+  color: String = "red"
+end
+
+struct Drawer
+  counted coin: Coin
+  #=> coin_count: Int = 0
+  #=> last_coin: Coin? = nil
+  #=> def add_coin!(value: Coin, times: Int = 1)
+  #=> def coin? -> Bool
+  #=> def self.with_coin(value: Coin) -> Drawer
+
+  # Its own comes first.
+  def coin_text -> String
+    "a drawer"
+  end
+end
+
+# This is a name like any other in the rest of the program.
+macro = 3
+purse = Purse.new
+puts purse, purse.coin?
+purse.add_coin!(Coin.new(5))
+purse.add_coin!(Coin.new(7), times: 2)
+puts purse, purse.coin?, purse.coin_text
+puts Drawer.with_coin(Coin.new(1)), Drawer.new.coin_text, macro
