@@ -290,4 +290,28 @@ if os.path.exists(f"{tmp}/home/packages/{[d for d in os.listdir(tmp + '/home/pac
     sys.exit("a package in a folder brings the rest of its repository")
 for folder in ("../x", "", "/x", "-x", "a/../b"):
     expect(f"folder {folder}", lume("add", "base", "--git", f"{url('many.git')}#{folder}", cwd="user", ok=False), "has to end with the folder of a package")
+
+# A package can need a newer Lume: those versions are left out.
+this = run(LUME, "--version", cwd=".").split()[1]
+expect("version of a new project", read("user/lume.toml"), f'lume = "{this}"')
+def needs(version, lume):
+    write("fresh/lume.toml", f'[package]\nname = "fresh"\nversion = "{version}"\nlume = "{lume}"\n')
+    write("fresh/src/lib.lume", f'def version -> String\n  "{version}"\nend\n')
+    commit("fresh")
+    run("git", "tag", f"v{version}", cwd="fresh")
+needs("0.2.0", "99.0.0")
+lume("new", "old", cwd=".")
+add = ("add", "fresh", "--git", url("fresh"))
+expect("all need a newer one", lume(*add, cwd="old", ok=False), f"fresh 0.2.0 needs Lume 99.0.0, and this is {this}: update Lume")
+needs("0.1.0", "0.1.0")
+expect("the newest that works", lume(*add, cwd="old"), f"fresh 0.2.0 needs Lume 99.0.0, and this is {this}: using fresh 0.1.0")
+write("old/lume.toml", read("old/lume.toml").replace('version = "0.1"', 'version = "*"'))
+if (said := lume("update", cwd="old")).count("needs Lume") != 1:
+    sys.exit(f"it says it once:\n{said}")
+write("old/lume.lock", read("old/lume.lock").replace("0.1.0", "0.2.0").replace(run("git", "rev-parse", "v0.1.0", cwd="fresh").strip(), run("git", "rev-parse", "v0.2.0", cwd="fresh").strip()))
+expect("the lock needs a newer one", lume("run", cwd="old", ok=False), "or try lume update fresh")
+lume("update", "fresh", cwd="old")
+lume("run", cwd="old")
+write("old/lume.toml", read("old/lume.toml").replace(f'lume = "{this}"', 'lume = "99.0.0"'))
+expect("the project needs a newer one", lume("run", cwd="old", ok=False), f"old 0.1.0 needs Lume 99.0.0, and this is {this}: update Lume\n")
 shutil.rmtree(tmp)
