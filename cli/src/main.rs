@@ -8,6 +8,7 @@ mod natives;
 mod package;
 mod program;
 mod syntax;
+mod touches;
 
 use check::*;
 use codegen::*;
@@ -317,6 +318,7 @@ const USAGE: &str = "usage: lume                       open the console
        lume build FILE [-o OUT]   create a standalone binary
        lume fmt [FILES...]        write them in the only style, or all those in this folder:
                                   [--check] only lists them, - goes from the input to the output
+       lume touches FILE          list the functions that reach files, the network and so on
 
 in a project, which has a lume.toml:
        lume new NAME [--lib]      create one, for a program or a library
@@ -325,6 +327,7 @@ in a project, which has a lume.toml:
        lume build                 create build/NAME
        lume test [FILE]           run the tests in the folder tests
        lume check                 look for errors without running
+       lume touches               what its functions and its packages reach outside of it
        lume add NAME              use a package: [--version 1.2] [--as OTHER_NAME] [--git URL | --path DIR]
        lume exec NAME [ARGS...]   run the command that a package brings
        lume remove NAME           stop using it
@@ -468,6 +471,13 @@ fn main() {
         ["check"] => {
             let (m, files) = entries();
             files.iter().for_each(|file| check(&m, file));
+        }
+        ["touches", file] => touches::show(Path::new(file), &read(file), Loader::new(packages(&folder(file)))).unwrap_or_else(|e| fail(e)),
+        ["touches"] => {
+            let (m, files) = entries();
+            for file in files {
+                touches::show(&file, &read(&file.display().to_string()), Loader::new(packages(&m.dir))).unwrap_or_else(|e| fail(e));
+            }
         }
         ["new", name] => done(package::new(name, false)),
         ["new", name, "--lib"] | ["new", "--lib", name] => done(package::new(name, true)),
