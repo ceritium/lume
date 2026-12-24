@@ -50,7 +50,8 @@ def serve(tls):
     threading.Thread(target=loop, daemon=True).start()
     return listener.getsockname()[1]
 plain, secure = serve(False), serve(True)
-closed = socket.create_server(("127.0.0.1", 0)); free = closed.getsockname()[1]; closed.close()
+# Nothing listens there, and no other test can take it, as it happens with those that are free.
+free = 1
 with open("net.lume", "w") as f:
     f.write('''import net
 plain = arguments[0].to_i || 0
@@ -60,7 +61,7 @@ def try(what: String, &block: -> String)
   begin
     puts "#{what}: #{yield}"
   rescue => e
-    puts "#{what}: error #{e.replace(arguments[1], "PORT").replace(arguments[2], "PORT")}"
+    puts "#{what}: error #{e.replace(":#{arguments[1]}", ":PORT").replace(":#{arguments[2]}", ":PORT")}"
   end
 end
 def ask(c: net.Connection, text: String) -> String

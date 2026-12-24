@@ -15,8 +15,19 @@ const STEP: Duration = Duration::from_millis(10);
 /// it starts, to end all of them. But then Ctrl+C in a terminal does not reach them.
 static GROUPS: [AtomicI32; 256] = [const { AtomicI32::new(0) }; 256];
 
+/// Programs that are starting, which are not in `GROUPS` yet, and the signal that came meanwhile.
+static STARTING: AtomicI32 = AtomicI32::new(0);
+static WAITING: AtomicI32 = AtomicI32::new(0);
+
 extern "C" fn pass_on(signal: libc::c_int) {
-    for group in GROUPS.iter().map(|g| g.load(Ordering::Relaxed)).filter(|g| *g > 0) {
+    // First this and then the question, in the opposite order as `start`: one of both sees the other.
+    WAITING.store(signal, Ordering::SeqCst);
+    if STARTING.load(Ordering::SeqCst) == 0 {
+        end_all(signal);
+    }
+}
+fn end_all(signal: libc::c_int) {
+    for group in GROUPS.iter().map(|g| g.load(Ordering::SeqCst)).filter(|g| *g > 0) {
         unsafe { libc::kill(-group, signal) };
     }
     unsafe {
@@ -40,7 +51,7 @@ struct Group(i32);
 impl Group {
     fn new(id: u32) -> Self {
         let id = id as i32;
-        let _ = GROUPS.iter().find(|g| g.compare_exchange(0, id, Ordering::Relaxed, Ordering::Relaxed).is_ok());
+        let _ = GROUPS.iter().find(|g| g.compare_exchange(0, id, Ordering::SeqCst, Ordering::Relaxed).is_ok());
         Group(id)
     }
 }
@@ -48,6 +59,21 @@ impl Drop for Group {
     fn drop(&mut self) {
         let _ = GROUPS.iter().find(|g| g.compare_exchange(self.0, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok());
     }
+}
+
+fn start(command: &mut Command) -> std::io::Result<(Child, Group)> {
+    STARTING.fetch_add(1, Ordering::SeqCst);
+    let started = command.spawn().map(|child| {
+        let group = Group::new(child.id());
+        (child, group)
+    });
+    if STARTING.fetch_sub(1, Ordering::SeqCst) == 1 {
+        match WAITING.load(Ordering::SeqCst) {
+            0 => {}
+            signal => end_all(signal),
+        }
+    }
+    started
 }
 
 pub(crate) struct Done {
@@ -105,11 +131,10 @@ pub(crate) fn run(command: &[&str], input: &str, folder: &str, timeout: f64) -> 
         command.current_dir(folder);
     }
     pass_signals_on();
-    let mut child = command.spawn().map_err(|e| match e.kind() {
+    let (mut child, group) = start(&mut command).map_err(|e| match e.kind() {
         ErrorKind::NotFound => format!("{name}: there is no such program"),
         _ => format!("{name}: {e}"),
     })?;
-    let group = Group::new(child.id());
     let pipes = [read(child.stdout.take().unwrap()), read(child.stderr.take().unwrap())];
     let (mut stdin, input) = (child.stdin.take().unwrap(), input.to_string());
     std::thread::spawn(move || {
