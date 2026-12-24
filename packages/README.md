@@ -8,20 +8,17 @@
 To add yours, publish a version with `lume publish` and open a pull request with
 its file. Names are given in order of arrival. New versions need no changes here.
 
-## web
+## Those of this repository
 
-Its code is here, in `packages/web`, so that it changes together with the language. To publish
-a version, change it in its `lume.toml`, merge, and from the root of an updated `main`:
-
-    packages/publish-web
-
-## Others
-
-They live in this repository, each with its own versions, such as the tag `ar-v0.1.0`. To publish
-one, change its version, merge, and from its folder in an updated `main`:
+Their code is here, so that it changes together with the language, and each one has its own
+versions, such as the tag `ar-v0.1.0`. To publish one, change its version, merge, and from its
+folder in an updated `main`:
 
     lume publish
 
+If it needs something new of Lume, publish that Lume first and write it in its `lume = "0.1.3"`.
+
+- `packages/web` is a small web framework.
 - `packages/ar` saves structs as rows of a database, as Active Record.
 - `packages/mail` sends emails.
 - `packages/ftp` reads and writes files in an FTP server, with TLS.
