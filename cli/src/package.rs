@@ -98,7 +98,13 @@ pub struct Manifest {
     pub dir: PathBuf,
     pub name: String,
     version: Version,
+    /// The first Lume that it works with.
+    lume: Option<Version>,
     dependencies: BTreeMap<String, Dependency>,
+}
+/// The version of this program.
+fn this_lume() -> Version {
+    Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
 }
 /// Names are used in code, so they have to be valid there.
 fn check_name(name: &str) -> Res<()> {
@@ -147,6 +153,7 @@ impl Manifest {
         check_name(&name)?;
         let version = get("version")?;
         let version = Version::parse(version).ok_or(format!("'{version}' is not a version such as 1.2.3"))?;
+        let lume = package.get("lume").map(|v| v.as_str().and_then(Version::parse).ok_or("lume needs a version such as \"1.2.3\""));
         let mut dependencies = BTreeMap::new();
         for (name, v) in table.get("dependencies").and_then(|d| d.as_table()).into_iter().flatten() {
             check_name(name)?;
@@ -168,7 +175,7 @@ impl Manifest {
             check_name(&package)?;
             dependencies.insert(name.clone(), Dependency { package, wanted, source });
         }
-        Ok(Manifest { dir: dir.into(), name, version, dependencies })
+        Ok(Manifest { dir: dir.into(), name, version, lume: lume.transpose().map_err(String::from)?, dependencies })
     }
     /// The project that `from` is in, if any.
     pub fn find(from: &Path) -> Res<Option<Manifest>> {
@@ -301,6 +308,15 @@ impl Fetcher {
         out.sort();
         Ok(out)
     }
+    /// The Lume that a version needs, if it is newer than this one.
+    fn needs(&mut self, url: &str, commit: &str) -> Res<Option<Version>> {
+        let dir = self.repository(url, "+refs/tags/*:refs/tags/*")?;
+        let folder = split_folder(url).1.map_or(String::new(), |f| format!("{f}/"));
+        // Whatever is wrong with it is an error only if someone uses this version.
+        let table: toml::Table = git(&dir, &["show", &format!("{commit}:{folder}{MANIFEST}")]).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
+        let lume = table.get("package").and_then(|p| p.get("lume")).and_then(|v| v.as_str()).and_then(Version::parse);
+        Ok(lume.filter(|v| *v > this_lume()))
+    }
     /// The folder with the files of a package.
     fn files(&mut self, (name, version): &Id, p: &Locked) -> Res<PathBuf> {
         let dir = self.home.join("packages").join(format!("{name}-{version}-{}", p.commit));
@@ -387,6 +403,10 @@ fn resolve(root: &Manifest, update: Option<&[String]>) -> Res<Packages> {
         while let Some((id, manifest)) = queue.pop_front() {
             if found.contains_key(&id) {
                 continue;
+            }
+            if let Some(lume) = manifest.lume.filter(|v| *v > this_lume()) {
+                let or = if chosen.contains_key(&id) { format!(", or try lume update {}", manifest.name) } else { String::new() };
+                return Err(format!("{} {} needs Lume {lume}, and this is {}: update Lume{or}", manifest.name, manifest.version, this_lume()));
             }
             let mut names = BTreeMap::new();
             for (alias, Dependency { package, wanted, source }) in &manifest.dependencies {
@@ -499,12 +519,26 @@ fn choose(
             continue;
         }
         let versions = fetcher.versions(&place)?;
-        let Some((version, commit)) = versions.iter().rev().find(|v| group.iter().all(|w| w.wanted.accepts(v.0))) else {
+        let (mut found, mut newer) = (None, None);
+        for (v, commit) in versions.iter().rev().filter(|v| group.iter().all(|w| w.wanted.accepts(v.0))) {
+            let Some(lume) = fetcher.needs(&place, commit)? else {
+                found = Some((v, commit));
+                break;
+            };
+            newer.get_or_insert(format!("{name} {v} needs Lume {lume}, and this is {}", this_lume()));
+        }
+        if let (Some(why), None) = (&newer, found) {
+            return Err(format!("{why}: update Lume"));
+        }
+        let Some((version, commit)) = found else {
             let who: Vec<String> = group.iter().map(|w| format!("{} wants {}", w.by, w.wanted.text)).collect();
             let there: Vec<String> = versions.iter().map(|v| v.0.to_string()).collect();
             let there = if there.is_empty() { "none, which are tags such as v1.0.0".into() } else { there.join(", ") };
             return Err(format!("no version of {name} fits: {}. There are: {there}", who.join(", ")));
         };
+        if let Some(why) = newer.filter(|why| fetcher.fetched.insert(why.clone())) {
+            eprintln!("{why}: using {name} {version}");
+        }
         next.insert((name.clone(), *version), Locked { git: place.clone(), commit: commit.clone() });
     }
     Ok(())
@@ -547,7 +581,7 @@ pub fn command(name: &str) -> Res<(Packages, PathBuf)> {
         check_name(name)?;
         let any = Dependency { package: name.into(), wanted: Wanted::parse("*")?, source: Source::Index };
         // Without a name, it leaves no lock.
-        let nobody = Manifest { dir: home()?, name: String::new(), version: Version(0, 0, 0), dependencies: BTreeMap::from([(name.into(), any)]) };
+        let nobody = Manifest { dir: home()?, name: String::new(), version: Version(0, 0, 0), lume: None, dependencies: BTreeMap::from([(name.into(), any)]) };
         resolve(&nobody, Some(&[]))?
     };
     let package = packages[&packages[""].dependencies[name]].clone();
@@ -590,7 +624,7 @@ pub fn new(name: &str, lib: bool) -> Res<()> {
             .and_then(|_| std::fs::write(&path, text))
             .map_err(|e| format!("cannot write {}: {e}", path.display()))
     };
-    write(MANIFEST, &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n"))?;
+    write(MANIFEST, &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nlume = \"{}\"\n\n[dependencies]\n", this_lume()))?;
     write(&format!("src/{file}"), code)?;
     if lib {
         let test = format!("import {name}\n\ntest \"says hello\" do\n  assert {name}.hello(\"Ana\") == \"Hello Ana\"\nend\n");
@@ -786,5 +820,7 @@ mod tests {
         for bad in ["B = \"1\"", "http = \"1\"", "end = \"1\"", "b = { gti = \"https://x\" }", "b = { git = \"ext::sh -c x\" }", "b = { git = \"--upload-pack=x\" }"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+        let lume = |v: &str| Manifest::parse(&format!("[package]\nname=\"a\"\nversion=\"1.0.0\"\nlume={v}"), Path::new("/x")).map(|m| m.lume);
+        assert!(lume("\"0.1.3\"") == Ok(Some(Version(0, 1, 3))) && lume("\"0.1\"").is_err() && lume("1").is_err());
     }
 }

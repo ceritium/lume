@@ -48,6 +48,8 @@ lume exec web new blog
 
 In a project that uses the package, it is the command of that same version. Anywhere else, of the newest one.
 
+`lume = "0.1.3"` in the `[package]` of its `lume.toml` is the first version of Lume that it works with, and `lume new` writes yours. `lume add` and `lume exec` leave out the versions of a package that need a newer Lume.
+
 `lume add web`, only with the name, looks in the [index](https://github.com/ceritium/lume/tree/main/packages).
 
 A repository can have several packages, each in its folder: `https://github.com/you/many#packages/greet`. `lume publish` in that folder pushes the tag `greet-v0.1.0`.
