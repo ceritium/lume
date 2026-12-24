@@ -117,11 +117,14 @@ impl Stream {
         }
         Ok(())
     }
-    /// Says that nothing else will be sent.
+    /// Says that nothing else will be sent, and waits until the server closes too. If
+    /// something that it sent was not read, Linux drops what it still has to receive.
     fn bye(&mut self) {
         if let Stream::Secure(s) = self {
             s.conn.send_close_notify();
             let _ = s.conn.complete_io(&mut s.sock);
+            let _ = s.sock.stream.shutdown(std::net::Shutdown::Write);
+            while s.sock.read(&mut [0; 4096]).is_ok_and(|n| n > 0) {}
         }
     }
     /// Whether the server has not closed it, nor sent what nobody asked for.
