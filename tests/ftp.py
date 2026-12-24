@@ -1,5 +1,5 @@
 """The package `ftp` with a server: with TLS, without it, and with the older commands."""
-import os, socket, ssl, subprocess, sys, tempfile, threading
+import os, socket, ssl, subprocess, sys, tempfile, threading, time
 root = os.path.abspath("..")
 lume = root + "/target/release/lume"
 tmp = tempfile.TemporaryDirectory(prefix="lume-ftp-")
@@ -26,6 +26,8 @@ def talk(s, offers, modern, files):
             c = context.wrap_socket(c, server_side=True)
         got = b""
         if data is None:
+            # What TLS sent after its start is not read by then, and closing must not lose the file.
+            time.sleep(0.2)
             while part := c.recv(65536):
                 got += part
         else:

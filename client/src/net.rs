@@ -112,7 +112,7 @@ lume_runtime::natives! {
         // Without this, a server with TLS cannot know that it is the end.
         if let Some(mut s) = old.as_ref().and_then(|s| s.try_lock().ok()).and_then(|mut s| s.take()) {
             s.get_mut().wire().until = Instant::now() + Duration::from_secs(1);
-            s.get_mut().bye();
+            waiting(|| s.get_mut().bye());
         }
         0
     }
