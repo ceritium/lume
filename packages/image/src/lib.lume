@@ -1,0 +1,233 @@
+# Reads, changes and writes images, in PNG and JPEG.
+require "./jpeg"
+require "./png"
+
+# A pixel is a number, 0xRRGGBBAA. Those with 00 at the end are transparent.
+struct Image
+  width: Int
+  height: Int
+  # Row by row from the top.
+  pixels: [Int]
+
+  # Outside of the image there is nothing, which is transparent.
+  def at(x: Int, y: Int) -> Int
+    if x >= 0 && y >= 0 && x < width && y < height then pixels[y * width + x] else 0 end
+  end
+
+  def opaque? -> Bool
+    pixels.all? { |p| p.bit_and(255) == 255 }
+  end
+
+  # Exactly that size, so it can change its shape. Smaller ones have the average of the
+  # pixels that each one covers.
+  def resize(to_width: Int, to_height: Int) -> Image
+    raise "an image needs a width and a height" if to_width < 1 || to_height < 1
+    return self if to_width == width && to_height == height
+    narrow = Image.new(to_width, height, scale(pixels, width, height, to_width))
+    turned = narrow.transpose
+    Image.new(to_height, to_width, scale(turned.pixels, height, to_width, to_height)).transpose
+  end
+
+  # The largest that fits there with its shape. It never grows.
+  def fit(max_width: Int, max_height: Int) -> Image
+    return self if width <= max_width && height <= max_height
+    if width * max_height > height * max_width
+      resize(max_width, at_least_1(height * max_width / width))
+    else
+      resize(at_least_1(width * max_height / height), max_height)
+    end
+  end
+
+  # Fills that size with its shape, and cuts what does not fit, the same on both sides.
+  def cover(to_width: Int, to_height: Int) -> Image
+    big = if width * to_height > height * to_width
+      resize(at_least_1(width * to_height / height), to_height)
+    else
+      resize(to_width, at_least_1(height * to_width / width))
+    end
+    big.crop((big.width - to_width) / 2, (big.height - to_height) / 2, to_width, to_height)
+  end
+
+  def crop(x: Int, y: Int, to_width: Int, to_height: Int) -> Image
+    raise "an image needs a width and a height" if to_width < 1 || to_height < 1
+    if x < 0 || y < 0 || x + to_width > width || y + to_height > height
+      raise "this part is out of the image, which has #{width}x#{height}"
+    end
+    out: [Int] = []
+    to_height.times do |row|
+      start = (y + row) * width + x
+      to_width.times { |i| out.push!(pixels[start + i]) }
+    end
+    Image.new(to_width, to_height, out)
+  end
+
+  # Rows in place of columns.
+  def transpose -> Image
+    out: [Int] = []
+    width.times do |x|
+      i = x
+      height.times do |_|
+        out.push!(pixels[i])
+        i += width
+      end
+    end
+    Image.new(height, width, out)
+  end
+
+  # As in a mirror.
+  def flip -> Image
+    out: [Int] = []
+    height.times do |y|
+      last = (y + 1) * width - 1
+      width.times { |x| out.push!(pixels[last - x]) }
+    end
+    Image.new(width, height, out)
+  end
+
+  # A quarter of a turn, as a clock.
+  def rotate -> Image
+    turned = Image.new(width, height, pixels)
+    upside_down(turned).transpose
+  end
+
+  def gray -> Image
+    map { |p| rgb(light(p), light(p), light(p), p.bit_and(255)) }
+  end
+
+  def map(&block: Int -> Int) -> Image
+    Image.new(width, height, pixels.map { |p| yield p })
+  end
+
+  # Puts another one on top, from that place. What does not fit is lost.
+  def draw(other: Image, x: Int, y: Int) -> Image
+    out = pixels
+    other.height.times do |row|
+      other.width.times do |column|
+        to_x = x + column
+        to_y = y + row
+        if to_x >= 0 && to_y >= 0 && to_x < width && to_y < height
+          i = to_y * width + to_x
+          out[i] = blend(out[i], other.pixels[row * other.width + column])
+        end
+      end
+    end
+    Image.new(width, height, out)
+  end
+
+  def to_png -> Bytes
+    encode_png(self)
+  end
+
+  # `quality` goes from 1 to 100. There is nothing transparent in a JPEG, so it is white.
+  def to_jpeg(quality: Int = 85) -> Bytes
+    encode_jpeg(self, quality)
+  end
+
+  # The name says the format.
+  def save(path: String, quality: Int = 85)
+    name = path.downcase
+    if name.ends_with?(".png")
+      File.write_bytes(path, to_png)
+    elsif name.ends_with?(".jpg") || name.ends_with?(".jpeg")
+      File.write_bytes(path, to_jpeg(quality))
+    else
+      raise "the name of an image has to end in .png or .jpg: #{path}"
+    end
+  end
+end
+
+def rgb(red: Int, green: Int, blue: Int, alpha: Int = 255) -> Int
+  red.shift_left(24) + green.shift_left(16) + blue.shift_left(8) + alpha
+end
+
+def blank(width: Int, height: Int, color: Int = 0xffffffff) -> Image
+  raise "an image needs a width and a height" if width < 1 || height < 1
+  Image.new(width, height, (0...width * height).map { |_| color })
+end
+
+def open(path: String, max: Int = 100_000_000) -> Image
+  read(File.read_bytes(path), max)
+end
+
+# `max` is the most pixels, because a small file can say that it has too many.
+def read(data: Bytes, max: Int = 100_000_000) -> Image
+  return decode_png(data, max) if png?(data)
+  return decode_jpeg(data, max) if data.starts_with?([0xff, 0xd8].to_bytes)
+  raise "this is not a PNG or JPEG image"
+end
+
+def upside_down(image: Image) -> Image
+  out: [Int] = []
+  image.height.times do |row|
+    start = (image.height - 1 - row) * image.width
+    image.width.times { |x| out.push!(image.pixels[start + x]) }
+  end
+  Image.new(image.width, image.height, out)
+end
+
+def at_least_1(n: Int) -> Int
+  if n < 1 then 1 else n end
+end
+
+# How much light an eye sees in it.
+def light(pixel: Int) -> Int
+  (pixel.shift_right(24) * 299 + pixel.shift_right(16).bit_and(255) * 587 + pixel.shift_right(8).bit_and(255) * 114 + 500) / 1000
+end
+
+def blend(under: Int, over: Int) -> Int
+  a = over.bit_and(255)
+  return over if a == 255
+  return under if a == 0
+  b = under.bit_and(255) * (255 - a)
+  all = a * 255 + b
+  part = ->(shift: Int) { (over.shift_right(shift).bit_and(255) * a * 255 + under.shift_right(shift).bit_and(255) * b + all / 2) / all }
+  rgb(part.call(24), part.call(16), part.call(8), (all + 127) / 255)
+end
+
+# Each row with another width.
+def scale(pixels: [Int], width: Int, height: Int, to: Int) -> [Int]
+  out: [Int] = []
+  return pixels if to == width
+  # Positions have 16 bits after the point.
+  step = width * 65536 / to
+  height.times do |y|
+    row = y * width
+    to.times do |x|
+      from = x * step
+      till = from + step
+      if to > width
+        # The two that are nearest, more of the one that is closer.
+        from = from + step / 2 - 32768
+        from = 0 if from < 0
+        till = from + 65536
+      end
+      red = 0
+      green = 0
+      blue = 0
+      alpha = 0
+      total = 0
+      i = from / 65536
+      while i * 65536 < till
+        start = i * 65536
+        stop = start + 65536
+        part = (if stop < till then stop else till end) - (if start > from then start else from end)
+        p = pixels[row + (if i < width then i else width - 1 end)]
+        # What is transparent has no color to give.
+        a = p.bit_and(255) * part
+        red += p.shift_right(24) * a
+        green += p.shift_right(16).bit_and(255) * a
+        blue += p.shift_right(8).bit_and(255) * a
+        alpha += a
+        total += part
+        i += 1
+      end
+      if alpha == 0
+        out.push!(0)
+      else
+        half = alpha / 2
+        out.push!(rgb((red + half) / alpha, (green + half) / alpha, (blue + half) / alpha, (alpha + total / 2) / total))
+      end
+    end
+  end
+  out
+end

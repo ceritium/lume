@@ -1,0 +1,105 @@
+import image
+import zlib
+
+def file(name: String) -> image.Image
+  image.open("tests/files/#{name}")
+end
+
+def fails?(&block: -> Nil) -> Bool
+  begin
+    yield
+    false
+  rescue => e
+    true
+  end
+end
+
+# The average difference of each color, from 0 to 255.
+def difference(a: image.Image, b: image.Image) -> Float
+  raise "#{a.width}x#{a.height} and #{b.width}x#{b.height}" if a.width != b.width || a.height != b.height
+  total = 0
+  a.pixels.each_with_index do |p, i|
+    [24, 16, 8, 0].each { |s| total += (p.shift_right(s).bit_and(255) - b.pixels[i].shift_right(s).bit_and(255)).abs }
+  end
+  total.to_f / (a.pixels.size * 4).to_f
+end
+
+four = image.Image.new(2, 2, [0xff0000ff, 0x00ff00ff, 0x0000ff80, 0])
+photo = file("photo.png")
+
+# The sums are of what ImageMagick reads.
+test "PNG in many formats" do
+  [{"photo", 2065228960}, {"alpha16-interlaced", 498867382}, {"gray2", 3175526305}, {"palette-interlaced", 493917919}].each do |name, sum|
+    i = file("#{name}.png")
+    assert i.width == 41 && i.height == 31
+    assert zlib.crc32(i.pixels.map { |p| p.big_endian(4) }.join) == sum
+    assert image.read(i.to_png) == i
+  end
+  assert image.read(four.to_png) == four
+end
+
+test "JPEG of other programs" do
+  [{"half", 6.0}, {"restart", 6.0}, {"progressive", 3.0}, {"cmyk", 6.0}, {"turned", 3.0}].each do |name, most|
+    assert difference(file("#{name}.jpg"), photo) < most
+  end
+end
+
+test "JPEG there and back" do
+  assert difference(image.read(photo.to_jpeg(quality: 95)), photo) < 2.0
+  assert difference(image.read(photo.to_jpeg), photo) < 6.0
+  assert photo.to_jpeg(quality: 20).size < photo.to_jpeg.size
+  # What is transparent is white.
+  assert difference(image.read(image.blank(9, 9, 0).to_jpeg), image.blank(9, 9)) < 1.0
+  assert fails? { photo.to_jpeg(quality: 0) }
+end
+
+test "sizes" do
+  red = image.blank(40, 30, 0xff0000ff)
+  assert red.resize(7, 50) == image.blank(7, 50, 0xff0000ff)
+  # Transparent pixels do not make the others darker.
+  assert image.Image.new(2, 1, [0xff0000ff, 0]).resize(1, 1).pixels == [0xff000080]
+  assert image.Image.new(4, 1, [0x000000ff, 0x646464ff, 0xc8c8c8ff, 0xc8c8c8ff]).resize(2, 1).pixels == [0x323232ff, 0xc8c8c8ff]
+  small = photo.fit(20, 20)
+  assert small.width == 20 && small.height == 15
+  assert photo.fit(100, 100) == photo
+  square = photo.cover(10, 10)
+  assert square.width == 10 && square.height == 10
+  assert fails? { photo.resize(0, 5) }
+end
+
+test "turns and cuts" do
+  a = 0xff0000ff
+  b = 0x00ff00ff
+  c = 0x0000ffff
+  i = image.Image.new(3, 1, [a, b, c])
+  assert i.flip.pixels == [c, b, a]
+  assert i.rotate == image.Image.new(1, 3, [a, b, c])
+  assert i.rotate.rotate == i.flip
+  assert photo.rotate.rotate.rotate.rotate == photo
+  assert i.crop(1, 0, 2, 1).pixels == [b, c]
+  assert fails? { i.crop(2, 0, 2, 1) }
+  assert i.at(1, 0) == b
+  assert i.at(3, 0) == 0
+end
+
+test "one on top of another" do
+  white = image.blank(3, 3)
+  out = white.draw(image.blank(2, 2, 0xff000080), 2, 2)
+  assert out.at(2, 2) == 0xff7f7fff
+  assert out.at(1, 1) == 0xffffffff
+  assert four.gray.at(0, 0) == 0x4c4c4cff
+end
+
+test "files that are broken or too large" do
+  assert fails? { image.open("tests/files/photo.png", max: 1000) }
+  assert fails? { image.open("tests/files/half.jpg", max: 1000) }
+  assert fails? { image.read("GIF89a".bytes) }
+  ["half.jpg", "progressive.jpg", "gray2.png", "palette-interlaced.png"].each do |name|
+    data = File.read_bytes("tests/files/#{name}")
+    data.size.times do |at|
+      [data[0...at], data[0...at] + [data[at].bit_xor(255)].to_bytes + data[at + 1...data.size]].each do |bad|
+        fails? { image.read(bad, max: 100_000) }
+      end
+    end
+  end
+end
