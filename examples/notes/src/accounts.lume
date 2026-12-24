@@ -4,9 +4,11 @@ import crypto
 
 struct User
   include ar.Model
+
   id: Int = 0
   name: String
   password: String
+
   has_many notes: Note
   #=> def notes -> ar.Many[Note]
 end

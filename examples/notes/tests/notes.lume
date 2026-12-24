@@ -30,7 +30,7 @@ test "notes are private" do
   assert ask(app, app.request("GET", "/", session: ana)).body.include?("&lt;b&gt;milk")
   assert !ask(app, app.request("GET", "/", session: eva)).body.include?("milk")
   assert ask(app, app.request("POST", "/notes/1/delete", session: eva)).status == 404
-  assert ask(app, app.request("GET", "/api/notes", session: ana)).body == "[{\"id\":1,\"user_id\":1,\"text\":\"\\u003cb>milk\"}]"
+  assert ask(app, app.request("GET", "/api/notes", session: ana)).body == "[{\"id\":1,\"text\":\"\\u003cb>milk\",\"user_id\":1}]"
   ask(app, app.request("POST", "/notes/1/delete", session: ana))
   assert ask(app, app.request("GET", "/api/notes", session: ana)).body == "[]"
 end

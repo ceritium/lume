@@ -133,9 +133,11 @@ such as this one:
 ```ruby
 struct Note
   include ar.Model
+
   id: Int = 0
-  belongs_to user: User
   text: String
+
+  belongs_to user: User
   has_many comments: Comment
 end
 

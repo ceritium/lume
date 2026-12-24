@@ -3,6 +3,7 @@ import web
 
 struct TYPE
   include ar.Model
+
   id: Int = 0
 FIELDS
 end
@@ -10,7 +11,7 @@ end
 # What visitors sent, with what is wrong with it in the form.
 def read_ROW(form: web.Form, id: IntOWNERS) -> {TYPE, web.Form}
   checked = form
-  ROW = TYPE.new(id, READ)
+  ROW = TYPE.new(id: id, READ)
   {ROW, checked}
 end
 

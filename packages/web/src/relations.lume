@@ -116,6 +116,9 @@ def with_many(source: String, type: String, r: Resource, file: String) -> String
     method -= 1
   end
   added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> ar.Many[#{r.type}]"]
+  # The relations go together, after a blank line.
+  last = rest[method - 1]
+  added = [""] + added if !["  #=> ", "  has_many ", "  has_one ", "  belongs_to "].any? { |start| last.starts_with?(start) }
   needs = lines.index("require \"./#{r.row}\"")
   first: [String] = []
   first.push!("require \"./#{r.row}\"") if needs == nil

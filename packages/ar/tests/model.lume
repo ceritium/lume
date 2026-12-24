@@ -3,6 +3,7 @@ import sql
 
 struct Post
   include ar.Model
+
   id: Int = 0
   title: String
 
@@ -14,24 +15,29 @@ end
 
 struct Cover
   include ar.Model
+
   id: Int = 0
+  image: String
+
   belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
-  image: String
 end
 
 struct Comment
   include ar.Model
+
   id: Int = 0
+  text: String
+
   belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
-  text: String
 end
 
 struct BlogEntry
   include ar.Model
+
   id: Int = 0
   text: String
 
