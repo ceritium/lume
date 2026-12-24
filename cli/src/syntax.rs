@@ -381,8 +381,16 @@ pub struct Include {
     pub line: u32,
     pub name: String,
 }
+/// `MAX = 3` outside of the functions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Constant {
+    pub line: u32,
+    pub name: String,
+    pub value: Expr,
+}
 #[derive(Debug, Default)]
 pub struct File {
+    pub constants: Vec<Constant>,
     pub structs: Vec<StructDef>,
     /// Their lines and names. Their methods are in `defs`.
     pub interfaces: Vec<(u32, String)>,
@@ -415,6 +423,21 @@ pub const KEYWORDS: &[&str] = &[
     "break", "next",
 ];
 
+/// `MAX_SIZE`, and not `Order`.
+pub fn is_constant(name: &str) -> bool {
+    name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+/// Checks that the value of a constant does not depend on when it runs, nor takes memory each time.
+fn simple(e: &Expr) -> Res<()> {
+    match &e.kind {
+        Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) => Ok(()),
+        Kind::Const(n) if is_constant(n.rsplit('.').next().unwrap()) => Ok(()),
+        Kind::Str(parts) if parts.iter().all(|p| matches!(p, StrPart::Lit(_))) => Ok(()),
+        Kind::Neg(a) | Kind::Not(a) => simple(a),
+        Kind::Bin(_, a, b) => simple(a).and_then(|_| simple(b)),
+        _ => err(e.line, "a constant is a number, a text, true or false, or operations with them: for anything else write a function"),
+    }
+}
 /// The name of the function that gives the value of a parameter without one.
 pub fn default_key(of: &str, name: &str) -> String {
     format!("{of}({name})")
@@ -472,6 +495,16 @@ pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
         } else if p.kw("def") {
             let d = p.def(None)?;
             file.defs.push(d);
+        } else if let (Tok::Const(name), Tok::Op("=")) = (p.peek().clone(), p.peek2()) {
+            p.next();
+            p.next();
+            if !is_constant(&name) {
+                return err(line, format!("a constant has its whole name in capitals, such as {}", name.to_uppercase()));
+            }
+            p.newlines();
+            let value = p.expr()?;
+            simple(&value)?;
+            file.constants.push(Constant { line, name, value });
         } else {
             let s = p.statement()?;
             file.main.push(s);
@@ -694,7 +727,9 @@ impl Parser {
         Ok(Kind::Case(Box::new(subject), arms, other))
     }
     fn pattern(&mut self) -> Res<Pattern> {
-        if !matches!(self.peek(), Tok::Const(_)) {
+        // `MIN..MAX` and `http.MAX` are values.
+        let value = matches!((self.peek(), self.peek2()), (Tok::Const(n), Tok::Op(op)) if is_constant(n) && !["(", ","].contains(op));
+        if value || !matches!(self.peek(), Tok::Const(_)) {
             return Ok(Pattern::Value(self.expr()?));
         }
         let line = self.line();

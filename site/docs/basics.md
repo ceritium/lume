@@ -22,6 +22,29 @@ puts count > 2 && price < 3.0
 true
 ```
 
+## Constants
+
+A name with all its letters in capitals is a constant. Any function of any file sees it, and other packages write `shop.MAX_SIZE`.
+
+```lume
+MAX_SIZE = 10 * 1024
+NAME = "lume"
+
+def fits?(bytes: Int) -> Bool
+  bytes <= MAX_SIZE
+end
+
+puts fits?(2000)
+puts NAME.upcase
+```
+
+```output
+true
+LUME
+```
+
+Its value is a number, a text, `true` or `false`, or operations with them. For a list, write a function.
+
 ## Strings
 
 They are immutable: methods return a new one. `#{ }` puts a value inside.
