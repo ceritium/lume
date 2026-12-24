@@ -1,7 +1,7 @@
 # web
 
 A small web framework for Lume, in the style of Sinatra: routes that are read from top to
-bottom, SQL, templates, and what every site ends up writing.
+bottom, templates, and what every site ends up writing.
 
     lume exec web new blog      # a new site
     lume add web                # in a project that exists
@@ -14,12 +14,11 @@ code is, in `packages/web`: https://github.com/ceritium/lume-web has a copy of e
 
 ```ruby
 import http
-import sql
 import web
 
 def routes(c: web.Context) -> http.Response
   r = c.router
-  return c.html(render("views/notes", c: c, notes: all_notes(c.db))) if r.match!("GET /")
+  return c.html(render("views/notes", c: c, notes: Note.all)) if r.match!("GET /")
   return create(c) if r.match!("POST /notes")
   c.not_found
 end
@@ -28,11 +27,11 @@ def create(c: web.Context) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return c.html(render("views/new", c: c, form: form), 422) if !form.ok?
-  c.db.exec("insert into notes (text) values ($1)", text)
+  Note.new(text: text).save
   c.redirect("/", notice: "Saved")
 end
 
-app = web.app(sql.open("sqlite:notes.db"), assets: http.embed("../public"), secret: env("SECRET"), https: true)
+app = web.app(assets: http.embed("../public"), secret: env("SECRET"), https: true)
 http.serve(3000) do |req|
   http.logged(req) { app.handle(req) { |c| routes(c) } }
 end
@@ -86,7 +85,7 @@ create an account: without the two routes of `/account/new`, nobody can.
 
 | | |
 | --- | --- |
-| `c.req`, `c.db`, `c.router` | The request, the database and `http.router(req)` |
+| `c.req`, `c.router` | The request and `http.router(req)` |
 | `c.html(body, status)` | A page |
 | `c.redirect(path, notice: "Saved")` | The next page has it in `c.notice`, once |
 | `c.redirect(path, session: {"user" => "1"})` | Starts a session. `{}` ends it |
@@ -120,42 +119,36 @@ def spanish(problem: web.Problem) -> String
   end
 end
 
-app = web.app(db, words: ->(p: web.Problem) { spanish(p) })
+app = web.app(words: ->(p: web.Problem) { spanish(p) })
 ```
 
 A site with several languages can give each form its own: `web.Form.new(c.req.form, words)`.
 
-## Models
+## Tables
 
-A table reads and writes the fields of a struct, which have the names of its columns:
+They are not part of this package. A new site has them with
+[`ar`](https://github.com/ceritium/lume/tree/main/packages/ar), and `generate` writes models
+such as this one:
 
 ```ruby
 struct Note
-  id: Int
-  user_id: Int
+  include ar.Model
+  id: Int = 0
+  ar.belongs_to user: User
   text: String
+  ar.has_many comments: Comment
 end
 
-def notes(db: sql.Db) -> web.Table[Note]
-  web.Table[Note].new(db, "notes")
-end
-
-saved = notes(c.db).insert(Note.new(0, user.id, text))      # with its new id
-notes(c.db).find(3)                                         # a Note, or nil
-notes(c.db).where("user_id = $1 order by id", user.id)      # [Note]
-notes(c.db).update(saved)
-notes(c.db).delete(saved.id)
+Note.all(order: "id desc")
+note = Note.new(user_id: user.id, text: text).save
+note.comments.create(Comment.new(text: "First"))
+user.notes.find(3)          # a Note of that user, or nil
 ```
 
-There are also `all`, `first`, `count` and `insert_new`, which gives nil if a `unique` of the
-table refuses the row. The conditions are SQL, and values go apart. Nothing asks the
-database on its own: what belongs to a note is a function of yours with its query. A list
-or a struct inside of another is a column of text with JSON.
+`web` knows nothing about them, so a site can also use `sql` alone, or no database.
 
-`update` writes all the fields, so the last one to save wins.
-
-`web.id(db)` is the type of the column `id` in a migration, which is not the same in SQLite
-and in PostgreSQL.
+Up to 0.1 this package had `web.Table`, `web.id` and `c.db`, and `web.app` received the
+database first. `ar.Table` and `ar.id` are the same, and `ar.database` is the database.
 
 ## Limits
 

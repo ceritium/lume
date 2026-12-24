@@ -78,7 +78,7 @@ pub fn show(path: &Path, src: &str, mut files: Loader) -> Result<(), String> {
         let package = prog.files.get(&file_of(line)).map_or("", |f| &f.package);
         if !package.is_empty() {
             // With the types of the program it can call functions of the program.
-            if !is_standard(package) && (key == name || funcs[key].sig.open()) {
+            if !is_standard(package) && (key == name || funcs[key].open) {
                 packages.entry(package).or_default().extend(touches.keys());
             }
             continue;

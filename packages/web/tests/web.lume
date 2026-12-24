@@ -1,5 +1,4 @@
 import http
-import sql
 import web
 
 def routes(c: web.Context) -> http.Response
@@ -23,7 +22,7 @@ def with_cookies(req: http.Request, from: http.Response) -> http.Request
   out
 end
 
-app = web.app(sql.open("sqlite::memory:"), assets: http.embed("public"), secret: "0123456789012345678901234567890123")
+app = web.app(assets: http.embed("public"), secret: "0123456789012345678901234567890123")
 
 test "sessions and notices" do
   entered = ask(app, app.request("POST", "/login", form: {"name" => "Ana"}))
@@ -38,7 +37,7 @@ end
 
 test "cookies that this program did not write" do
   good = app.cookie("session", {"user" => "Ana"}, 1).split(";")[0]
-  other = web.app(sql.open("sqlite::memory:"))
+  other = web.app
   [good, good.replace("Ana", "Eva"), good + "x", "session=x", "session=", good.replace("session=", "notice="), app.cookie("session", {"user" => "Ana"}, -1).split(";")[0]].each do |cookie|
     req = app.request("GET", "/")
     req.headers["cookie"] = cookie
@@ -49,7 +48,7 @@ end
 
 test "secure cookies" do
   assert !app.cookie("session", {"a" => "b"}, 1).include?("Secure")
-  assert web.app(sql.open("sqlite::memory:"), https: true).cookie("session", {"a" => "b"}, 1).include?("; Secure")
+  assert web.app(https: true).cookie("session", {"a" => "b"}, 1).include?("; Secure")
 end
 
 test "requests from other sites" do
@@ -128,7 +127,7 @@ def spanish(problem: web.Problem) -> String
 end
 
 test "forms in other languages" do
-  app = web.app(sql.open("sqlite::memory:"), words: ->(p: web.Problem) { spanish(p) })
+  app = web.app(words: ->(p: web.Problem) { spanish(p) })
   res = app.handle(app.request("POST", "/", form: {"name" => "", "age" => "x", "city" => "a"})) do |c|
     form = c.form
     form.text!("name")
@@ -140,7 +139,7 @@ test "forms in other languages" do
 end
 
 test "paths and numbers" do
-  c = web.Context.new(http.Request.new("GET", "/notes/3", {}, {}, "", {}, []), web.app(sql.open("sqlite::memory:")), {}, nil)
+  c = web.Context.new(http.Request.new("GET", "/notes/3", {}, {}, "", {}, []), web.app, {}, nil)
   assert c.under?("/notes") && c.under?("/notes/3") && !c.under?("/note")
   assert c.parent("/notes", "comments") == 0
   c.req.path = "/notes/3/comments/7"
@@ -153,7 +152,7 @@ test "paths and numbers" do
 end
 
 test "limits" do
-  app = web.app(sql.open("sqlite::memory:"))
+  app = web.app
   from = ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"].map { |ip| web.Context.new(app.request("GET", "/limited", remote_ip: ip), app, {}, nil) }
   assert from.map { |c| c.limited?(to: 2, within: 60) } == [false, false, true, false]
   assert !from[0].limited?(to: 2, within: 60, name: "other")

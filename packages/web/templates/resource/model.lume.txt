@@ -1,13 +1,10 @@
-REQUIRESimport sql
+REQUIRESimport ar
 import web
 
 struct TYPE
-  id: Int
+  include ar.Model
+  id: Int = 0
 FIELDS
-end
-
-def ROWS(db: sql.Db) -> web.Table[TYPE]
-  web.Table[TYPE].new(db, "ROWS")
 end
 
 # What visitors sent, with what is wrong with it in the form.

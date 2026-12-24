@@ -452,6 +452,14 @@ pub(crate) unsafe fn shared(address: &str) -> Res<u64> {
         }
     }
 }
+/// Remembers `id` as the database of the program, or gives the one that it is, if `id` is 0.
+pub(crate) fn main(id: i64) -> u64 {
+    static MAIN: AtomicI64 = AtomicI64::new(0);
+    if id != 0 {
+        MAIN.store(id, Ordering::Relaxed);
+    }
+    MAIN.load(Ordering::Relaxed) as u64
+}
 
 pub(crate) unsafe fn open(address: &str) -> Res<u64> {
     if !["sqlite:", "postgres://", "postgresql://"].iter().any(|p| address.starts_with(p)) {

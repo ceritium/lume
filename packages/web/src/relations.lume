@@ -25,32 +25,21 @@ def path_of(rows: String, above: String?) -> String
   if above then "\#{path}/#{rows}" else "/#{rows}" end
 end
 
-# The condition for the rows that a request can reach, and its values.
-def scope(owned: Bool, above: String?, first: Int) -> {[String], [String]}
-  conditions: [String] = []
-  values: [String] = []
-  if owned
-    conditions.push!("user_id = $#{first}")
-    values.push!("user.id")
-  end
-  if above
-    conditions.push!("#{above}_id = $#{first + values.size}")
-    values.push!("#{above}.id")
-  end
-  {conditions, values}
+# Where a request finds its rows: Note, user.notes or note.comments.
+def source(rows: String, type: String, owned: Bool, above: String?) -> String
+  if above then "#{above}.#{rows}" elsif owned then "user.#{rows}" else type end
 end
 
-# The code that finds one.
-def find(rows: String, owned: Bool, above: String?, id: String) -> String
-  conditions, values = scope(owned, above, 2)
-  return "#{rows}(c.db).find(#{id})" if values.empty?
-  "#{rows}(c.db).first(\"id = $1 and #{conditions.join(" and ")}\", #{id}, #{values.join(", ")})"
+# The code that finds one. What is in another row and has a user needs both.
+def find(rows: String, type: String, owned: Bool, above: String?, id: String) -> String
+  from = source(rows, type, owned, above)
+  if owned && above != nil then "#{from}.first(\"id = $1 and user_id = $2\", #{id}, user.id)" else "#{from}.find(#{id})" end
 end
 
 def list(r: Resource) -> String
-  conditions, values = scope(r.owned, above(r), 1)
-  conditions.push!("1 = 1") if values.empty?
-  "#{r.rows}(c.db).where(#{(["\"#{conditions.join(" and ")} order by id desc\""] + values).join(", ")})"
+  above = above(r)
+  from = source(r.rows, r.type, r.owned, above)
+  if r.owned && above != nil then "#{from}.where(\"user_id = $1 order by id desc\", user.id)" else "#{from}.all(order: \"id desc\")" end
 end
 
 # The names of what it belongs to.
@@ -73,7 +62,7 @@ def child_routes(r: Resource, p: Parent) -> [String]
   arguments = "c, #{if r.owned then "user, " else "" end}#{p.row}, \"#{path}/\#{#{p.row}.id}\""
   asks = r.owned && !p.owned
   lines = [
-    "  #{p.row} = #{find(p.rows, p.owned, p.above, "c.parent(\"#{path}\", \"#{r.rows}\")")}",
+    "  #{p.row} = #{find(p.rows, p.type, p.owned, p.above, "c.parent(\"#{path}\", \"#{r.rows}\")")}",
     "  return #{r.row}_routes(#{arguments}) if #{p.row}#{if asks then " && user" else "" end}",
   ]
   if asks then ["  user = current_user(c)"] + lines else lines end
@@ -91,25 +80,49 @@ end
 # Creates the rows that the first one of a child needs, all of them with the id 1.
 def samples(p: Parent) -> [String]
   above = p.above
-  rows = ["#{p.rows}(app.db).insert(#{p.type}.new(#{model_values(p).join(", ")}))"]
+  rows = ["#{p.type}.new(#{model_values(p).join(", ")}).save"]
   if above then samples(read_parent(above, camel(above))) + rows else rows end
 end
 
+# Those that have no value of their own.
 def model_values(p: Parent) -> [String]
   file = "src/models/#{p.row}.lume"
   lines = File.read(file).split("\n")
   start = lines.index("struct #{p.type}") || raise("#{file} has no struct #{p.type}")
   values: [String] = []
   lines.drop(start + 1).each do |line|
-    parts = line.strip.split(": ")
-    break if line == "end" || line.starts_with?("  def ") || line.include?(" = ")
-    values.push!(sample(parts[0], parts[1], file)) if parts.size == 2 && !line.strip.starts_with?("#")
+    text = line.strip
+    parts = text.split(": ")
+    break if line == "end" || text.starts_with?("def ")
+    next if parts.size != 2 || text.starts_with?("#") || text.include?(" = ")
+    if text.starts_with?("ar.belongs_to ")
+      values.push!("#{parts[0].split(" ")[1]}_id: 1")
+    elsif !text.starts_with?("ar.")
+      values.push!("#{parts[0]}: #{sample(parts[1], file)}")
+    end
   end
   values
 end
 
-def sample(name: String, type: String, file: String) -> String
-  return "0" if name == "id"
+# The struct of the parent has a method that gives them.
+def with_many(source: String, type: String, r: Resource, file: String) -> String
+  lines = source.split("\n")
+  start = lines.index("struct #{type}") || raise("#{file} has no struct #{type}")
+  rest = lines.drop(start)
+  ending = rest.index("end") || raise("#{file}: the struct #{type} has no end")
+  method = rest.find_index { |line| line.starts_with?("  def ") } || ending
+  # Without the blank line and the comments that go with the method.
+  while method > 1 && (rest[method - 1] == "" || rest[method - 1].starts_with?("  # "))
+    method -= 1
+  end
+  added = ["  ar.has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> ar.Many[#{r.type}]"]
+  needs = lines.index("require \"./#{r.row}\"")
+  first: [String] = []
+  first.push!("require \"./#{r.row}\"") if needs == nil
+  [first, lines.take(start), rest.take(method), added, rest.drop(method)].flatten.join("\n")
+end
+
+def sample(type: String, file: String) -> String
   return "nil" if type.ends_with?("?")
   case type
   when "Int" then "1"

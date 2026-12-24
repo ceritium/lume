@@ -59,6 +59,7 @@ A repository can have several packages, each in its folder: `https://github.com/
 `lume touches` lists the functions that reach files, the network, databases, other programs or the environment, and the call that leads there. The ones that are not in the list only compute. It also says what each package can reach, even in functions that you do not call, so you know what you add:
 
 ```
-src/routes.lume:59  add  databases (web.Table.insert), files (notes)
-package web  databases, files
+src/routes.lume:59  add  databases (ar.Table.insert), files (notes)
+package ar  databases, environment
+package web  files
 ```

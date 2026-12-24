@@ -85,6 +85,7 @@ fn adds(item: &Item) -> bool {
 pub fn added(src: &str, file: &Path, whole: bool) -> Result<Vec<(String, Vec<String>)>, String> {
     let dir = file.parent().unwrap_or(Path::new(""));
     let mut loader = Loader::new(crate::package::packages_for(dir)?);
+    loader.entry = Some(file.into());
     let mut prog = Program::default();
     loader.main(src, dir, &mut prog).map_err(|e| e.show(&loader.names))?;
     let parsed = parse(src, 0, "").map_err(|e| e.show(&[]))?;

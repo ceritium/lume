@@ -6,8 +6,8 @@ struct Many[Record]
   key: String
   id: Int
 
-  def all -> [Record]
-    table.where("#{quoted(key)} = $1 order by id", id)
+  def all(order: String = "id") -> [Record]
+    table.where("#{quoted(key)} = $1 order by #{order}", id)
   end
 
   # The condition cannot reach the rows of others, whatever it says.

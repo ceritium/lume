@@ -37,10 +37,11 @@ post.delete
 ```
 
 - **The database** is the one of `DATABASE_URL`, such as `sqlite:blog.db` or
-  `postgres://user@host/blog`, which is opened the first time. A model in another one says it
-  with `def self.database -> sql.Db`.
+  `postgres://user@host/blog`, or that of `ar.connect("sqlite:blog.db")` when the program
+  starts. A model in another one says it with `def self.database -> sql.Db`.
 - **The table** of `BlogPost` is `blog_posts`. With another name, `def self.table_name -> String`.
-- **The type** has `all`, `find`, `first`, `where`, `count`, `create` and `transaction`. The
+- **The type** has `all`, `find`, `first`, `where`, `count`, `create`, `transaction` and
+  `create_new`, which gives nil if a `unique` of the table refuses the row. The
   conditions are SQL, and values go apart.
 - **Each value** has `save`, which gives it back as it was saved, and `delete`. `save` writes all
   the fields, so the last one to save wins.

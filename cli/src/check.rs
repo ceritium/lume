@@ -512,12 +512,6 @@ pub struct Sig {
     pub ret: Ty,
     pub bang_self: bool,
 }
-impl Sig {
-    /// Without the types of a call there is nothing to compile.
-    pub fn open(&self) -> bool {
-        self.params.iter().map(|p| &p.1).chain([&self.ret]).any(|t| t.unknown(&Types::new()).is_some())
-    }
-}
 #[derive(Debug, Clone)]
 pub struct TFunc {
     /// The function of the program that it comes from.
@@ -527,6 +521,8 @@ pub struct TFunc {
     pub body: TExpr,
     /// Console variables that the code touches: they occupy the first ids.
     pub globals: usize,
+    /// Without the types of a call there is nothing to compile.
+    pub open: bool,
 }
 
 #[derive(Default, Clone)]
@@ -737,7 +733,7 @@ impl<'a> Checker<'a> {
         let base = if console { top_level } else { 0 };
         let body = region(t(Ty::Nil, 0, TKind::Seq(items)), base);
         let f = std::mem::take(&mut self.f);
-        Ok(TFunc { def: String::new(), sig: Sig { params: vec![], ret: Ty::Nil, bang_self: false }, vars: f.vars, body, globals: globals.len() })
+        Ok(TFunc { def: String::new(), sig: Sig { params: vec![], ret: Ty::Nil, bang_self: false }, vars: f.vars, body, globals: globals.len(), open: false })
     }
     /// Top-level variables created by the last `main` call are found by name.
     pub fn top_level_names(f: &TFunc) -> Vec<(String, Var)> {
@@ -1128,7 +1124,8 @@ impl<'a> Checker<'a> {
         }
         let vars = std::mem::take(&mut self.f.vars);
         let sig = Sig { params, ret, bang_self };
-        self.funcs.insert(name.into(), TFunc { def: key.into(), sig: sig.clone(), vars, body, globals: 0 });
+        let open = self.types.values().any(|t| t.unknown(&Types::new()).is_some());
+        self.funcs.insert(name.into(), TFunc { def: key.into(), sig: sig.clone(), vars, body, globals: 0, open });
         self.in_progress.remove(name);
         Ok(sig)
     }

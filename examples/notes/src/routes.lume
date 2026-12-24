@@ -1,12 +1,7 @@
 require "./accounts"
+require "./notes"
 import http
 import web
-
-struct Note
-  id: Int
-  user_id: Int
-  text: String
-end
 
 def migrations -> [String]
   [
@@ -19,7 +14,7 @@ def routes(c: web.Context) -> http.Response
   r = c.router
   return enter(c, false) if r.match!("POST /login")
   return enter(c, true) if r.match!("POST /signup")
-  user = users(c.db).find((c.session["user"] || "").to_i || 0)
+  user = User.find((c.session["user"] || "").to_i || 0)
   if user == nil
     return c.html(render("views/login", c: c, form: c.form)) if r.match!("GET /")
     return c.redirect("/")
@@ -27,7 +22,7 @@ def routes(c: web.Context) -> http.Response
   return notes(c, user, c.form) if r.match!("GET /")
   return add(c, user) if r.match!("POST /notes")
   return delete(c, user, r.param("id").to_i || 0) if r.match!("POST /notes/:id/delete")
-  return http.json(notes_of(c, user).to_json) if r.match!("GET /api/notes")
+  return http.json(user.notes.all.to_json) if r.match!("GET /api/notes")
   return c.redirect("/", session: {}) if r.match!("POST /logout")
   c.not_found
 end
@@ -37,36 +32,28 @@ def enter(c: web.Context, new: Bool) -> http.Response
   name = form.text!("name", max: 60)
   password = form.password!("password")
   if form.ok?
-    user = if new then sign_up(c.db, name, password) else log_in(c.db, name, password) end
+    user = if new then sign_up(name, password) else log_in(name, password) end
     return c.redirect("/", notice: "Hello, #{user.name}", session: {"user" => user.id.to_s}) if user
     form.wrong!("name", if new then "is taken" else "or password are wrong" end)
   end
   c.html(render("views/login", c: c, form: form), 422)
 end
 
-def table(c: web.Context) -> web.Table[Note]
-  web.Table[Note].new(c.db, "notes")
-end
-
-def notes_of(c: web.Context, user: User) -> [Note]
-  table(c).where("user_id = $1 order by id", user.id)
-end
-
 def notes(c: web.Context, user: User, form: web.Form, status: Int = 200) -> http.Response
-  c.html(render("views/notes", c: c, user: user, notes: notes_of(c, user), form: form), status)
+  c.html(render("views/notes", c: c, user: user, notes: user.notes.all, form: form), status)
 end
 
 def add(c: web.Context, user: User) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return notes(c, user, form, 422) if !form.ok?
-  table(c).insert(Note.new(0, user.id, text))
+  Note.new(user_id: user.id, text: text).save
   c.redirect("/", notice: "Saved")
 end
 
 def delete(c: web.Context, user: User, id: Int) -> http.Response
-  note = table(c).first("id = $1 and user_id = $2", id, user.id)
+  note = user.notes.find(id)
   return c.not_found if note == nil
-  table(c).delete(note.id)
+  note.delete
   c.redirect("/", notice: "Deleted")
 end

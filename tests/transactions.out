@@ -12,4 +12,6 @@ sql: a task that starts inside of a transaction cannot start another
 ["1", "2", "5", "8", "9"]
 false
 sql: the database is closed
-error: line 69: division by zero
+1
+true
+error: line 71: division by zero

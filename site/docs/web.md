@@ -7,7 +7,7 @@ lume exec web new blog && cd blog
 lume run          # http://localhost:3000
 ```
 
-`web` is a package, and `lume exec` runs the command that it brings. It creates a site that already works, with the framework described below, in "Sessions and forms":
+`web` is a package, and `lume exec` runs the command that it brings. It creates a site that already works, with [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar) for the tables and the framework described below, in "Sessions and forms":
 
 | | |
 | --- | --- |
@@ -36,6 +36,14 @@ It adds pages to create one, log in and log out. From then on, every resource as
 ```sh
 lume exec web generate task name:String user:User      # each user only sees their own
 lume exec web generate step name:String task:Task      # in the page of its task
+```
+
+The models know each other, and nothing asks for the database:
+
+```ruby
+user.tasks.all
+task = Task.find(3)
+task.steps.create(Step.new(name: "First")) if task
 ```
 
 ## A server
@@ -94,14 +102,14 @@ The compiler follows the HTML. A tag without its end, a local that is missing an
 
 ## Sessions and forms
 
-The package [`web`](https://github.com/ceritium/lume/tree/main/packages/web) is a small framework on top of this, in the style of Sinatra. It has signed sessions, forms with an error for each field, and protection from other sites. It also has tables, which read and write a struct without repeating the SQL: `notes(db).insert(note)`, `notes(db).where("user_id = $1", user.id)`. `lume add web` adds it to a project.
+The package [`web`](https://github.com/ceritium/lume/tree/main/packages/web) is a small framework on top of this, in the style of Sinatra. It has signed sessions, forms with an error for each field, and protection from other sites. `lume add web` adds it to a project.
 
 ```ruby
 def create(c: web.Context) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return c.html(render("views/new", c: c, form: form), 422) if !form.ok?
-  c.db.exec("insert into notes (text) values ($1)", text)
+  Note.new(text: text).save
   c.redirect("/", notice: "Saved")
 end
 ```

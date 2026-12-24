@@ -1,14 +1,11 @@
 # A small web framework: what every site needs around its own functions. See README.md.
 require "./form"
-require "./table"
 import cache
 import crypto
 import http
-import sql
 import time
 
 struct App
-  db: sql.Db
   assets: http.Assets?
   # Signs the cookies. Whoever has it can be any user.
   secret: String
@@ -87,10 +84,6 @@ struct Context
   session: {String => String}
   # What the last redirect had to say.
   notice: String?
-
-  def db -> sql.Db
-    app.db
-  end
 
   def router -> http.Router
     http.router(req)
@@ -182,9 +175,9 @@ def web_page(text: String, status: Int) -> http.Response
 end
 
 # Without a secret there is a new one each time, so sessions end with the program.
-def app(db: sql.Db, assets: http.Assets? = nil, secret: String? = nil, https: Bool = false, policy: String = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", words: (Problem -> String) = ->(p: Problem) { english(p) }) -> App
+def app(assets: http.Assets? = nil, secret: String? = nil, https: Bool = false, policy: String = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", words: (Problem -> String) = ->(p: Problem) { english(p) }) -> App
   if secret
     raise "the secret has to have 32 characters or more" if secret.size < 32
   end
-  App.new(db, assets, secret || crypto.token, https, policy, words)
+  App.new(assets, secret || crypto.token, https, policy, words)
 end

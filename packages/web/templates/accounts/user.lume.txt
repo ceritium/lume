@@ -1,37 +1,33 @@
+import ar
 import crypto
-import sql
 import time
 import web
 
 struct User
-  id: Int
+  include ar.Model
+  id: Int = 0
   email: String
   password: String
 end
 
 struct Session
-  id: Int
-  user_id: Int
+  include ar.Model
+  id: Int = 0
+  ar.belongs_to user: User
+  #=> user_id: Int = 0
+  #=> def user -> User?
   # The SHA-256 of what the browser has, so that nobody can use what is in the table.
   token: String
   expires: Int
 end
 
-def users(db: sql.Db) -> web.Table[User]
-  web.Table[User].new(db, "users")
-end
-
-def sessions(db: sql.Db) -> web.Table[Session]
-  web.Table[Session].new(db, "sessions")
-end
-
 # Nothing if somebody has that email.
-def sign_up(db: sql.Db, email: String, password: String) -> User?
-  users(db).insert_new(User.new(0, email.downcase, crypto.hash_password(password)))
+def sign_up(email: String, password: String) -> User?
+  User.create_new(User.new(email: email.downcase, password: crypto.hash_password(password)))
 end
 
-def log_in(db: sql.Db, email: String, password: String) -> User?
-  user = users(db).first("email = $1", email.downcase)
+def log_in(email: String, password: String) -> User?
+  user = User.first("email = $1", email.downcase)
   if user
     return user if crypto.password?(password, user.password)
   else
@@ -42,21 +38,21 @@ def log_in(db: sql.Db, email: String, password: String) -> User?
 end
 
 # What the browser of a user has to keep, for 30 days.
-def start_session(db: sql.Db, user: User) -> {String => String}
+def start_session(user: User) -> {String => String}
   now = time.now.unix
-  db.exec("delete from sessions where expires < $1", now)
+  ar.database.exec("delete from sessions where expires < $1", now)
   token = crypto.token
-  sessions(db).insert(Session.new(0, user.id, crypto.sha256(token), now + 30 * 86_400))
+  Session.new(user_id: user.id, token: crypto.sha256(token), expires: now + 30 * 86_400).save
   {"token" => token}
 end
 
 def end_session(c: web.Context)
-  c.db.exec("delete from sessions where token = $1", crypto.sha256(c.session["token"] || ""))
+  ar.database.exec("delete from sessions where token = $1", crypto.sha256(c.session["token"] || ""))
 end
 
 def current_user(c: web.Context) -> User?
   token = c.session["token"]
   return nil if token == nil
-  session = sessions(c.db).first("token = $1 and expires > $2", crypto.sha256(token), time.now.unix)
-  if session then users(c.db).find(session.user_id) else nil end
+  session = Session.first("token = $1 and expires > $2", crypto.sha256(token), time.now.unix)
+  if session then session.user else nil end
 end

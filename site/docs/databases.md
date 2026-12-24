@@ -37,21 +37,20 @@ Values always go apart from the text of the query, as `$1`, `$2`, so nobody can 
 
 `query` gives every row and `first` one, or `nil`. A row is a hash of strings, and `from_rows` turns them into a type of yours.
 
+Structs that find and save their own rows, such as `Post.all` and `post.comments`, are in the package [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar).
+
 ## Transactions
 
-An error undoes what a transaction did. Everything that its block does with that database goes through it, also in the functions that it calls and in the tasks that it starts. `sql.shared` gives the same database for the same address, so nobody has to pass it around:
+An error undoes what a transaction did. Everything that its block does with that database goes through it, also in the functions that it calls and in the tasks that it starts. `sql.connect` opens the database of the program and `sql.main` gives it anywhere, so nobody has to pass it around:
 
 ```lume
 import sql
 
-def database -> sql.Db
-  sql.shared("sqlite::memory:")
-end
-
 def add(name: String)
-  database.exec("insert into names values ($1)", name)
+  sql.main.exec("insert into names values ($1)", name)
 end
 
+database = sql.connect("sqlite::memory:")
 database.script("create table names (name text not null)")
 begin
   database.transaction do |t|
