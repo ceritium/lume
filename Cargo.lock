@@ -483,7 +483,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lume"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "lume-browser"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "lume-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "lume-runtime",
  "rustls",
@@ -519,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "lume-runtime"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
 ]
