@@ -1,0 +1,41 @@
+import csv
+
+def fails?(&block: -> Nil) -> Bool
+  begin
+    yield
+    false
+  rescue => e
+    true
+  end
+end
+
+test "rows" do
+  assert csv.rows("a,b\r\n1,\"x, \"\"y\"\"\nz\"\r\n") == [["a", "b"], ["1", "x, \"y\"\nz"]]
+  assert csv.rows("a,,\n,b") == [["a", "", ""], ["", "b"]]
+  assert csv.rows("a,") == [["a", ""]]
+  assert csv.rows("\"\"\n\n\r\nñ;b", by: ",") == [[""], ["ñ;b"]]
+  assert csv.rows("a\tb", by: "\t") == [["a", "b"]]
+  assert csv.rows("") == []
+  assert csv.rows([0xef, 0xbb, 0xbf, 0x61].to_bytes.text || "") == [["a"]]
+end
+
+test "records" do
+  assert csv.parse("name,age\nAna,30\n") == [{"name" => "Ana", "age" => "30"}]
+  assert csv.parse("").empty?
+  assert fails? { csv.parse("a,b\n1\n") }
+  assert fails? { csv.parse("a,a\n1,2\n") }
+end
+
+test "errors" do
+  assert fails? { csv.rows("\"a") }
+  assert fails? { csv.rows("\"a\"b") }
+  assert fails? { csv.rows("a", by: ",,") }
+end
+
+test "there and back" do
+  all = [["a", "b\"c", ""], ["", "x,y", "1\r\n2"], [""], ["ñ", " ", "'"]]
+  assert csv.rows(csv.write(all)) == all
+  assert csv.rows(csv.write(all, by: ";"), by: ";") == all
+  assert csv.harmless("=1+1") == "'=1+1"
+  assert csv.harmless("a=1") == "a=1"
+end

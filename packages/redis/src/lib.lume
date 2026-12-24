@@ -1,0 +1,193 @@
+# A client of Redis, and of those that speak as it does, such as Valkey.
+import net
+
+enum Reply
+  Nothing
+  Text(value: Bytes)
+  Number(value: Int)
+  List(items: [Reply])
+  # Only inside of a list. Outside, it is an error of Lume.
+  Failure(message: String)
+end
+
+struct Client
+  connection: net.Connection
+
+  # Any command, with its arguments apart: they can have spaces and lines.
+  def command(*words: String) -> Reply
+    result(ask([words])[0])
+  end
+
+  # As `command`, for what is not text.
+  def command_bytes(words: [Bytes]) -> Reply
+    connection.write(encode(words))
+    result(reply(0))
+  end
+
+  # Many commands without waiting for each answer.
+  def ask(commands: [[String]]) -> [Reply]
+    connection.write(commands.map { |words| encode(words.map(&.bytes)) }.join)
+    commands.map { |_| reply(0) }
+  end
+
+  # All of them or none, and nobody else in between.
+  def transaction(commands: [[String]]) -> [Reply]
+    all = ask([["MULTI"]] + commands + [["EXEC"]])
+    # Before the last one, which only says that something was wrong.
+    all.each { |r| result(r) }
+    case all[-1]
+    when List(items) then items
+    else raise "the transaction did not run"
+    end
+  end
+
+  def get(key: String) -> String?
+    text(command("GET", key))
+  end
+
+  def get_bytes(key: String) -> Bytes?
+    case command("GET", key)
+    when Text(value) then value
+    else nil
+    end
+  end
+
+  # With `seconds`, it goes after them.
+  def set(key: String, value: String, seconds: Int? = nil)
+    set_bytes(key, value.bytes, seconds)
+  end
+
+  def set_bytes(key: String, value: Bytes, seconds: Int? = nil)
+    words = ["SET".bytes, key.bytes, value]
+    if seconds
+      words.push!("EX".bytes)
+      words.push!(seconds.to_s.bytes)
+    end
+    command_bytes(words)
+  end
+
+  # Whether it was there.
+  def delete(key: String) -> Bool
+    number(command("DEL", key)) > 0
+  end
+
+  def exists?(key: String) -> Bool
+    number(command("EXISTS", key)) > 0
+  end
+
+  def increment(key: String, by: Int = 1) -> Int
+    number(command("INCRBY", key, by.to_s))
+  end
+
+  # Whether it was there.
+  def expire(key: String, seconds: Int) -> Bool
+    number(command("EXPIRE", key, seconds.to_s)) > 0
+  end
+
+  def push(list: String, value: String) -> Int
+    number(command("RPUSH", list, value))
+  end
+
+  # The first one, waiting up to `seconds` for it. Nothing if none arrives.
+  def shift(list: String, seconds: Int = 0) -> String?
+    return text(command("LPOP", list)) if seconds == 0
+    raise "to wait #{seconds} seconds, open the client with a larger timeout" if seconds.to_f >= connection.timeout
+    case command("BLPOP", list, seconds.to_s)
+    when List(items) then text(items[1])
+    else nil
+    end
+  end
+
+  def list(key: String) -> [String]
+    texts(command("LRANGE", key, "0", "-1"))
+  end
+
+  # The fields of a hash.
+  def fields(key: String) -> {String => String}
+    all = texts(command("HGETALL", key))
+    out: {String => String} = {}
+    (all.size / 2).times { |i| out[all[i * 2]] = all[i * 2 + 1] }
+    out
+  end
+
+  def set_field(key: String, name: String, value: String)
+    command("HSET", key, name, value)
+  end
+
+  def reply(deep: Int) -> Reply
+    raise "the reply of Redis has too many lists inside of others" if deep > 32
+    line = connection.read_line(1_000_000)
+    raise "Redis closed the connection" unless line
+    rest = line[1..-1]
+    case line[0...1]
+    when "+" then Reply.Text(rest.bytes)
+    when "-" then Reply.Failure(rest)
+    when ":" then Reply.Number(rest.to_i || 0)
+    when "$"
+      size = rest.to_i || 0
+      return Reply.Nothing if size < 0
+      value = connection.read_bytes(size + 2)
+      Reply.Text(value[0...size])
+    when "*"
+      count = rest.to_i || 0
+      return Reply.Nothing if count < 0
+      items: [Reply] = []
+      count.times { |_| items.push!(reply(deep + 1)) }
+      Reply.List(items)
+    else raise "this server does not speak as Redis"
+    end
+  end
+end
+
+# Closes it at the end, also after an error.
+def open(host: String = "localhost", port: Int = 6379, password: String = "", user: String = "default", tls: Bool = false, database: Int = 0, timeout: Float = 30.0, &block: Client -> T) -> T
+  net.open(host, port, tls: tls, timeout: timeout) do |c|
+    r = Client.new(c)
+    r.command("AUTH", user, password) if !password.empty?
+    r.command("SELECT", database.to_s) if database != 0
+    yield r
+  end
+end
+
+def encode(words: [Bytes]) -> Bytes
+  end_ = "\r\n".bytes
+  parts = ["*#{words.size}\r\n".bytes]
+  words.each do |w|
+    parts.push!("$#{w.size}\r\n".bytes)
+    parts.push!(w)
+    parts.push!(end_)
+  end
+  parts.join
+end
+
+def result(r: Reply) -> Reply
+  case r
+  when Failure(message) then raise "Redis: #{message}"
+  else r
+  end
+end
+
+def text(r: Reply) -> String?
+  case r
+  when Text(value)
+    out = value.text
+    raise "this value of Redis is not text: use get_bytes" unless out
+    out
+  when Number(value) then value.to_s
+  else nil
+  end
+end
+
+def number(r: Reply) -> Int
+  case r
+  when Number(value) then value
+  else raise "Redis did not answer with a number"
+  end
+end
+
+def texts(r: Reply) -> [String]
+  case r
+  when List(items) then items.map { |i| text(i) || "" }
+  else []
+  end
+end
