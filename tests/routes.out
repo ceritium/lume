@@ -22,4 +22,4 @@ false
 false
 false
 false
-Response(status: 401, headers: {"content-type" => "text/plain; charset=utf-8", "www-authenticate" => "Basic realm=\"The 'admin'\", charset=\"UTF-8\""}, body: "Unauthorized\n", file: nil, cookies: [])
+Response(status: 401, headers: {"content-type" => "text/plain; charset=utf-8", "www-authenticate" => "Basic realm=\"The 'admin'\", charset=\"UTF-8\""}, body: "Unauthorized\n", file: nil, cookies: [], content: Bytes(0: ))
