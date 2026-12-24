@@ -45,9 +45,11 @@ $lume < console.txt > "$tmp/got" 2>&1; check "console" console.out "$tmp/got"
 printf 'def half(n: Int) -> Int\n  n / 2\nend\nten = 10\nputs "loaded"\n' > "$tmp/c.lume"
 echo 'half(ten)' | $lume console "$tmp/c.lume" 2>&1 | tail -n +2 > "$tmp/got"
 printf 'loaded\n=> 5\n' > "$tmp/want"; check "console with a file" "$tmp/want" "$tmp/got"
-for t in fmt touches editor interrupt shutdown children png web client net mail ftp redis deflate zip packages databases site; do
+for t in fmt touches editor interrupt shutdown children png web client net mail ftp redis deflate zip databases site; do
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done
+mkdir "$tmp/packages"
+if $lume run tools/packages.lume "$(cd .. && pwd)/target/release/lume" "$tmp/packages" > "$tmp/got" 2>&1; then echo "ok    packages"; else echo "FAIL  packages"; cat "$tmp/got"; bad=1; fi
 for p in packages/web packages/ar packages/mail packages/csv packages/zip packages/image examples/notes; do
   # It has tables that the debug mode copies at each step, which takes minutes.
   [ "$p" = packages/image ] && [ -n "$LUME_ARENA_DEBUG" ] && continue
