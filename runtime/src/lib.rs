@@ -369,8 +369,16 @@ pub unsafe extern "C" fn rt_array_sort(ctx: &mut Ctx, a: &Array, keys: &Array, k
 unsafe fn str_ref<'a>(s: *const usize) -> &'a str {
     std::str::from_utf8_unchecked(std::slice::from_raw_parts((s as *const u64).add(1) as *const u8, *s))
 }
+/// `Bytes` have the same shape.
+unsafe fn bytes_ref<'a>(s: *const usize) -> &'a [u8] {
+    std::slice::from_raw_parts((s as *const u64).add(1) as *const u8, *s)
+}
 unsafe fn new_str(ctx: &mut Ctx, parts: &[&str]) -> *mut usize {
-    let len: usize = parts.iter().map(|p| p.len()).sum();
+    new_bytes(ctx, parts)
+}
+unsafe fn new_bytes<T: AsRef<[u8]>>(ctx: &mut Ctx, parts: &[T]) -> *mut usize {
+    let parts = parts.iter().map(|p| p.as_ref());
+    let len: usize = parts.clone().map(|p| p.len()).sum();
     let s = ctx.alloc(8 + len) as *mut usize;
     *(s as *mut u64) = len as u64;
     let mut at = (s as *mut u8).add(8);
@@ -382,11 +390,11 @@ unsafe fn new_str(ctx: &mut Ctx, parts: &[&str]) -> *mut usize {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_concat(ctx: &mut Ctx, a: *const usize, b: *const usize) -> *mut usize {
-    new_str(ctx, &[str_ref(a), str_ref(b)])
+    new_bytes(ctx, &[bytes_ref(a), bytes_ref(b)])
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_eq(a: *const usize, b: *const usize) -> i64 {
-    (str_ref(a) == str_ref(b)) as i64
+    (bytes_ref(a) == bytes_ref(b)) as i64
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_cmp(a: *const usize, b: *const usize) -> i64 {
@@ -457,6 +465,7 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
         2 => format!("index {a} out of bounds for array of size {b}"),
         3 => "stack overflow".to_string(),
         4 => "array is empty".to_string(),
+        5 => format!("cannot shift {a} bits: it has to be between 0 and 63"),
         6 => "interrupted".to_string(),
         _ => "float cannot be converted to Int".to_string(),
     };

@@ -1,7 +1,7 @@
 //! The shape of a type, which the compiler describes with a string. See `describe`
 //! in its codegen.rs.
 use crate::hash::rt_hash_find;
-use crate::{str_ref, Array, Ctx, Hash};
+use crate::{bytes_ref, str_ref, Array, Ctx, Hash};
 use std::fmt::Write;
 
 /// How many values can be inside of others when they are read, written or shown.
@@ -14,6 +14,7 @@ pub(crate) enum Shape<'a> {
     Bool,
     Str,
     Range,
+    Bytes,
     /// A function, with the name of its type.
     Fn(&'a str),
     Opt(Box<Shape<'a>>),
@@ -53,6 +54,7 @@ impl<'a> Shape<'a> {
             b'f' => Shape::Float,
             b'b' => Shape::Bool,
             b's' => Shape::Str,
+            b'y' => Shape::Bytes,
             b'?' => Shape::Opt(Box::new(Shape::read(s))),
             b'[' => Shape::Array(Box::new(Shape::read(s))),
             b'{' => {
@@ -136,6 +138,13 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
         Shape::Str => _ = write!(out, "{:?}", str_ref(*v as *const usize)),
         Shape::Range => _ = write!(out, "{}...{}", *v as i64, *v.add(1) as i64),
         Shape::Fn(name) => out.push_str(name),
+        Shape::Bytes => {
+            let bytes = bytes_ref(*v as *const usize);
+            let shown = &bytes[..bytes.len().min(16)];
+            let start = shown.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+            let more = if shown.len() < bytes.len() { " ..." } else { "" };
+            _ = write!(out, "Bytes({}: {start}{more})", bytes.len());
+        }
         Shape::Opt(_) if *v == 0 => out.push_str("nil"),
         Shape::Opt(t) => next(t, v.add(1), out),
         list @ (Shape::Array(t) | Shape::Hash(_, t)) => {
@@ -202,7 +211,7 @@ unsafe fn equal<'s, 'a>(all: &'s Shapes<'a>, shape: &'s Shape<'a>, mut a: *const
     match shape {
         Shape::Int | Shape::Bool | Shape::Fn(_) => *a == *b,
         Shape::Float => f64::from_bits(*a) == f64::from_bits(*b),
-        Shape::Str => str_ref(*a as *const usize) == str_ref(*b as *const usize),
+        Shape::Str | Shape::Bytes => bytes_ref(*a as *const usize) == bytes_ref(*b as *const usize),
         Shape::Range => *a == *b && *a.add(1) == *b.add(1),
         Shape::Opt(t) => *a == *b && (*a == 0 || equal(all, t, a.add(1), b.add(1), depth, later)),
         Shape::Array(_) | Shape::Hash(..) if depth > DEEPEST => {

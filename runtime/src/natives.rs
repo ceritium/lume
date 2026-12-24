@@ -33,6 +33,21 @@ impl<'a> Call<'a> {
     pub unsafe fn str<'s>(&self, i: usize) -> &'s str {
         str_ref(*self.args.add(i) as *const usize)
     }
+    pub unsafe fn bytes<'s>(&self, i: usize) -> &'s [u8] {
+        crate::bytes_ref(*self.args.add(i) as *const usize)
+    }
+    unsafe fn list<'s>(&self, i: usize) -> &'s [u64] {
+        let a = &*(*self.args.add(i) as *const crate::Array);
+        if a.len == 0 { &[] } else { std::slice::from_raw_parts(a.data, a.len) }
+    }
+    pub unsafe fn ret_bytes(&mut self, b: &[u8]) -> i64 {
+        let b = crate::new_bytes(self.ctx, &[b]);
+        self.set(0, b as u64)
+    }
+    pub unsafe fn ret_opt_bytes(&mut self, b: Option<&[u8]>) -> i64 {
+        let b = b.map(|b| crate::new_bytes(self.ctx, &[b]) as u64);
+        self.ret_opt(b)
+    }
     pub unsafe fn strs<'s>(&self, i: usize) -> Vec<&'s str> {
         let a = &*(*self.args.add(i) as *const crate::Array);
         (0..a.len).map(|i| str_ref(*a.data.add(i) as *const usize)).collect()
@@ -158,6 +173,22 @@ pub(crate) fn url_decode(s: &str, plus: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// A single write, so that tasks can append to the same file.
+fn append(path: &str, data: &[u8]) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().append(true).create(true).open(path)?.write_all(data)
+}
+fn digits(size: i64) -> Result<usize, String> {
+    if (1..=8).contains(&size) { Ok(size as usize) } else { Err(format!("a number has from 1 to 8 bytes, not {size}")) }
+}
+/// The bytes of a number, at the end of the 8.
+fn number(b: &[u8], at: i64, size: i64) -> Result<[u8; 8], String> {
+    let size = digits(size)?;
+    let from = usize::try_from(at).ok().and_then(|at| b.get(at..at.checked_add(size)?));
+    let from = from.ok_or_else(|| format!("there are not {size} bytes at {at}: there are {}", b.len()))?;
+    let mut out = [0; 8];
+    out[8 - size..].copy_from_slice(from);
+    Ok(out)
+}
 /// The letters of the languages of Europe, without their marks.
 fn unaccent(c: char) -> char {
     const GROUPS: [&str; 19] = [
@@ -352,6 +383,61 @@ natives! {
         let part = &s[bytes(s, c.int(1), c.int(2), c.int(3) != 0)];
         c.ret_str(part)
     }
+    rt_n_bytes(c) { let s = c.str(0); c.ret_bytes(s.as_bytes()) }
+    rt_n_from_hex(c) { let b = crate::crypto::unhex(c.str(0)); c.ret_opt_bytes(b.as_deref()) }
+    rt_n_bytes_slice(c) {
+        let b = c.bytes(0);
+        let (from, to) = crate::cut(b.len(), c.int(1), c.int(2), c.int(3) != 0);
+        c.ret_bytes(&b[from..to])
+    }
+    rt_n_bytes_text(c) { let s = std::str::from_utf8(c.bytes(0)).ok(); c.ret_opt_str(s) }
+    rt_n_bytes_hex(c) { let s = crate::crypto::hex(c.bytes(0)); c.ret_str(&s) }
+    rt_n_bytes_list(c) {
+        let b = c.bytes(0);
+        let a = rt_array_new(c.ctx, b.len(), 1);
+        for (i, b) in b.iter().enumerate() {
+            *(*a).data.add(i) = *b as u64;
+        }
+        (*a).len = b.len();
+        c.set(0, a as u64)
+    }
+    rt_n_bytes_index(c) {
+        let (b, part) = (c.bytes(0), c.bytes(1));
+        let at = if part.is_empty() { Some(0) } else { b.windows(part.len()).position(|w| w == part) };
+        c.ret_opt(at.map(|n| n as u64))
+    }
+    rt_n_bytes_starts_with(c) { let v = c.bytes(0).starts_with(c.bytes(1)); c.set(0, v as u64) }
+    rt_n_bytes_big(c) { match number(c.bytes(0), c.int(1), c.int(2)) { Ok(b) => c.set(0, u64::from_be_bytes(b)), Err(e) => c.fail(e) } }
+    rt_n_bytes_little(c) {
+        let n = number(c.bytes(0), c.int(1), c.int(2)).map(|b| u64::from_le_bytes(b) >> (64 - 8 * c.int(2)));
+        match n { Ok(n) => c.set(0, n), Err(e) => c.fail(e) }
+    }
+    rt_n_int_big(c) {
+        let n = c.int(0).to_be_bytes();
+        match digits(c.int(1)) { Ok(size) => c.ret_bytes(&n[8 - size..]), Err(e) => c.fail(e) }
+    }
+    rt_n_int_little(c) {
+        let n = c.int(0).to_le_bytes();
+        match digits(c.int(1)) { Ok(size) => c.ret_bytes(&n[..size]), Err(e) => c.fail(e) }
+    }
+    rt_n_to_bytes(c) {
+        let mut out = vec![];
+        for n in c.list(0) {
+            let Ok(b) = u8::try_from(*n as i64) else { return c.fail(format!("{} is not a byte: they go from 0 to 255", *n as i64)) };
+            out.push(b);
+        }
+        c.ret_bytes(&out)
+    }
+    rt_n_bytes_join(c) {
+        let parts: Vec<&[u8]> = c.list(0).iter().map(|p| crate::bytes_ref(*p as *const usize)).collect();
+        let all = crate::new_bytes(c.ctx, &parts);
+        c.set(0, all as u64)
+    }
+    rt_n_file_read_bytes(c) { let path = c.str(0); match c.io(path, std::fs::read(path)) { Ok(b) => c.ret_bytes(&b), Err(e) => e } }
+    rt_n_file_write_bytes(c) { let path = c.str(0); let r = std::fs::write(path, c.bytes(1)); c.io(path, r).err().unwrap_or(0) }
+    rt_n_file_append_bytes(c) { let path = c.str(0); let r = append(path, c.bytes(1)); c.io(path, r).err().unwrap_or(0) }
+    rt_n_base64_encode_bytes(c) { let s = crate::crypto::base64(c.bytes(0), false); c.ret_str(&s) }
+    rt_n_base64_decode_bytes(c) { let b = crate::crypto::unbase64(c.str(0)); c.ret_opt_bytes(b.as_deref()) }
     rt_n_file_read(c) {
         let path = c.str(0);
         match c.io(path, std::fs::read_to_string(path)) {
@@ -368,9 +454,7 @@ natives! {
     rt_n_file_write(c) { let path = c.str(0); let r = std::fs::write(path, c.str(1)); c.io(path, r).err().unwrap_or(0) }
     rt_n_file_append(c) {
         let path = c.str(0);
-        // A single write, so that tasks can append to the same file.
-        let file = std::fs::OpenOptions::new().append(true).create(true).open(path);
-        let r = file.and_then(|mut f| f.write_all(c.str(1).as_bytes()));
+        let r = append(path, c.str(1).as_bytes());
         c.io(path, r).err().unwrap_or(0)
     }
     rt_n_file_copy(c) { let from = c.str(0); let r = crate::multipart::copy(from, c.str(1)); c.io(from, r).err().unwrap_or(0) }

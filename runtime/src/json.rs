@@ -110,7 +110,7 @@ unsafe fn write_value(all: &Shapes, depth: usize, shape: &Shape, v: *const u64, 
                 }
             }
         }
-        Shape::Range | Shape::Fn(_) | Shape::Rec(..) => unreachable!(),
+        Shape::Range | Shape::Bytes | Shape::Fn(_) | Shape::Rec(..) => unreachable!(),
     }
     Ok(())
 }
@@ -428,7 +428,7 @@ impl<'a> Reader<'a> {
                     places.iter().zip(values).for_each(|(i, v)| *out.add(*i) = v);
                 }
             }
-            Shape::Range | Shape::Fn(_) | Shape::Rec(..) => unreachable!(),
+            Shape::Range | Shape::Bytes | Shape::Fn(_) | Shape::Rec(..) => unreachable!(),
             Shape::Enum(_, slots, variants) => {
                 std::ptr::write_bytes(out, 0, *slots);
                 let start = self.at;

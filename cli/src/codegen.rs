@@ -70,6 +70,7 @@ const DIV_ZERO: i64 = 1;
 const BOUNDS: i64 = 2;
 const STACK: i64 = 3;
 const EMPTY: i64 = 4;
+const SHIFT: i64 = 5;
 const BAD_FLOAT: i64 = 5;
 const INTERRUPT: i64 = 6;
 
@@ -144,7 +145,7 @@ fn layout<'a>(types: impl IntoIterator<Item = &'a Ty>) -> String {
             }
             Ty::Block(..) => ".&.".into(),
             Ty::Fn(..) => "x".into(),
-            Ty::Str => "s".into(),
+            Ty::Str | Ty::Bytes => "s".into(),
             Ty::Array(_) | Ty::Hash(..) => list(ty, defs),
             Ty::Opt(t) => format!(".{}", one(t, defs)),
             Ty::Enum(_, v) => format!(".{}", payload(v).0.iter().map(|t| one(t, defs)).collect::<String>()),
@@ -189,6 +190,7 @@ fn describe(ty: &Ty) -> String {
             Ty::Float => "f".into(),
             Ty::Bool => "b".into(),
             Ty::Str => "s".into(),
+            Ty::Bytes => "y".into(),
             Ty::Range => "r".into(),
             Ty::Fn(..) => format!("x{ty};"),
             Ty::Opt(t) => format!("?{}", one(t, defs)),
@@ -878,13 +880,18 @@ impl<M: Module> Gen<'_, '_, M> {
         self.choose(entry, &types, |g| [vec![g.int(1)], g.load_all(value, entry, 8)].concat(), |g| g.zeros(ty))
     }
     /// Bounds-checked address of an element. Negative indexes count from the end.
-    fn index(&mut self, a: Value, i: Value, slots: usize, line: u32) -> Value {
+    /// Counts from the end if it is negative, and has to exist.
+    fn position(&mut self, a: Value, i: Value, line: u32) -> Value {
         let len = self.len(a);
         let from_end = self.b.ins().iadd(i, len);
         let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, i, 0);
         let at = self.b.ins().select(neg, from_end, i);
         let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, at, len);
         self.check(bad, BOUNDS, line, Some(i), Some(len));
+        at
+    }
+    fn index(&mut self, a: Value, i: Value, slots: usize, line: u32) -> Value {
+        let at = self.position(a, i, line);
         let data = self.data(a);
         self.offset(data, at, slots)
     }
@@ -1038,6 +1045,12 @@ impl<M: Module> Gen<'_, '_, M> {
         let (s, plain) = (self.str_lit(s), self.int(0));
         self.rt_ctx("rt_buf_str", &[s, plain]);
     }
+    /// As `show`, when the runtime does it.
+    fn show_shape(&mut self, ty: &Ty, v: &[Value], limit: Option<i64>) {
+        let (shape, p, limit) = (self.str_lit(&describe(ty)), self.slot(8), self.int(limit.unwrap_or(i64::MAX)));
+        self.store_all(v, p, 0);
+        self.rt_ctx("rt_buf_value", &[shape, p, limit]);
+    }
     /// Appends a value to the current string buffer.
     fn show(&mut self, ty: &Ty, v: &[Value], quoted: bool, limit: Option<i64>) {
         match ty {
@@ -1065,11 +1078,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 self.text(close);
             }
-            Ty::Array(_) | Ty::Hash(..) if ty.recursive() => {
-                let (shape, p, limit) = (self.str_lit(&describe(ty)), self.slot(8), self.int(limit.unwrap_or(i64::MAX)));
-                self.store_all(v, p, 0);
-                self.rt_ctx("rt_buf_value", &[shape, p, limit]);
-            }
+            Ty::Array(_) | Ty::Hash(..) if ty.recursive() => self.show_shape(ty, v, limit),
+            Ty::Bytes => self.show_shape(ty, v, limit),
             Ty::Rec(n) => self.show(n.def(), v, quoted, limit),
             Ty::Array(_) | Ty::Hash(..) => {
                 let (open, close) = if let Ty::Array(_) = ty { ("[", "]") } else { ("{", "}") };
@@ -1156,6 +1166,14 @@ impl<M: Module> Gen<'_, '_, M> {
             };
         }
         match op {
+            "bit_and" => self.b.ins().band(a, b),
+            "bit_or" => self.b.ins().bor(a, b),
+            "bit_xor" => self.b.ins().bxor(a, b),
+            "shift_left" | "shift_right" => {
+                let bad = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, b, 63);
+                self.check(bad, SHIFT, line, Some(b), None);
+                if op == "shift_left" { self.b.ins().ishl(a, b) } else { self.b.ins().sshr(a, b) }
+            }
             "+" | "-" | "*" => {
                 let (v, over) = match op {
                     "+" => self.b.ins().sadd_overflow(a, b),
@@ -1196,7 +1214,7 @@ impl<M: Module> Gen<'_, '_, M> {
         let v = match ty {
             Ty::Int | Ty::Bool => self.b.ins().icmp(IntCC::Equal, x[0], y[0]),
             Ty::Float => self.b.ins().fcmp(FloatCC::Equal, x[0], y[0]),
-            Ty::Str => return self.rt("rt_str_eq", &[x[0], y[0]]).unwrap(),
+            Ty::Str | Ty::Bytes => return self.rt("rt_str_eq", &[x[0], y[0]]).unwrap(),
             Ty::Struct(_, fields) | Ty::Tuple(fields) => {
                 let mut all = self.int(1);
                 let mut at = 0;
@@ -1220,7 +1238,7 @@ impl<M: Module> Gen<'_, '_, M> {
     }
     fn binary(&mut self, op: &str, a: &TExpr, b: &TExpr, line: u32) -> Value {
         let safe_div = matches!(b.kind, TKind::Int(n) if n != 0 && n != -1);
-        if !matches!(a.ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+        if !matches!(a.ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Bytes) {
             let (x, y) = (self.expr(a), self.expr(b));
             let same = self.same(&a.ty, &x, &y);
             return if op == "==" { same } else { self.b.ins().bxor_imm_s(same, 1) };
@@ -1233,7 +1251,7 @@ impl<M: Module> Gen<'_, '_, M> {
             "<=" => IntCC::SignedLessThanOrEqual,
             ">" => IntCC::SignedGreaterThan,
             ">=" => IntCC::SignedGreaterThanOrEqual,
-            _ if a.ty == Ty::Str => return self.rt_ctx("rt_str_concat", &[x, y]).unwrap(),
+            _ if matches!(a.ty, Ty::Str | Ty::Bytes) => return self.rt_ctx("rt_str_concat", &[x, y]).unwrap(),
             _ => return self.arith(op, a.ty == Ty::Float, x, y, line, safe_div),
         };
         let v = match a.ty {
@@ -1252,7 +1270,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 let order = self.rt("rt_str_cmp", &[x, y]).unwrap();
                 self.b.ins().icmp_imm_s(cc, order, 0)
             }
-            Ty::Str => {
+            Ty::Str | Ty::Bytes => {
                 let eq = self.rt("rt_str_eq", &[x, y]).unwrap();
                 self.b.ins().icmp_imm_s(if op == "==" { IntCC::NotEqual } else { IntCC::Equal }, eq, 0)
             }
@@ -1463,13 +1481,19 @@ impl<M: Module> Gen<'_, '_, M> {
                 vec![a, b]
             }
             TKind::Field(a, off) => self.expr(a)[*off..off + e.ty.slots()].to_vec(),
-            TKind::Index(a, i) => {
+            TKind::Index(from, i) => {
+                let a = from;
                 let (a, i) = if clashes(a, i) {
                     let i = self.expr(i)[0];
                     (self.expr(a)[0], i)
                 } else {
                     (self.expr(a)[0], self.expr(i)[0])
                 };
+                if from.ty == Ty::Bytes {
+                    let at = self.position(a, i, e.line);
+                    let p = self.b.ins().iadd(a, at);
+                    return vec![self.b.ins().uload8(I64, MemFlagsData::trusted(), p, 8)];
+                }
                 let p = self.index(a, i, e.ty.slots(), e.line);
                 self.load_all(&e.ty, p, 0)
             }

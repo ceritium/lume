@@ -52,6 +52,29 @@ A longer text,
 
 `to_i` and `to_f` return `nil` for a text that is not a number, so you have to say what happens then.
 
+## Data that is not text
+
+A `String` is always text. An image or a zip file are `Bytes`, which are immutable too. Each one is a number from 0 to 255.
+
+```lume
+data = "Olá".bytes
+puts data
+puts data[0]
+puts data[0..1].text || "not text"
+puts [80, 75].to_bytes + 1030.big_endian(4)
+puts (data + "!".bytes).text || ""
+```
+
+```output
+Bytes(4: 4f 6c c3 a1)
+79
+Ol
+Bytes(6: 50 4b 00 00 04 06)
+Olá!
+```
+
+`File.read_bytes`, `File.write_bytes` and `File.append_bytes` are for files. `list.join` makes one of many, which is faster than adding them one by one. For their bits, numbers can be written as `0xff` or `0b1010`, and have `bit_and`, `bit_or`, `bit_xor`, `shift_left` and `shift_right`.
+
 ## Functions
 
 The last expression is the result. Parameters can have a value for when nobody gives one, and arguments go in order or by name.

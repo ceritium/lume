@@ -74,6 +74,9 @@ fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool) -> Res<(Vec<StrT
                     'n' => '\n',
                     't' => '\t',
                     'r' => '\r',
+                    '0' if i < c.len() => '\0',
+                    'e' => '\x1b',
+                    other if other.is_ascii_alphanumeric() => return err(*line, format!("\\{other} is not valid in a string; for a \\ write \\\\")),
                     other => other,
                 });
                 i += 1;
@@ -167,6 +170,20 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             while i < c.len() && c[i] != '\n' {
                 i += 1;
             }
+        } else if ch == '0' && matches!(at(i + 1), 'x' | 'b') {
+            let start = i;
+            while at(i).is_ascii_alphanumeric() || at(i) == '_' {
+                i += 1;
+            }
+            let text: String = c[start..i].iter().collect();
+            let digits: String = text[2..].replace('_', "");
+            let base = if at(start + 1) == 'x' { 16 } else { 2 };
+            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(base)) {
+                return err(line, format!("{text} is not a number"));
+            }
+            let n = i64::from_str_radix(&digits, base).or_else(|_| err(line, format!("{text} does not fit in Int")))?;
+            push(Tok::Int(n), line, space, i);
+            space = false;
         } else if ch.is_ascii_digit() {
             let start = i;
             while at(i).is_ascii_digit() || at(i) == '_' {

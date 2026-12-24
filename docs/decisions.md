@@ -434,3 +434,13 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
   tasks also runs them, so a program never depends on a free thread.
 - Threads share the groups that are not deep and keep the rest, or recursive programs with
   small tasks would only fight for the lock.
+
+## Bytes
+
+- `Bytes` is a type of its own and not a list of numbers, which would need 8 bytes for each.
+  In memory it is as a string, so it is immutable and nobody copies it.
+- `String` stays UTF-8 always, so `data.text` gives nil if it is not.
+- `big_endian` and `little_endian` read and write numbers. Ruby has `pack` and `unpack`, whose
+  letters nobody remembers.
+- Bits have methods and not operators. They are rare, `|` and `&` already have meanings with
+  blocks, and `<<` adds to a list. They compile to one instruction.
