@@ -2364,12 +2364,16 @@ impl<'a> Checker<'a> {
                 return err(line, format!("'{name}' does not take a block"));
             }
             return match (name, args) {
-                ("puts", [(None, e)]) => {
-                    let v = self.expr(e, None)?;
-                    if v.ty.no_value() {
-                        return err(line, "this expression has no value to print");
+                ("puts", [_, ..]) if args.iter().all(|a| a.0.is_none()) => {
+                    let mut lines = vec![];
+                    for (_, e) in args {
+                        let v = self.expr(e, None)?;
+                        if v.ty.no_value() {
+                            return err(line, "this expression has no value to print");
+                        }
+                        lines.push(t(Ty::Nil, line, TKind::Puts(bx(v))));
                     }
-                    ok(Ty::Nil, TKind::Puts(bx(v)))
+                    if lines.len() == 1 { Ok(lines.remove(0)) } else { ok(Ty::Nil, TKind::Seq(lines)) }
                 }
                 ("puts", []) => ok(Ty::Nil, TKind::Puts(bx(t(Ty::Str, line, TKind::Str(vec![]))))),
                 ("clock", []) => ok(Ty::Float, TKind::Clock),
@@ -2387,6 +2391,12 @@ impl<'a> Checker<'a> {
                 }
                 ("exit", []) => self.native(line, natives::function(name).unwrap(), vec![], &[(None, Expr { kind: Kind::Int(0), line })]),
                 (_, _) if natives::function(name).is_some() => self.native(line, natives::function(name).unwrap(), vec![], args),
+                ("puts", _) => err(line, "the values of puts have no names"),
+                ("clock", _) => err(line, "clock takes no values"),
+                ("assert" | "raise", _) => err(line, format!("{name} takes one value")),
+                _ if crate::load::is_standard(name) || self.prog.files.values().any(|f| f.package == name) => {
+                    err(line, format!("unknown name '{name}': for the package, write import {name} in this file, or <% import {name} %> in a template"))
+                }
                 _ => err(line, format!("unknown name '{name}'")),
             };
         };

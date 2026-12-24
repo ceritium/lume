@@ -236,3 +236,6 @@ puts 0x~line 1: 0x is not a number
 puts 0b12~line 1: 0b12 is not a number
 puts 0xffffffffffffffffff~line 1: 0xffffffffffffffffff does not fit in Int
 puts "a\\d"~line 1: \d is not valid in a string; for a \ write \\
+puts time.now~line 1: unknown name 'time': for the package, write import time in this file
+raise "a", "b"~raise takes one value
+puts a: 3~the values of puts have no names
