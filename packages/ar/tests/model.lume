@@ -159,6 +159,19 @@ test "transactions reach every model" do
   assert Post.transaction { Post.new(title: "kept").save }.id > 0
 end
 
+# PostgreSQL does not go on after an error, not even if it is rescued. SQLite does.
+test "a failed query inside of a transaction is never lost in silence" do
+  posts = Post.count
+  message = failure do
+    Post.transaction do
+      Post.new(title: "before").save
+      failure { ar.database.exec("insert into posts (title) values (null)") }
+    end
+  end
+  assert message.include?("transaction is aborted") == ar.database.postgres
+  assert Post.count == if message == "" then posts + 1 else posts end
+end
+
 test "rows that cannot repeat, and orders" do
   ar.database.script("create unique index titles on posts (title)")
   assert Post.create_new(Post.new(title: "only")) != nil

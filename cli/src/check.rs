@@ -42,7 +42,7 @@ pub enum Ty {
 pub struct Id(Arc<(String, usize, Vec<Ty>)>);
 impl Id {
     pub fn new(base: &str, args: Vec<Ty>) -> Id {
-        let all: Vec<String> = args.iter().map(Ty::to_string).collect();
+        let all: Vec<String> = args.iter().map(Ty::key).collect();
         let full = if all.is_empty() { base.into() } else { format!("{base}[{}]", all.join(", ")) };
         Id(Arc::new((full, base.len(), args)))
     }
@@ -61,12 +61,12 @@ impl std::ops::Deref for Id {
 }
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(self)
+        f.write_str(&self.replace(MARK, ""))
     }
 }
 impl fmt::Debug for Id {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(self)
+        write!(f, "{self}")
     }
 }
 /// The name of a type and its definition, which is known a bit later.
@@ -101,37 +101,35 @@ impl PartialEq for Ty {
 pub type Types = BTreeMap<String, Ty>;
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Ty::Str => write!(f, "String"),
-            Ty::Bytes => write!(f, "Bytes"),
-            Ty::Array(t) => write!(f, "[{t}]"),
-            Ty::Hash(k, v) => write!(f, "{{{k} => {v}}}"),
-            Ty::Opt(t) => write!(f, "{t}?"),
-            Ty::Null => write!(f, "nil"),
-            Ty::Struct(n, _) | Ty::Enum(n, _) => write!(f, "{n}"),
-            Ty::Var(n) => write!(f, "{n}"),
-            Ty::Block(takes, gives) => {
-                let takes: String = takes.iter().map(|t| format!("{t}, ")).collect();
-                write!(f, "{}-> {gives}", takes.trim_end_matches(", ").to_string() + if takes.is_empty() { "" } else { " " })
-            }
-            Ty::Fn(takes, gives) => write!(f, "({})", Ty::Block(takes.clone(), gives.clone())),
-            Ty::Rec(n) => write!(f, "{n:?}"),
-            Ty::Tuple(items) => {
-                write!(f, "{{")?;
-                for (i, (n, t)) in items.iter().enumerate() {
-                    write!(f, "{}", if i > 0 { ", " } else { "" })?;
-                    if let Some(n) = n {
-                        write!(f, "{n}: ")?;
-                    }
-                    write!(f, "{t}")?;
-                }
-                write!(f, "}}")
-            }
-            other => write!(f, "{other:?}"),
-        }
+        f.write_str(&self.key().replace(MARK, ""))
     }
 }
+/// Goes after the name of a type that is not known yet, as a struct can be called T or Record too.
+const MARK: char = '\'';
 impl Ty {
+    /// The name of this type, that no other has.
+    fn key(&self) -> String {
+        let list = |types: &[Ty]| types.iter().map(Ty::key).collect::<Vec<_>>().join(", ");
+        match self {
+            Ty::Str => "String".into(),
+            Ty::Bytes => "Bytes".into(),
+            Ty::Array(t) => format!("[{}]", t.key()),
+            Ty::Hash(k, v) => format!("{{{} => {}}}", k.key(), v.key()),
+            Ty::Opt(t) => format!("{}?", t.key()),
+            Ty::Null => "nil".into(),
+            Ty::Struct(n, _) | Ty::Enum(n, _) => n.0.0.clone(),
+            Ty::Rec(n) => n.0.0.0.0.clone(),
+            Ty::Var(n) => format!("{n}{MARK}"),
+            Ty::Block(takes, gives) if takes.is_empty() => format!("-> {}", gives.key()),
+            Ty::Block(takes, gives) => format!("{} -> {}", list(takes), gives.key()),
+            Ty::Fn(takes, gives) => format!("({})", Ty::Block(takes.clone(), gives.clone()).key()),
+            Ty::Tuple(items) => {
+                let item = |(n, t): &(Option<String>, Ty)| n.as_ref().map_or(t.key(), |n| format!("{n}: {}", t.key()));
+                format!("{{{}}}", items.iter().map(item).collect::<Vec<_>>().join(", "))
+            }
+            other => format!("{other:?}"),
+        }
+    }
     fn id(&self) -> Option<&Id> {
         match self {
             Ty::Struct(n, _) | Ty::Enum(n, _) => Some(n),
@@ -195,7 +193,7 @@ impl Ty {
                         return Ty::Rec(known.clone());
                     }
                     let named = Named(Arc::new((new.clone(), OnceLock::new())));
-                    made.insert(new.to_string(), named.clone());
+                    made.insert(new.0.0.clone(), named.clone());
                     _ = named.0.1.set(def.def().with_in(types, made));
                     Ty::Rec(named)
                 }
@@ -859,6 +857,7 @@ impl<'a> Checker<'a> {
         fresh.sort_by_key(|(name, _)| name.ends_with(']'));
         for (name, line) in &fresh {
             if self.structs[name].endless(&mut vec![]) {
+                let name = name.replace(MARK, "");
                 return err(*line, format!("{name} contains itself, so it would never end: put it inside of an array, such as [{name}], or of a hash"));
             }
         }
@@ -873,7 +872,7 @@ impl<'a> Checker<'a> {
     }
     fn define(&mut self, s: &StructDef, id: &Id) -> Res<Ty> {
         let named = Named(Arc::new((id.clone(), OnceLock::new())));
-        self.names.insert(id.to_string(), named.clone());
+        self.names.insert(id.0.0.clone(), named.clone());
         let mut fields = vec![];
         for (n, ty) in &s.fields {
             fields.push((Some(n.clone()), self.ty(ty, s.line)?));
@@ -888,8 +887,8 @@ impl<'a> Checker<'a> {
         }
         let ty = if variants.is_empty() { Ty::Struct(id.clone(), fields) } else { Ty::Enum(id.clone(), variants) };
         _ = named.0.1.set(ty.clone());
-        self.structs.insert(id.to_string(), ty.clone());
-        self.fresh.push((id.to_string(), s.line));
+        self.structs.insert(id.0.0.clone(), ty.clone());
+        self.fresh.push((id.0.0.clone(), s.line));
         Ok(ty)
     }
     fn full(&self, name: &str, line: u32) -> String {
@@ -3089,7 +3088,7 @@ fn short(name: &str) -> &str {
 }
 /// The version of a function for some types.
 fn version(key: &str, types: &Types) -> String {
-    let types: Vec<String> = types.values().map(Ty::to_string).collect();
+    let types: Vec<String> = types.values().map(Ty::key).collect();
     if types.is_empty() { key.into() } else { format!("{key}<{}>", types.join(", ")) }
 }
 /// Only valid where an optional is known to have a value.
