@@ -35,9 +35,9 @@ ar.migrate(["create table books (id #{ar.id}, title text not null, notes text, p
 
 app = web.app
 
-def context(app: web.App, sent: {String => String}) -> web.Context
+def context(app: web.App, sent: {String => String}, words: (web.Problem -> String)? = nil) -> mvc.Context
   empty: {String => String} = {}
-  web.Context.new(app.request("POST", "/books", form: sent), app, empty, nil)
+  mvc.context(web.Context.new(app.request("POST", "/books", form: sent), app, empty, nil), words: words)
 end
 
 def filled(app: web.App, sent: {String => String}, book: Book = Book.new(title: "")) -> mvc.Form[Book]
@@ -111,7 +111,7 @@ end
 test "the errors in the language of the visitor" do
   t = Texts.new("es")
   sent = {"title" => "", "pages" => "9999", "price" => "x", "cover" => "Hard"}
-  form = mvc.form_for(context(app, sent), Book.new(title: ""), only: ALL.split(" "), words: ->(p: web.Problem) { words(t, p) })
+  form = mvc.form_for(context(app, sent, ->(p: web.Problem) { words(t, p) }), Book.new(title: ""), only: ALL.split(" "))
   assert form.errors == {"title" => "falta", "pages" => "tiene que ser 5000 o menos", "price" => "está mal"}
 end
 

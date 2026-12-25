@@ -28,7 +28,7 @@ These do not come with Lume. `lume add csv` puts one in your [project](/docs/pro
 | --- | --- |
 | [`web`](https://github.com/ceritium/lume/tree/main/packages/web) | A framework for websites, and a generator of them |
 | [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar) | Structs as rows of a database, as Active Record |
-| [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc) | Models with validations and their forms, on top of `ar` |
+| [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc) | Models with validations, forms, routes and controllers, on top of `ar` and `web` |
 | [`i18n`](https://github.com/ceritium/lume/tree/main/packages/i18n) | The language of each visitor of a website |
 | [`mail`](https://github.com/ceritium/lume/tree/main/packages/mail) | Sends emails |
 | [`image`](https://github.com/ceritium/lume/tree/main/packages/image) | Reads, changes and writes PNG and JPEG |
