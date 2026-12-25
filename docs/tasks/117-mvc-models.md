@@ -16,13 +16,13 @@ Jose decided on 2026-12-25 that it is a package of its own, its name, and that t
 ## Decisions
 
 - An interface cannot change what a method of the one that it includes returns, so `mvc.Model`
-  cannot include `ar.Model`. `ar` 0.2.1 has the part that both share in `ar.Stored`. Its models
+  cannot include `ar.Model`. `ar` 0.2.2 has the part that both share in `ar.Stored`. Its models
   work as before.
 - Rules are calls in a method and not lines such as `validates`: a macro only takes a name and a type.
 - The tests are not in the package, because a package that is published cannot have dependencies by
   path, and they have to use the `ar` and `web` of this repository.
 
-To publish it, `ar` 0.2.1 goes first.
+To publish it, `ar` 0.2.2 goes first.
 
 Next: texts in several languages that the compiler checks, forms of a model, routes and
 controllers, and a generator that takes the place of `web generate`.

@@ -4,5 +4,5 @@ version = "0.1.0"
 lume = "0.1.4"
 
 [dependencies]
-ar = "0.2.1"
+ar = "0.2.2"
 web = "0.2"
