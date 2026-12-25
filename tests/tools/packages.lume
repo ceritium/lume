@@ -158,13 +158,14 @@ expect("new site", lume("exec mvc new blog", "x"), "Created blog")
 raise "lume exec left a lock outside of a project" if File.exists?("#{tmp}/x/lume.lock")
 expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.1\"")
 expect("resource", lume("exec mvc generate blog_post title:String text:Text order:Int price:Float public:Bool", "x/blog"), "http://localhost:3000/blog_posts")
+raise "the pages are not next to their controller" if !read("x/blog/src/blog_posts/controller.lume").include?("render(\"index\", c: c")
 expect("accounts", lume("exec mvc generate accounts", "x/blog"), "The resources now ask for an account")
 lume("exec mvc generate box open:Bool", "x/blog")
 expect("owned", lume("exec mvc generate reply text:Text blog_post:BlogPost user:User", "x/blog"), "Each user only sees their own.")
 expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> mvc.Many[Reply]\n")
 expect("nested twice", lume("exec mvc generate vote up:Bool reply:Reply", "x/blog"), "the page of a reply")
 expect("two parents", fails("exec mvc generate y a:Int box:Box reply:Reply", "x/blog"), "can belong to one other")
-["edit", "int", "string", "render"].each do |name|
+["edit", "int", "string", "render", "model"].each do |name|
   expect("a resource called #{name}", fails("exec mvc generate #{name} a:Int", "x/blog"), "#{name} cannot be the name of a resource")
 end
 expect("field of the owner", fails("exec mvc generate y user_id:Int user:User", "x/blog"), "the field user_id is repeated")

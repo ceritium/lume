@@ -54,8 +54,8 @@ def new_site(name: String) -> {String => String}
     "src/main.lume",
     "src/migrations.lume",
     "src/routes.lume",
-    "src/views/home.html.elume",
-    "src/views/layout.html.elume",
+    "src/home.html.elume",
+    "src/layout.html.elume",
     "tests/app.lume",
     "tests/support/ask.lume",
   ].each { |path| files[path] = template("site/#{path}").replace("NAME", name) }
@@ -67,7 +67,7 @@ end
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
   # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["answer", "app", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "float", "form", "good", "http", "id", "index", "inside", "int", "mvc", "new", "path", "r", "range", "render", "resource", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
+  raise "#{name} cannot be the name of a resource" if ["answer", "app", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "path", "r", "range", "render", "resource", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
   owned = false
   parent: Parent? = nil
   found: [Field] = []
@@ -124,10 +124,10 @@ end
 def new_resource(r: Resource) -> {String => String}
   {
     "src/models/#{r.row}.lume" => filled("model.lume", r),
-    "src/controllers/#{r.rows}.lume" => filled("controller.lume", r),
-    "src/views/#{r.rows}/index.html.elume" => filled("index.html.elume", r),
-    "src/views/#{r.rows}/show.html.elume" => filled("show.html.elume", r),
-    "src/views/#{r.rows}/form.html.elume" => filled("form.html.elume", r),
+    "src/#{r.rows}/controller.lume" => filled("controller.lume", r),
+    "src/#{r.rows}/index.html.elume" => filled("index.html.elume", r),
+    "src/#{r.rows}/show.html.elume" => filled("show.html.elume", r),
+    "src/#{r.rows}/form.html.elume" => filled("form.html.elume", r),
     "tests/#{r.rows}.lume" => filled("test.lume", r),
   }
 end
@@ -231,15 +231,15 @@ end
 def new_accounts -> {String => String}
   {
     "src/models/user.lume" => template("accounts/user.lume.txt"),
-    "src/controllers/accounts.lume" => template("accounts/controller.lume.txt"),
-    "src/views/accounts/form.html.elume" => template("accounts/form.html.elume.txt"),
+    "src/accounts/controller.lume" => template("accounts/controller.lume.txt"),
+    "src/accounts/form.html.elume" => template("accounts/form.html.elume.txt"),
     "tests/accounts.lume" => template("accounts/test.lume.txt"),
   }
 end
 
 # Before the resources, so that all of them need an account.
 def accounts_routes(source: String) -> String
-  lines = with_require(source, "./controllers/accounts").split("\n")
+  lines = with_require(source, "./accounts/controller").split("\n")
   at = last_route(lines)
   added = [
     "    return account_routes(c) if c.base.under?(\"/account\")",
@@ -251,7 +251,7 @@ def accounts_routes(source: String) -> String
 end
 
 def accounts_layout(source: String) -> String
-  changed(source, "<body>\n", <<~HTML, "src/views/layout.html.elume")
+  changed(source, "<body>\n", <<~HTML, "src/layout.html.elume")
     <body>
       <% if c.session["token"] %>
         <form method="post" action="/account/logout"><button>Log out</button></form>
@@ -301,7 +301,7 @@ def with_resource(source: String, r: Resource) -> String
   ]
   adds = adds.take(1) + ["  #=> def #{r.rows}(c: mvc.Context) -> http.Response?"] + adds.drop(1) if !r.owned
   call = if r.owned then "#{controller(r.rows)}.new(c, user).resources(Site.#{r.rows}_path)" else "#{r.rows}(c)" end
-  lines = with_require(source, "./controllers/#{r.rows}").split("\n")
+  lines = with_require(source, "./#{r.rows}/controller").split("\n")
   at = last_route(lines)
   line = lines[at].replace("c.not_found", "#{call} || c.not_found")
   start = lines.index("  include mvc.Routes") || raise("src/routes.lume has no line `  include mvc.Routes`")
