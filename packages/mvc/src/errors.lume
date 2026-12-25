@@ -1,0 +1,59 @@
+import web
+
+# What is wrong with each field. Only the first problem of a field stays. They are not texts
+# until somebody reads them, so that each visitor can have them in their language.
+struct Errors
+  problems: {String => web.Problem} = {}
+  # Those that the program writes itself.
+  others: {String => String} = {}
+
+  def empty? -> Bool
+    problems.empty? && others.empty?
+  end
+
+  # `words` is the function that `web.app` also takes.
+  def texts(words: (web.Problem -> String) = ->(p: web.Problem) { web.english(p) }) -> {String => String}
+    out = others
+    problems.each { |name, problem| out[name] = words.call(problem) }
+    out
+  end
+
+  # Stops with all of them if there is any.
+  def check(type: String)
+    raise "#{type} is not valid: #{self.texts.map { |name, text| "#{name} #{text}" }.join(", ")}" if !self.empty?
+  end
+
+  def problem!(name: String, problem: web.Problem)
+    self.problems[name] = problem if problems[name] == nil && others[name] == nil
+  end
+
+  # Anything else, with its text: wrong!("title", "is taken")
+  def wrong!(name: String, text: String)
+    self.others[name] = text if problems[name] == nil && others[name] == nil
+  end
+
+  # Only spaces are nothing too.
+  def required!(name: String, text: String?, min: Int = 1, max: Int = 255)
+    value = text || ""
+    if value.strip.empty?
+      self.problem!(name, web.Problem.Missing)
+    else
+      self.size!(name, value, min, max)
+    end
+  end
+
+  # For a text that can be empty.
+  def size!(name: String, text: String, min: Int = 0, max: Int = 255)
+    self.problem!(name, web.Problem.Short(min)) if text.size < min
+    self.problem!(name, web.Problem.Long(max)) if text.size > max
+  end
+
+  def between!(name: String, value: Int, min: Int, max: Int)
+    self.problem!(name, web.Problem.Small(min)) if value < min
+    self.problem!(name, web.Problem.Large(max)) if value > max
+  end
+
+  def option!(name: String, value: T, options: [T])
+    self.problem!(name, web.Problem.NotOption) if !options.include?(value)
+  end
+end

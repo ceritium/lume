@@ -1,0 +1,77 @@
+# Models that check themselves before they are saved. See README.md.
+require "./errors"
+require "./many"
+import ar
+
+interface Model
+  include ar.Stored
+  def id -> Int
+
+  # As that of `ar`, but what it creates has to be valid.
+  macro has_many(rows: Row)
+    def rows -> Many[Row]
+      Many[Row].new(Row.many(ar.key_of(Model.name), id))
+    end
+  end
+
+  # What is wrong with the values. Each model writes its own.
+  def validate -> Errors
+    Errors.new
+  end
+
+  # In English. In other languages: post.validate.texts(words)
+  def errors -> {String => String}
+    self.validate.texts
+  end
+
+  def valid? -> Bool
+    self.validate.empty?
+  end
+
+  # Gives it back as it was saved, with its id, or nil if it is not valid.
+  def save -> Model?
+    if self.validate.empty? then self.write else nil end
+  end
+
+  # An error if it is not valid. The variable has the new id after it.
+  def save! -> Model
+    self.validate.check(Model.name)
+    saved = self.write
+    self = saved
+    saved
+  end
+
+  # Nil only if a `unique` of the table does not allow it. An error if it is not valid.
+  def self.create_new(record: Model) -> Model?
+    record.validate.check(Model.name)
+    Model.table.insert_new(record)
+  end
+
+  # Without asking if it is valid. With an id of 0 it is a new row.
+  def write -> Model
+    return Model.table.insert(self) if id == 0
+    raise "#{Model.table_name}: there is no row #{id}" if !Model.table.update(self)
+    self
+  end
+
+  # The rows of many at once, by the number in the column `key`, to not ask for those of each
+  # one: Comment.by("post_id", posts.map(&.id))
+  def self.by(key: String, ids: [Int]) -> {Int => [Model]}
+    found: {Int => [Model]} = {}
+    return found if ids.empty?
+    column = ar.quoted(key)
+    group: [Model] = []
+    last = 0
+    Model.where("#{column} in (#{ids.map(&.to_s).join(", ")}) order by #{column}, id").each do |row|
+      owner = (row.to_row[key] || "").to_i || 0
+      if owner != last
+        found[last] = group if !group.empty?
+        group = []
+        last = owner
+      end
+      group.push!(row)
+    end
+    found[last] = group if !group.empty?
+    found
+  end
+end

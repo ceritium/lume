@@ -56,6 +56,10 @@ post.delete
   `each` and `map`, and never reaches the rows of others. Each call asks the database.
 - A list or a struct inside of another is a column of text with JSON.
 
+A package with its own way to save starts from `ar.Stored`, which is `ar.Model` without `save`,
+`create` and `create_new`. That is what [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc)
+does, for models that check themselves.
+
 What all the models of a program share goes in an interface that includes `ar.Model`, which
 needs Lume 0.1.4. What it writes comes before what `ar.Model` has:
 

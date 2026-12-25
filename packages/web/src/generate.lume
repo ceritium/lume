@@ -67,7 +67,7 @@ end
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
   # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["app", "ar", "c", "checked", "database", "edit", "form", "good", "id", "path", "r", "route", "session", "web", "http", "sql", "int", "float", "string", "bool", "bytes", "range"].include?(name)
+  raise "#{name} cannot be the name of a resource" if ["app", "ar", "c", "checked", "database", "edit", "form", "good", "id", "path", "r", "render", "route", "session", "web", "http", "sql", "int", "float", "string", "bool", "bytes", "range"].include?(name)
   owned = false
   parent: Parent? = nil
   found: [Field] = []
@@ -76,6 +76,7 @@ def parse_resource(name: String, fields: [String]) -> Resource
     raise "'#{field}' has to be a name and a type, such as title:String" if parts.size != 2
     check_word(parts[0])
     raise "a table already has an id" if parts[0] == "id"
+    raise "#{parts[0]} cannot be the name of a field, because all the models have a method with that name" if ["save", "delete", "to_row"].include?(parts[0])
     if ["String", "Text", "Int", "Float", "Bool"].include?(parts[1])
       found.push!(Field.new(parts[0], parts[1]))
     elsif parts[1] != camel(parts[0])
@@ -94,6 +95,8 @@ def parse_resource(name: String, fields: [String]) -> Resource
   names = owners(r).map { |o| "#{o}_id" } + found.map(&.name)
   repeated = names.find { |n| names.select { |m| m == n }.size > 1 }
   raise "the field #{repeated} is repeated" if repeated
+  owner = owners(r).find { |o| found.any? { |f| f.name == o } }
+  raise "the field #{owner} has the name of what #{name} belongs to" if owner
   r
 end
 

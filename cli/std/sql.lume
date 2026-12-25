@@ -51,7 +51,9 @@ struct Db
     begin
       c.script(if outer != 0 then "savepoint lume" elsif postgres then "begin" else "begin immediate" end)
       result = yield c
-      c.script(if outer != 0 then "release lume" else "commit" end)
+      # After a query that failed, PostgreSQL undoes everything at `commit` without an error, also
+      # if the block rescued it. Then `select 1` fails, as `release` does.
+      c.script(if outer != 0 then "release lume" elsif postgres then "select 1; commit" else "commit" end)
       Runtime.sql_leave
       c.release if outer == 0
       result
