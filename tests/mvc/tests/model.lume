@@ -1,0 +1,203 @@
+import ar
+import mvc
+import web
+
+struct Post
+  include mvc.Model
+
+  id: Int = 0
+  title: String
+  stars: Int = 0
+  kind: String = "text"
+
+  has_many comments: Comment
+  #=> def comments -> mvc.Many[Comment]
+  has_one cover: Cover
+  #=> def cover -> Cover?
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.required!("title", title, max: 20)
+    e.between!("stars", stars, 0, 5)
+    e.option!("kind", kind, ["text", "photo"])
+    e.wrong!("title", "cannot shout") if title != "" && title == title.upcase
+    e
+  end
+end
+
+struct Comment
+  include mvc.Model
+
+  id: Int = 0
+  text: String
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.required!("text", text, min: 2)
+    e
+  end
+end
+
+# Without rules, everything is valid.
+struct Cover
+  include mvc.Model
+
+  id: Int = 0
+  image: String
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+end
+
+# A model of the program on top of that of mvc.
+interface Base
+  include mvc.Model
+
+  def saved? -> Bool
+    id > 0
+  end
+end
+
+struct Tag
+  include Base
+
+  id: Int = 0
+  name: String
+end
+
+def failure(&block: -> Nil) -> String
+  begin
+    yield
+    ""
+  rescue => e
+    e
+  end
+end
+
+def spanish(problem: web.Problem) -> String
+  case problem
+  when Missing then "falta"
+  when Large(max) then "tiene que ser #{max} o menos"
+  else "está mal"
+  end
+end
+
+ar.migrate([
+  "create table posts (id #{ar.id}, title text not null, stars bigint not null, kind text not null)",
+  "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
+  "create table covers (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, image text not null)",
+  "create table tags (id #{ar.id}, name text not null unique)",
+])
+
+test "what is wrong with each field" do
+  assert Post.new(title: "a").valid?
+  assert Post.new(title: " ", stars: 6, kind: "x").errors == {"title" => "is missing", "stars" => "has to be 5 or less", "kind" => "is not one of the options"}
+  assert Post.new(title: "a", stars: -1).errors == {"stars" => "has to be 0 or more"}
+  assert Post.new(title: "b" * 21).errors == {"title" => "can have 20 characters at most"}
+  assert Comment.new(text: "a").errors == {"text" => "needs 2 characters or more"}
+end
+
+test "a problem of the program, only if the field has no other" do
+  assert Post.new(title: "HELLO").errors == {"title" => "cannot shout"}
+  assert Post.new(title: "HELLO" * 5).errors == {"title" => "can have 20 characters at most"}
+end
+
+test "in another language" do
+  texts = Post.new(title: "", stars: 9).validate.texts(->(p: web.Problem) { spanish(p) })
+  assert texts == {"title" => "falta", "stars" => "tiene que ser 5 o menos"}
+end
+
+test "save gives nil if it is not valid" do
+  before = Post.count
+  assert Post.new(title: "").save == nil
+  assert Post.count == before
+  post = Post.new(title: "saved").save
+  assert post != nil
+  assert post.id > 0
+  assert Post.find(post.id) == post
+  post.title = ""
+  assert post.save == nil
+  found = Post.find(post.id)
+  assert found != nil
+  assert found.title == "saved"
+end
+
+test "save! puts the id in the variable, or stops" do
+  post = Post.new(title: "one")
+  same = post.save!
+  assert post.id > 0 && same == post
+  post.title = "two"
+  post.save!
+  assert Post.where("id = $1", post.id) == [post]
+  post.stars = 9
+  assert failure { post.save! } == "Post is not valid: stars has to be 5 or less"
+  post.stars = 1
+  assert post.delete
+  assert failure { post.save! }.include?("there is no row")
+  assert failure { post.save }.include?("there is no row")
+end
+
+test "what belongs to another row is valid too" do
+  post = Post.new(title: "mine")
+  post.save!
+  other = Post.new(title: "other")
+  other.save!
+  assert post.comments.create(Comment.new(text: "")) == nil
+  assert post.comments.empty?
+  comment = post.comments.create(Comment.new(text: "first", post_id: other.id))
+  assert comment != nil
+  assert comment.post == post
+  assert post.comments.all == [comment]
+  assert post.comments.first == comment
+  assert post.comments.find(comment.id) == comment
+  assert post.comments.where("text = $1", "first") == [comment]
+  assert post.comments.map(&.text) == ["first"]
+  assert post.comments.count == 1 && other.comments.count == 0
+  assert post.cover == nil
+  cover = Cover.new(image: "a.png", post_id: post.id)
+  cover.save!
+  assert post.cover == cover
+  assert post.comments.delete_all == 1
+end
+
+test "the rows of many at once" do
+  posts = ["a", "b", "c"].map { |t| Post.new(title: t).write }
+  ["b1", "c1", "b2"].each do |t|
+    Comment.new(text: t, post_id: posts[if t[0...1] == "b" then 1 else 2 end].id).write
+  end
+  found = Comment.by("post_id", posts.map(&.id))
+  assert posts.map { |p| (found[p.id] || []).map(&.text) } == [[], ["b1", "b2"], ["c1"]]
+  assert Comment.by("post_id", []).empty?
+end
+
+test "rows that cannot repeat" do
+  assert Tag.create_new(Tag.new(name: "new")) != nil
+  assert Tag.create_new(Tag.new(name: "new")) == nil
+  assert failure { Post.create_new(Post.new(title: "")) }.include?("title is missing")
+end
+
+test "a transaction undoes what save! did" do
+  before = Post.count
+  message = failure do
+    Post.transaction do
+      post = Post.new(title: "lost")
+      post.save!
+      bad = Comment.new(text: "", post_id: post.id)
+      bad.save!
+    end
+  end
+  assert message.include?("Comment is not valid")
+  assert Post.count == before
+end
+
+test "an interface of the program can include Model" do
+  tag = Tag.new(name: "mine")
+  assert !tag.saved?
+  tag.save!
+  assert tag.saved?
+end

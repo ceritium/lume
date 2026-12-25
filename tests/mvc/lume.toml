@@ -1,0 +1,9 @@
+# The tests of packages/mvc, with the packages of this folder and not those that are published.
+[package]
+name = "mvc_tests"
+version = "0.1.0"
+
+[dependencies]
+ar = { path = "../../packages/ar" }
+mvc = { path = "../../packages/mvc" }
+web = { path = "../../packages/web" }
