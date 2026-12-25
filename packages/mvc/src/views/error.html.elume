@@ -1,0 +1,2 @@
+<%# locals: (id: String, error: String) %>
+<% if error != "" %><span class="problem" id="<%= id %>_error"><%= error %></span><% end %>

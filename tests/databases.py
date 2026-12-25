@@ -109,7 +109,7 @@ try:
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", f"test{i}"], check=True)
             check(command, f"postgres://lume@/test{i}?host={tmp}")
         # The tables and models of packages/ar and packages/mvc, which their own tests try with SQLite.
-        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "model", 7), ("tests/mvc", "model", 10)):
+        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "model", 7), ("tests/mvc", "model", 10), ("tests/mvc", "form", 7)):
             db = f"{os.path.basename(package)}_{name}"
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", db], check=True)
             address = f"postgres://lume@/{db}?host={tmp}"

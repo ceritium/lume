@@ -1,0 +1,10 @@
+<%# locals: (id: String, name: String, label: String, options: {String => String}, value: String, error: String) %>
+<p>
+  <label for="<%= id %>"><%= label %></label>
+  <select id="<%= id %>" name="<%= name %>"<% if error != "" %> aria-invalid="true" aria-describedby="<%= id %>_error"<% end %>>
+    <% options.each do |option, text| %>
+      <option value="<%= option %>"<% if option == value %> selected<% end %>><%= text %></option>
+    <% end %>
+  </select>
+  <%= render "error", id: id, error: error %>
+</p>

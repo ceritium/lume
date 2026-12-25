@@ -1,0 +1,7 @@
+<%# locals: (id: String, name: String, label: String, value: String, error: String) %>
+<p>
+  <label for="<%= id %>"><%= label %></label>
+  <textarea id="<%= id %>" name="<%= name %>"<% if error != "" %> aria-invalid="true" aria-describedby="<%= id %>_error"<% end %>>
+<%= value %></textarea>
+  <%= render "error", id: id, error: error %>
+</p>

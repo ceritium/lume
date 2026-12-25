@@ -1,0 +1,134 @@
+require "../locales" as Texts
+import ar
+import mvc
+import web
+
+enum Cover
+  Hard
+  Soft
+end
+
+struct Book
+  include mvc.Model
+
+  id: Int = 0
+  title: String
+  notes: String? = nil
+  pages: Int = 1
+  price: Float = 9.5
+  rating: Int? = nil
+  sold: Bool = false
+  cover: Cover = Cover.Hard
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.required!("title", title, max: 20)
+    e.between!("pages", pages, 1, 5000)
+    e.wrong!("notes", "cannot be a secret") if notes == "secret"
+    e
+  end
+end
+
+ALL = "title notes pages price rating sold cover"
+
+ar.migrate(["create table books (id #{ar.id}, title text not null, notes text, pages bigint not null, price double precision not null, rating bigint, sold #{if ar.database.postgres then "boolean" else "integer" end} not null, cover text not null)"])
+
+app = web.app
+
+def context(app: web.App, sent: {String => String}) -> web.Context
+  empty: {String => String} = {}
+  web.Context.new(app.request("POST", "/books", form: sent), app, empty, nil)
+end
+
+def filled(app: web.App, sent: {String => String}, book: Book = Book.new(title: "")) -> mvc.Form[Book]
+  mvc.form_for(context(app, sent), book, only: ALL.split(" "))
+end
+
+def words(t: Texts, problem: web.Problem) -> String
+  case problem
+  when Missing then t.problems.missing
+  when Large(max) then t.problems.large(max: max.to_s)
+  else t.problems.other.text
+  end
+end
+
+def failure(&block: -> Nil) -> String
+  begin
+    yield
+    ""
+  rescue => e
+    e
+  end
+end
+
+test "the form of a record, before anything is sent" do
+  empty: {String => String} = {}
+  form = mvc.form_for(context(app, empty), Book.new(title: "", sold: true, cover: Cover.Soft))
+  assert form.ok?
+  assert form.values == {"id" => "0", "title" => "", "notes" => "", "pages" => "1", "price" => "9.5", "rating" => "", "sold" => "on", "cover" => "Soft"}
+end
+
+test "what is sent becomes values of the model" do
+  form = filled(app, {"title" => "Emma", "notes" => "a\nb", "pages" => " 300 ", "price" => "12.25", "rating" => "4", "sold" => "on", "cover" => "Soft"})
+  assert form.errors == {}
+  assert form.record == Book.new(title: "Emma", notes: "a\nb", pages: 300, price: 12.25, rating: 4, sold: true, cover: Cover.Soft)
+  book = form.save
+  assert book != nil
+  assert book.id > 0
+  assert Book.find(book.id) == book
+  changed = filled(app, {"title" => "Emma", "notes" => "", "pages" => "2", "price" => "1", "rating" => "", "cover" => "Hard"}, book).save
+  assert changed == Book.new(id: book.id, title: "Emma", pages: 2, price: 1.0)
+  assert Book.find(book.id) == changed
+end
+
+test "what is wrong, with the values as they came" do
+  before = Book.count
+  form = filled(app, {"title" => " ", "notes" => "secret", "pages" => "9999", "price" => "1,5", "rating" => "x", "cover" => "Paper"})
+  assert form.errors == {"title" => "is missing", "pages" => "has to be 5000 or less", "price" => "has to be a number", "rating" => "has to be a number", "cover" => "is not one of the options", "notes" => "cannot be a secret"}
+  assert form.value("price") == "1,5" && form.value("cover") == "Paper"
+  assert form.save == nil
+  assert Book.count == before
+  missing = filled(app, {"title" => "a", "pages" => "99999999999999999999", "price" => " ", "cover" => "Hard"})
+  assert missing.errors == {"pages" => "has to be a number", "price" => "is missing"}
+end
+
+test "only the fields that the program says" do
+  sent = {"title" => "new", "pages" => "7", "id" => "50"}
+  form = mvc.form_for(context(app, sent), Book.new(title: "old"), only: ["title"])
+  assert form.record == Book.new(title: "new")
+  assert failure { mvc.form_for(context(app, sent), Book.new(title: ""), only: ["titel"]) } == "Book has no field titel"
+  assert failure { mvc.form_for(context(app, sent), Book.new(title: ""), only: ["id"]) } == "the id of a Book cannot come from a form"
+  assert failure { form.field("titel", "Title") } == "Book has no field titel"
+end
+
+test "something that the model does not know" do
+  form = filled(app, {"title" => "a", "pages" => "1", "price" => "1", "cover" => "Hard"})
+  assert form.ok?
+  form.wrong!("title", "is taken")
+  assert form.error("title") == "is taken" && !form.ok? && form.save == nil
+end
+
+test "the errors in the language of the visitor" do
+  t = Texts.new("es")
+  sent = {"title" => "", "pages" => "9999", "price" => "x", "cover" => "Hard"}
+  form = mvc.form_for(context(app, sent), Book.new(title: ""), only: ALL.split(" "), words: ->(p: web.Problem) { words(t, p) })
+  assert form.errors == {"title" => "falta", "pages" => "tiene que ser 5000 o menos", "price" => "está mal"}
+end
+
+test "the page" do
+  form = filled(app, {"title" => "\"><script>", "notes" => "\n</textarea>", "pages" => "0", "price" => "2", "sold" => "on", "cover" => "Soft"})
+  page = render("views/form", form: form)
+  [
+    "<label for=\"book_title\">Title</label>",
+    "name=\"title\" type=\"text\" value=\"&quot;&gt;&lt;script&gt;\"",
+    "name=\"pages\" type=\"number\" value=\"0\" aria-invalid=\"true\" aria-describedby=\"book_pages_error\"",
+    "<span class=\"problem\" id=\"book_pages_error\">has to be 1 or more</span>",
+    "type=\"number\" value=\"2\" step=\"any\"",
+    "name=\"sold\" type=\"checkbox\" checked> Sold",
+    "name=\"notes\">\n\n&lt;/textarea&gt;</textarea>",
+    "<option value=\"Hard\">Hard &amp; big</option>",
+    "<option value=\"Soft\" selected>Soft</option>",
+  ].each { |part| assert page.include?(part) }
+  assert !form.field("title", "Title", type: "password").include?("script")
+  assert form.field("title", "Title", type: "email").include?("type=\"email\"")
+end

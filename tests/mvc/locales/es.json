@@ -1,0 +1,7 @@
+{
+  "problems": {
+    "missing": "falta",
+    "large": "tiene que ser %{max} o menos",
+    "other": {"text": "está mal"}
+  }
+}

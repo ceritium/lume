@@ -1,0 +1,10 @@
+<%# locals: (form: mvc.Form[Book]) %>
+<% import mvc %>
+<form method="post">
+<%== form.field("title", "Title") %>
+<%== form.area("notes", "Notes") %>
+<%== form.field("pages", "Pages") %>
+<%== form.field("price", "Price") %>
+<%== form.field("sold", "Sold") %>
+<%== form.select("cover", "Cover", {"Hard" => "Hard & big", "Soft" => "Soft"}) %>
+</form>
