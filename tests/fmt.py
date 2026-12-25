@@ -1,5 +1,5 @@
 """Every program gets the same style back after its indentation and spaces are lost."""
-import pathlib, random, re, subprocess, sys
+import pathlib, random, re, subprocess, sys, tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 lume = root / "target/release/lume"
@@ -42,5 +42,38 @@ for name in subprocess.run(["git", "ls-files", "*.lume"], cwd=root, capture_outp
     # A text in quotes with several lines would change.
     elif not re.search(r'^[^"#]*"[^"]*$', src, re.M) and fmt(untidy(src)) != src:
         print(name, "gives another style when it is untidy")
+        bad = 1
+with tempfile.TemporaryDirectory() as tmp:
+    file = pathlib.Path(tmp, "main.lume")
+    file.write_text("""macro has(row: Row)
+  def row_text -> String
+    <<~TEXT
+      row #{row_id} #{Row.name} of #{Self.name}
+    TEXT
+  end
+
+  row_id: Int = 0
+end
+
+struct Dog
+end
+
+struct House
+  has dog: Dog
+end
+""")
+    want = """# has dog: Dog
+def dog_text -> String
+  <<~TEXT
+    row #{dog_id} #{Dog.name} of #{House.name}
+  TEXT
+end
+
+dog_id: Int = 0
+
+"""
+    got = subprocess.run([lume, "expand", file], capture_output=True, text=True).stdout
+    if got != want:
+        print("lume expand should give:", want, "and gives:", got, sep="\n")
         bad = 1
 sys.exit(bad)
