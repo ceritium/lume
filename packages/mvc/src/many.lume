@@ -1,0 +1,50 @@
+import ar
+import sql
+
+# The rows of a table that belong to another row, as `ar.Many`. The difference is that
+# `create` does not save what is not valid.
+struct Many[Model]
+  rows: ar.Many[Model]
+
+  # Nil if it is not valid. Whatever it had before, now it belongs to this one.
+  def create(record: Model) -> Model?
+    if record.validate.empty? then rows.create(record) else nil end
+  end
+
+  def all(order: String = "id") -> [Model]
+    rows.all(order)
+  end
+
+  def where(condition: String, *values: sql.Value) -> [Model]
+    rows.where(condition, *values)
+  end
+
+  def first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Model?
+    rows.first(condition, *values)
+  end
+
+  def find(id: Int) -> Model?
+    rows.find(id)
+  end
+
+  def count(condition: String = "1 = 1", *values: sql.Value) -> Int
+    rows.count(condition, *values)
+  end
+
+  def empty? -> Bool
+    rows.empty?
+  end
+
+  # Returns how many there were.
+  def delete_all -> Int
+    rows.delete_all
+  end
+
+  def each(&block: Model -> Nil)
+    rows.each { |r| yield r }
+  end
+
+  def map(&block: Model -> T) -> [T]
+    rows.map { |r| yield r }
+  end
+end

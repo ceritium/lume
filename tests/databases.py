@@ -108,13 +108,14 @@ try:
         for i, command in enumerate(commands):
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", f"test{i}"], check=True)
             check(command, f"postgres://lume@/test{i}?host={tmp}")
-        # The tables and models of packages/ar, which its own tests try with SQLite.
-        for name, passed in (("table", 5), ("names", 2), ("model", 8)):
-            subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", name], check=True)
-            address = f"postgres://lume@/{name}?host={tmp}"
-            ar = subprocess.run([LUME, "test", f"tests/{name}.lume"], cwd="../packages/ar", env=dict(os.environ, DATABASE_URL=address, TEST_DATABASE=address), capture_output=True, text=True)
-            if ar.returncode or f"{passed} passed" not in ar.stdout:
-                sys.exit(f"packages/ar with PostgreSQL: {ar.stdout}{ar.stderr}")
+        # The tables and models of packages/ar and packages/mvc, which their own tests try with SQLite.
+        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 8), ("tests/mvc", "model", 10)):
+            db = f"{os.path.basename(package)}_{name}"
+            subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", db], check=True)
+            address = f"postgres://lume@/{db}?host={tmp}"
+            tests = subprocess.run([LUME, "test", f"tests/{name}.lume"], cwd=f"../{package}", env=dict(os.environ, DATABASE_URL=address, TEST_DATABASE=address), capture_output=True, text=True)
+            if tests.returncode or f"{passed} passed" not in tests.stdout:
+                sys.exit(f"{package} with PostgreSQL: {tests.stdout}{tests.stderr}")
         # And a site that packages/web generates.
         web = os.path.abspath("../packages/web")
         for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"], ["generate", "accounts"], ["generate", "task", "name:String", "user:User"], ["generate", "step", "name:String", "done:Bool", "task:Task"]):

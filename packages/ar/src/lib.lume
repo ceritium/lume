@@ -1,23 +1,25 @@
-# Rows of a table as values of a struct that know how to save themselves. See README.md.
+# Stored of a table as values of a struct that know how to save themselves. See README.md.
 require "./many"
 require "./table"
 import sql
 
-interface Model
+# What a model has besides how it is saved: its table, its relations and how to find its rows.
+# A package with its own way to save, such as mvc, starts from here.
+interface Stored
   include Record
 
   # The rows of another table whose column says this one: `has_many comments: Comment` in a
   # Post, for the comments with its id in `post_id`.
   macro has_many(rows: Row)
     def rows -> Many[Row]
-      Row.many(key_of(Model.name), id)
+      Row.many(key_of(Stored.name), id)
     end
   end
 
   # The only one, or nil: `has_one profile: Profile` in a User.
   macro has_one(row: Row)
     def row -> Row?
-      Row.many(key_of(Model.name), id).first
+      Row.many(key_of(Stored.name), id).first
     end
   end
 
@@ -37,34 +39,53 @@ interface Model
 
   # BlogPost is in blog_posts. A model can say another name.
   def self.table_name -> String
-    plural(snake(Model.name))
+    plural(snake(Stored.name))
   end
 
-  def self.table -> Table[Model]
-    Table[Model].new(Model.database, Model.table_name)
+  def self.table -> Table[Stored]
+    Table[Stored].new(Stored.database, Stored.table_name)
   end
 
   # `order` is SQL from the program: Post.all(order: "id desc")
-  def self.all(order: String = "id") -> [Model]
-    Model.table.where("1 = 1 order by #{order}")
+  def self.all(order: String = "id") -> [Stored]
+    Stored.table.where("1 = 1 order by #{order}")
   end
 
   # SQL with the values apart, which can end with an order: where("price > $1 order by id", 3)
-  def self.where(condition: String, *values: sql.Value) -> [Model]
-    Model.table.where(condition, *values)
+  def self.where(condition: String, *values: sql.Value) -> [Stored]
+    Stored.table.where(condition, *values)
   end
 
-  def self.first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Model?
-    Model.table.first(condition, *values)
+  def self.first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Stored?
+    Stored.table.first(condition, *values)
   end
 
-  def self.find(id: Int) -> Model?
-    Model.table.find(id)
+  def self.find(id: Int) -> Stored?
+    Stored.table.find(id)
   end
 
   def self.count(condition: String = "1 = 1", *values: sql.Value) -> Int
-    Model.table.count(condition, *values)
+    Stored.table.count(condition, *values)
   end
+
+  # The rows whose column `key` is `id`, for a method such as `comments` of a post.
+  def self.many(key: String, id: Int) -> Many[Stored]
+    Many[Stored].new(Stored.table, key, id)
+  end
+
+  # An error undoes what the block did, with this model or with others of its database.
+  def self.transaction(&block: -> T) -> T
+    Stored.database.transaction { |t| yield }
+  end
+
+  # False if it was not there.
+  def delete -> Bool
+    Stored.table.delete((self.to_row["id"] || "").to_i || 0)
+  end
+end
+
+interface Model
+  include Stored
 
   # Gives it back as it was saved, with its id.
   def self.create(record: Model) -> Model
@@ -76,27 +97,12 @@ interface Model
     Model.table.insert_new(record)
   end
 
-  # The rows whose column `key` is `id`, for a method such as `comments` of a post.
-  def self.many(key: String, id: Int) -> Many[Model]
-    Many[Model].new(Model.table, key, id)
-  end
-
-  # An error undoes what the block did, with this model or with others of its database.
-  def self.transaction(&block: -> T) -> T
-    Model.database.transaction { |t| yield }
-  end
-
   # With an id of 0 it is a new row. Gives it back as it was saved.
   def save -> Model
     number = self.to_row["id"] || raise("#{Model.name} needs an id to be saved")
     return Model.table.insert(self) if number == "0"
     raise "#{Model.table_name}: there is no row #{number}" if !Model.table.update(self)
     self
-  end
-
-  # False if it was not there.
-  def delete -> Bool
-    Model.table.delete((self.to_row["id"] || "").to_i || 0)
   end
 end
 
