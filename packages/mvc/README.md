@@ -23,9 +23,12 @@ lume exec mvc generate note title:String text:Text
 ```
 
 The types are `String`, `Text` for a long one, `Int`, `Float` and `Bool`. It creates
-`src/models/note.lume`, `src/controllers/notes.lume`, `src/views/notes` and `tests/notes.lume`, and
-adds the table to `src/migrations.lume` and the resource to `src/routes.lume`. From then on it is
-your code.
+`src/models/note.lume`, `tests/notes.lume` and the folder `src/notes`, with its `controller.lume` and
+its pages, and adds the table to `src/migrations.lume` and the resource to `src/routes.lume`. From
+then on it is your code.
+
+The pages are next to their controller because `render` looks from the folder of the file that calls
+it: `render("index", c: c, notes: Note.all)`.
 
 **Anybody can use those pages** until the site has accounts:
 
@@ -140,7 +143,7 @@ them: `post.validate.texts(words)`.
 def create -> http.Response
   form = mvc.form_for(c, Post.new(title: ""), only: ["title", "stars"])
   post = form.save
-  return c.html(render("../views/posts/form", form: form), 422) if post == nil
+  return c.html(render("form", form: form), 422) if post == nil
   c.redirect(Site.posts_path(post.id), notice: "Saved")
 end
 ```
@@ -193,7 +196,7 @@ struct PostsController
   end
 
   def index -> http.Response
-    c.html(render("../views/posts/index", posts: Post.all))
+    c.html(render("index", posts: Post.all))
   end
 
   def destroy(id: Int) -> http.Response

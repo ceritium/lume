@@ -6,7 +6,7 @@ struct Site
 
   def draw(c: mvc.Context) -> http.Response
     r = c.router
-    return c.html(render("views/home", c: c)) if r.match!("GET /")
+    return c.html(render("home", c: c)) if r.match!("GET /")
     c.not_found
   end
 end

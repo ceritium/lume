@@ -50,8 +50,8 @@ def add_resource(r: Resource)
   if parent
     model = "src/models/#{parent.row}.lume"
     changes[model] = with_many(File.read(model), parent.type, r, model)
-    file = "src/controllers/#{parent.rows}.lume"
-    page = "src/views/#{parent.rows}/show.html.elume"
+    file = "src/#{parent.rows}/controller.lume"
+    page = "src/#{parent.rows}/show.html.elume"
     changes[file] = with_child(File.read(file), r, parent, file)
     changes[page] = child_link(File.read(page), r, parent)
   else
@@ -63,7 +63,7 @@ def add_resource(r: Resource)
     puts "Each user only sees their own."
   elsif parent
     puts "Whoever sees a #{parent.row} sees and changes them too."
-  elsif File.exists?("src/controllers/accounts.lume")
+  elsif File.exists?("src/accounts/controller.lume")
     puts "Everybody with an account sees and changes the same rows."
   else
     puts "Anybody can open and change these pages. To ask for an account: lume exec mvc generate accounts"
@@ -75,7 +75,7 @@ def add_accounts
   add(new_accounts, {
     "src/routes.lume" => accounts_routes(File.read("src/routes.lume")),
     "src/migrations.lume" => with_migration(File.read("src/migrations.lume"), template("accounts/tables.txt")),
-    "src/views/layout.html.elume" => accounts_layout(File.read("src/views/layout.html.elume")),
+    "src/layout.html.elume" => accounts_layout(File.read("src/layout.html.elume")),
     "tests/support/ask.lume" => accounts_visitor(helper),
   })
   puts "Next: lume run, and http://localhost:3000/account/new"

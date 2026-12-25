@@ -1,7 +1,7 @@
 require "../models/post"
 require "../models/user"
 require "../texts"
-require "./comments"
+require "../comments/controller"
 import http
 import mvc
 
@@ -18,11 +18,11 @@ struct PostsController
 
   def index -> http.Response
     posts = if current_user(c) then Post.all(order: "id desc") else Post.where("status = $1 order by id desc", Status.Public.to_json) end
-    c.html(render("../views/posts/index", c: c, t: t(c), posts: posts, comments: Comment.by("post_id", posts.map(&.id))))
+    c.html(render("index", c: c, t: t(c), posts: posts, comments: Comment.by("post_id", posts.map(&.id))))
   end
 
   def new -> http.Response
-    c.html(render("../views/posts/form", c: c, t: t(c), form: mvc.form_for(c, Post.new)))
+    c.html(render("form", c: c, t: t(c), form: mvc.form_for(c, Post.new)))
   end
 
   def create -> http.Response
@@ -37,7 +37,7 @@ struct PostsController
   def edit(id: Int) -> http.Response
     post = Post.find(id)
     return c.not_found if post == nil
-    c.html(render("../views/posts/form", c: c, t: t(c), form: mvc.form_for(c, post)))
+    c.html(render("form", c: c, t: t(c), form: mvc.form_for(c, post)))
   end
 
   def update(id: Int) -> http.Response
@@ -56,7 +56,7 @@ struct PostsController
   def save(post: Post) -> http.Response
     form = mvc.form_for(c, post, only: ["title", "text", "status", "open"])
     saved = form.save
-    return c.html(render("../views/posts/form", c: c, t: t(c), form: form), 422) if saved == nil
+    return c.html(render("form", c: c, t: t(c), form: form), 422) if saved == nil
     c.redirect(Site.posts_path(saved.id), notice: t(c).saved)
   end
 
@@ -78,5 +78,5 @@ end
 # A post with its comments, and the form of a new one.
 def post_page(c: mvc.Context, post: Post, form: mvc.Form[Comment], status: Int = 200) -> http.Response
   author = current_user(c) != nil
-  c.html(render("../views/posts/show", c: c, t: t(c), post: post, comments: post.comments.all, form: form, author: author), status)
+  c.html(render("show", c: c, t: t(c), post: post, comments: post.comments.all, form: form, author: author), status)
 end

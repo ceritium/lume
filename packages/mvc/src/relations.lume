@@ -12,7 +12,7 @@ end
 
 # As its controller says, in what it has besides `c`.
 def read_parent(row: String, type: String) -> Parent
-  file = "src/controllers/#{plural(row)}.lume"
+  file = "src/#{plural(row)}/controller.lume"
   raise "there is no #{file}: generate #{row} before what belongs to it" if !File.exists?(file)
   lines = File.read(file).split("\n")
   start = lines.index("struct #{controller(plural(row))}") || raise("#{file} has no struct #{controller(plural(row))}")
@@ -71,7 +71,7 @@ end
 
 # The controller of the parent has a method for what is inside of one, with a line for each child.
 def with_child(source: String, r: Resource, p: Parent, file: String) -> String
-  lines = with_require(source, "./#{r.rows}").split("\n")
+  lines = with_require(source, "../#{r.rows}/controller").split("\n")
   heading = "  def inside(id: Int) -> http.Response?"
   if !lines.include?(heading)
     # Before the end of the struct, which is the last one of the file.
@@ -109,7 +109,7 @@ end
 def child_link(source: String, r: Resource, p: Parent) -> String
   one = with_paths("ONE(#{p.row}.id)", p.rows, p.above != nil)
   form = "<form method=\"post\" action=\"<%= #{one} %>\">"
-  changed(source, form, "<p><a href=\"<%= #{one} %>/#{r.rows}\">#{title(r.rows)}</a></p>\n#{form}", "src/views/#{p.rows}/show.html.elume")
+  changed(source, form, "<p><a href=\"<%= #{one} %>/#{r.rows}\">#{title(r.rows)}</a></p>\n#{form}", "src/#{p.rows}/show.html.elume")
 end
 
 # ---- for the test ----

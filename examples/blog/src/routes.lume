@@ -1,5 +1,5 @@
-require "./controllers/accounts"
-require "./controllers/posts"
+require "./accounts/controller"
+require "./posts/controller"
 require "./texts"
 import http
 import mvc
