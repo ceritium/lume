@@ -1093,19 +1093,31 @@ impl Parser {
                 return Ok(params);
             }
             let all = self.op("*");
+            let named = all && self.op("*");
             let p = self.ident("a parameter")?;
             if !self.op(":") {
                 return err(line, format!("parameter '{p}' needs a type, for example {p}: Int"));
             }
             let ty = self.type_ast()?;
             self.newlines();
+            // The mark stays in the name, so that calls and the console see it.
             if all {
-                // The mark stays in the name, so that calls and the console see it.
-                params.push((format!("*{p}"), TypeAst::Array(Box::new(ty))));
+                let (mark, ty) = match named {
+                    true => ("**", TypeAst::Hash(Box::new(TypeAst::Name("String".into())), Box::new(ty))),
+                    false => ("*", TypeAst::Array(Box::new(ty))),
+                };
+                params.push((format!("{mark}{p}"), ty));
                 self.op(",");
                 self.newlines();
-                self.expect(")")?;
-                return Ok(params);
+                if named || !self.is_op("*") {
+                    self.expect(")")?;
+                    return Ok(params);
+                }
+                // After the values without a name, only those with one.
+                if self.peek2() != &Tok::Op("*") {
+                    return err(line, format!("*{p} already takes all the values without a name"));
+                }
+                continue;
             }
             self.default(of, &p, &ty)?;
             params.push((p, ty));
@@ -1483,7 +1495,7 @@ impl Parser {
                 }
                 (Tok::Op("*"), _) if close.is_some() => {
                     self.next();
-                    Some("*".into())
+                    Some(if self.op("*") { "**" } else { "*" }.into())
                 }
                 _ => None,
             };

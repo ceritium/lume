@@ -2409,9 +2409,44 @@ impl<'a> Checker<'a> {
             None => err(line, format!("{want} cannot be made from {}", v.ty)),
         }
     }
+    /// One of the values that a parameter such as `*names: String` takes.
+    fn rest(&mut self, e: &Expr, elem: &Ty, types: &mut Types) -> Res<TExpr> {
+        if elem.unknown(types).is_some() {
+            return Ok(consume(self.want_with(e, elem, types)?));
+        }
+        let elem = elem.with(types);
+        let v = self.expr(e, Some(&elem))?;
+        self.wrap(v, &elem)
+    }
     /// `of` is where the default values of the parameters are.
     #[allow(clippy::too_many_arguments)]
     fn args(&mut self, line: u32, what: &str, of: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool, types: &mut Types) -> Res<Vec<TExpr>> {
+        // With `**names: String` at the end, that parameter takes those whose names are of no other.
+        if let Some(((rest, ty), first)) = params.split_last().filter(|p| p.0 .0.starts_with("**")) {
+            let is_rest = |n: &str| n == "**" || n != "*" && first.iter().all(|p| p.0 != n);
+            let (others, own_args): (Vec<_>, Vec<_>) = args.iter().cloned().partition(|a| a.0.as_deref().is_some_and(is_rest));
+            let mut out = self.args(line, what, of, first, &own_args, own, types)?;
+            if let Some((_, e)) = others.iter().find(|a| a.0.as_deref() == Some("**")) {
+                if others.len() > 1 {
+                    return err(line, format!("{what} takes either {rest} or separate values"));
+                }
+                let v = self.want_with(e, ty, types)?;
+                out.push(if own { consume(v) } else { v });
+                return Ok(out);
+            }
+            let Ty::Hash(_, elem) = ty else { unreachable!() };
+            let mut items: Vec<(TExpr, TExpr)> = vec![];
+            for (i, (name, e)) in others.iter().enumerate() {
+                let name = name.clone().unwrap();
+                if others[..i].iter().any(|o| o.0.as_ref() == Some(&name)) {
+                    return err(line, format!("'{name}' is given twice"));
+                }
+                let v = self.rest(e, elem, types)?;
+                items.push((t(Ty::Str, line, TKind::Str(vec![TStr::Lit(name)])), v));
+            }
+            out.push(t(ty.with(types), line, TKind::Hash(items)));
+            return Ok(out);
+        }
         // With `*names: String` at the end, that parameter takes the rest.
         if let Some(((rest, ty), first)) = params.split_last().filter(|p| p.0 .0.starts_with('*')) {
             let is_rest = |i: usize, name: Option<&str>| name == Some("*") || name.is_none() && i >= first.len();
@@ -2429,13 +2464,7 @@ impl<'a> Checker<'a> {
                     let elem = ty.elem().unwrap();
                     let mut items = vec![];
                     for (_, (_, e)) in &others {
-                        items.push(if elem.unknown(types).is_some() {
-                            consume(self.want_with(e, &elem, types)?)
-                        } else {
-                            let elem = elem.with(types);
-                            let v = self.expr(e, Some(&elem))?;
-                            self.wrap(v, &elem)?
-                        });
+                        items.push(self.rest(e, &elem, types)?);
                     }
                     t(ty.with(types), line, TKind::Array(items))
                 }

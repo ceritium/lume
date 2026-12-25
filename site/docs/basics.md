@@ -120,6 +120,23 @@ Good morning, Ana
 
 Parameters are read-only.
 
+With `*` the last parameter takes any number of values, as a list. With `**` it takes those with a name that is not of another parameter, as a hash:
+
+```lume
+def tag(name: String, *classes: String, **attributes: String) -> String
+  all = attributes.map { |key, value| " #{key}=\"#{value}\"" }.join("")
+  "<#{name} class=\"#{classes.join(" ")}\"#{all}>"
+end
+
+puts tag("a", "big", "red", href: "/", title: "Home")
+```
+
+```output
+<a class="big red" href="/" title="Home">
+```
+
+`*list` and `**hash` in a call pass a list or a hash that you already have.
+
 ## Conditions
 
 `if` and `case` are expressions: they have a value.
