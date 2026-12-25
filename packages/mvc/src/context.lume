@@ -1,0 +1,70 @@
+import http
+import web
+
+# What an action has at hand: that of `web`, the language of the visitor and the texts of problems.
+struct Context
+  base: web.Context
+  language: String
+  words: (web.Problem -> String)
+
+  def req -> http.Request
+    base.req
+  end
+
+  def app -> web.App
+    base.app
+  end
+
+  def session -> {String => String}
+    base.session
+  end
+
+  def notice -> String?
+    base.notice
+  end
+
+  def router -> http.Router
+    base.router
+  end
+
+  def form -> web.Form
+    web.Form.new(base.req.form, words)
+  end
+
+  def asset(name: String) -> String
+    base.asset(name)
+  end
+
+  def html(body: String, status: Int = 200) -> http.Response
+    base.html(body, status)
+  end
+
+  def redirect(path: String, notice: String? = nil, session: {String => String}? = nil) -> http.Response
+    base.redirect(path, notice: notice, session: session)
+  end
+
+  def not_found -> http.Response
+    base.not_found
+  end
+end
+
+# Browsers only send forms with GET and POST, so a POST can say in `_method` that it is a PATCH or
+# a DELETE. `web` has already seen that it comes from this site.
+def context(c: web.Context, language: String = "en", words: (web.Problem -> String)? = nil) -> Context
+  base = c
+  if c.req.verb == "POST"
+    verb = (c.req.form["_method"] || "").upcase
+    base.req.verb = verb if verb == "PATCH" || verb == "DELETE"
+  end
+  Context.new(base, language, words || c.app.words)
+end
+
+# The hidden field of a form that is a PATCH or a DELETE.
+def method_field(verb: String) -> String
+  raise "a form can be a PATCH or a DELETE, and not a #{verb}" if verb != "PATCH" && verb != "DELETE"
+  hidden_verb(verb)
+end
+
+def hidden_verb(verb: String) -> String
+  "<input type=\"hidden\" name=\"_method\" value=\"#{verb}\">"
+end

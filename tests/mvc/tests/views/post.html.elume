@@ -1,0 +1,6 @@
+<%# locals: (form: mvc.Form[Post]) %>
+<% import mvc %>
+<form method="post" action="<%= Site.posts_path(form.record.id) %>">
+  <%== form.method_field %>
+  <%== form.field("title", "Title") %>
+</form>

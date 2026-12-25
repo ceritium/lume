@@ -1,3 +1,4 @@
+require "./context"
 import web
 
 # A model and what a visitor sent for it. The values stay as they came, to show them again with
@@ -52,6 +53,11 @@ struct Form[Model]
     render("views/select", id: self.id(name), name: name, label: label, options: options, value: self.value(name), error: self.error(name))
   end
 
+  # The hidden field that makes a PATCH of the form of a record that is already saved.
+  def method_field -> String
+    if record.id == 0 then "" else hidden_verb("PATCH") end
+  end
+
   # As Rails: post_title
   def id(name: String) -> String
     "#{Model.name.downcase}_#{name}"
@@ -64,9 +70,8 @@ struct Form[Model]
 end
 
 # The form of a record. `only` has the fields that the visitor can change, whose values are those
-# of the request. Without it nothing is read, to show the form for the first time. `words` writes
-# the problems, and without it the function of `web.app` does.
-def form_for(c: web.Context, record: Model, only: [String] = [], words: (web.Problem -> String)? = nil) -> Form[Model]
+# of the request. Without it nothing is read, to show the form for the first time.
+def form_for(c: Context, record: Model, only: [String] = []) -> Form[Model]
   row = record.to_row
   values: {String => String} = {}
   Model.fields.each { |name, f| values[name] = shown(f.type, row[name] || "") }
@@ -95,7 +100,7 @@ def form_for(c: web.Context, record: Model, only: [String] = [], words: (web.Pro
   rules = filled.validate
   rules.problems.each { |name, problem| problems.problem!(name, problem) }
   rules.others.each { |name, text| problems.wrong!(name, text) }
-  Form.new(filled, values, problems.texts(words || c.app.words))
+  Form.new(filled, values, problems.texts(c.words))
 end
 
 # What is wrong with a number, before the rules of the model.
