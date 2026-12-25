@@ -1,0 +1,56 @@
+# Names that `ar` uses inside too.
+import ar
+
+struct Record
+  include ar.Model
+
+  id: Int = 0
+  title: String
+end
+
+struct Model
+  include ar.Model
+
+  id: Int = 0
+
+  belongs_to record: Record
+  #=> record_id: Int = 0
+  #=> def record -> Record?
+end
+
+struct T
+  include ar.Model
+
+  id: Int = 0
+  title: String
+end
+
+# With nothing to write.
+struct Cart
+  include ar.Model
+
+  id: Int = 0
+end
+
+ar.migrate([
+  "create table records (id #{ar.id}, title text not null)",
+  "create table models (id #{ar.id}, record_id bigint not null)",
+  "create table ts (id #{ar.id}, title text not null)",
+  "create table carts (id #{ar.id})",
+])
+
+test "models called as those of ar" do
+  record = Record.new(title: "a").save
+  assert Record.all == [record]
+  model = Model.create(Model.new(record_id: record.id))
+  assert model.record == record
+  assert T.transaction { T.new(title: "b").save } == T.first
+end
+
+test "a model that only has an id" do
+  cart = Cart.new.save
+  assert cart.id == 1
+  assert cart.save == cart
+  assert Cart.create_new(Cart.new) == Cart.find(2)
+  assert Cart.count == 2
+end

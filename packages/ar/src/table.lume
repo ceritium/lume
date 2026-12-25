@@ -49,6 +49,7 @@ struct Table[Record]
     names = fields.keys
     places = (1..names.size).map { |i| "$#{i}" }
     values = fields.map { |name, f| value_of(f.type, row[name]) }
+    return db.first("insert into #{quoted(name)} default values returning *") if names.empty?
     db.first("insert into #{quoted(name)} (#{names.map { |c| quoted(c) }.join(", ")}) values (#{places.join(", ")})#{ending} returning *", *values)
   end
 
@@ -61,6 +62,7 @@ struct Table[Record]
     id = row["id"] || raise("#{name}: only a struct with an id can be updated")
     values.push!(value_of("Int", id))
     sets = (1..names.size).map { |i| "#{quoted(names[i - 1])} = $#{i}" }
+    sets.push!("id = id") if sets.empty?
     db.exec("update #{quoted(name)} set #{sets.join(", ")} where id = $#{values.size}", *values) > 0
   end
 

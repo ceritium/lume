@@ -110,6 +110,9 @@ def with_many(source: String, type: String, r: Resource, file: String) -> String
   start = lines.index("struct #{type}") || raise("#{file} has no struct #{type}")
   rest = lines.drop(start)
   ending = rest.index("end") || raise("#{file}: the struct #{type} has no end")
+  # What the struct has of its own would hide the relation.
+  same = rest.take(ending).find { |line| ["  #{r.rows}:", "  def #{r.rows} ", "  def #{r.rows}("].any? { |own| "#{line} ".starts_with?(own) } }
+  raise "#{file} already has `#{same.strip}`, and #{type} needs that name for its #{r.type} rows: change one of them" if same
   method = rest.find_index { |line| line.starts_with?("  def ") } || ending
   # Without the blank line and the comments that go with the method.
   while method > 1 && (rest[method - 1] == "" || rest[method - 1].starts_with?("  # "))

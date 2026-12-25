@@ -164,10 +164,16 @@ expect("owned", lume("exec web generate reply text:Text blog_post:BlogPost user:
 expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> ar.Many[Reply]\nend")
 expect("nested twice", lume("exec web generate vote up:Bool reply:Reply", "x/blog"), "the page of a reply")
 expect("two parents", fails("exec web generate y a:Int box:Box reply:Reply", "x/blog"), "can belong to one other")
-["edit", "int", "string"].each do |name|
+["edit", "int", "string", "render"].each do |name|
   expect("a resource called #{name}", fails("exec web generate #{name} a:Int", "x/blog"), "#{name} cannot be the name of a resource")
 end
 expect("field of the owner", fails("exec web generate y user_id:Int user:User", "x/blog"), "the field user_id is repeated")
+["save", "delete", "to_row"].each do |name|
+  expect("a field called #{name}", fails("exec web generate y #{name}:Bool", "x/blog"), "#{name} cannot be the name of a field")
+end
+expect("field called as the owner", fails("exec web generate y user:String user:User", "x/blog"), "the field user has the name of what y belongs to")
+lume("exec web generate record lines:Int model:String", "x/blog")
+expect("field called as the rows", fails("exec web generate line a:Int record:Record", "x/blog"), "src/models/record.lume already has `lines: Int`")
 # Its table is a word of SQL.
 lume("exec web generate value a:Int", "x/blog")
 lume("exec web generate reference a:Int value:Value", "x/blog")
@@ -182,7 +188,7 @@ expect("command of the lock", fails("exec web generate box open:Bool", "x/blog")
 same("a failed generate changed the routes", read("x/blog/src/routes.lume"), routes)
 same("style of the site", lume("fmt --check", "x/blog"), "")
 tests = lume("test", "x/blog")
-same("tests of the site", "#{tests.split("1 passed").size - 1} #{tests.include?("4 passed")}", "7 true")
+same("tests of the site", "#{tests.split("1 passed").size - 1} #{tests.include?("4 passed")}", "8 true")
 expect("console of the site", run(["sh", "-c", "echo BlogPost.count | #{arguments[0]} console"], "x/blog"), "=> 0\n")
 # Through a link, as when it is installed in a folder of the PATH.
 run(["ln", "-s", arguments[0], "#{tmp}/x/lume"], "x")
@@ -448,6 +454,7 @@ expect("add a folder", lume("add top", "user"), "Added top 1.0.0")
 write("user/src/main.lume", "import top\nputs top.twenty\n")
 expect("use a folder", lume("run", "user"), "20\n")
 expect("lock of a folder", read("user/lume.lock"), "version = \"0.3.0\"\ngit = \"#{many}#packages/base\"")
+expect("the same place, written in another way", lume("add base --git #{url("many.git/")}#packages/base", "user"), "Added base 0.3.0")
 run(["rm", "-rf", "home"], ".")
 expect("use a folder from the lock", lume("run", "user"), "20\n")
 top = File.list("#{tmp}/home/packages").find { |name| name.starts_with?("top") } || raise("top is not there")

@@ -264,7 +264,8 @@ fn short_hash(s: &str) -> String {
 }
 fn same_place(a: &str, b: &str) -> bool {
     let plain = |s: &str| s.trim_end_matches('/').trim_end_matches(".git").to_string();
-    plain(a) == plain(b)
+    let ((a, folder), (b, other)) = (split_folder(a), split_folder(b));
+    plain(a) == plain(b) && folder == other
 }
 
 /// Remembers what this run has fetched.
