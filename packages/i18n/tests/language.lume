@@ -1,0 +1,42 @@
+import http
+import i18n
+
+def ask(header: String?, chosen: String? = nil, languages: [String] = ["en", "es", "pt-BR"]) -> String
+  headers: {String => String} = {}
+  headers["accept-language"] = header if header
+  i18n.language(http.Request.new("GET", "/", {}, headers, "", {}, [], "127.0.0.1"), languages, "en", chosen)
+end
+
+test "what the browser asks for" do
+  assert ask("es") == "es"
+  assert ask("es-MX,es;q=0.9,en;q=0.8") == "es"
+  assert ask("en;q=0.5, ES;q=0.8") == "es"
+  assert ask("fr, de;q=0.9, es;q=0.1") == "es"
+  assert ask("pt") == "pt-BR"
+  assert ask("pt-PT") == "pt-BR"
+  assert ask("es-mx, es", languages: ["en", "es", "es-MX"]) == "es-MX"
+  assert ask("es, en") == "es"
+end
+
+test "the default for anything else" do
+  assert ask(nil) == "en"
+  assert ask("") == "en"
+  assert ask("fr") == "en"
+  assert ask("*") == "en"
+  assert ask("es;q=0") == "en"
+  assert ask("es;q=x, ;;, ,q=1,-") == "en"
+end
+
+test "what the visitor chose comes first" do
+  assert ask("en", "es") == "es"
+  assert ask("es", "fr") == "es"
+end
+
+test "a default that is not there" do
+  message = begin
+    ask("es", languages: ["es"])
+  rescue => e
+    e
+  end
+  assert message == "there is no language en, only es"
+end

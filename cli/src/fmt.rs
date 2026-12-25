@@ -159,9 +159,10 @@ fn style(src: &str, bare: bool) -> Res<String> {
 /// The parsed file without its line numbers.
 fn meaning(f: &File) -> String {
     let requires: Vec<_> = f.requires.iter().map(|r| &r.1).collect();
+    let texts: Vec<_> = f.texts.iter().map(|t| (&t.1, &t.2)).collect();
     let interfaces: Vec<_> = f.interfaces.iter().map(|i| &i.1).collect();
     let macros: Vec<_> = f.macros.iter().map(|m| (&m.of, &m.name, &m.word, &m.ty, &m.members)).collect();
-    let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {interfaces:?} {macros:?} {:?} {:?}", f.constants, f.structs, f.defs, f.main, f.imports, f.records, f.parents);
+    let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {texts:?} {interfaces:?} {macros:?} {:?} {:?}", f.constants, f.structs, f.defs, f.main, f.imports, f.records, f.parents);
     let mut parts = all.split("line: ");
     let mut out = parts.next().unwrap_or("").to_string();
     for p in parts {

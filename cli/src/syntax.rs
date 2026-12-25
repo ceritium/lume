@@ -568,6 +568,8 @@ pub struct File {
     pub defs: Vec<Def>,
     pub main: Body,
     pub requires: Vec<(u32, String)>,
+    /// The folders with texts in several languages, and the name of the type of each one.
+    pub texts: Vec<(u32, String, String)>,
     pub imports: Vec<Import>,
     /// The files of its templates, without `.elume`.
     pub templates: Vec<(u32, String)>,
@@ -637,7 +639,11 @@ pub struct Parser {
 pub const RENDER: &str = "render ";
 
 pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
-    let mut p = Parser::new(lex(src, file << lume_runtime::LINE_BITS | 1)?, dir);
+    parse_tokens(lex(src, file << lume_runtime::LINE_BITS | 1)?, src, dir)
+}
+/// `src` is where the tokens come from, for macros.
+pub fn parse_tokens(toks: Vec<Token>, src: &str, dir: &str) -> Res<File> {
+    let mut p = Parser::new(toks, dir);
     let mut file = File::default();
     loop {
         p.newlines();
@@ -649,9 +655,14 @@ pub fn parse(src: &str, file: u32, dir: &str) -> Res<File> {
         let line = p.line();
         if let (true, Tok::Str(parts)) = (p.is_kw("require"), p.peek2().clone()) {
             let [StrTok::Lit(path)] = parts.as_slice() else { return err(line, "the path of a require has to be plain text") };
-            file.requires.push((line, path.clone()));
             p.next();
             p.next();
+            if p.kw("as") {
+                let name = p.constant("a name for the type with the texts, as in require \"../locales\" as Texts")?;
+                file.texts.push((line, path.clone(), name));
+            } else {
+                file.requires.push((line, path.clone()));
+            }
         } else if let (true, Tok::Ident(name)) = (p.is_kw("import"), p.peek2().clone()) {
             p.next();
             p.next();

@@ -1,0 +1,14 @@
+{
+  "title": "Notes",
+  "language": "Language",
+  "posts": {
+    "saved": "Saved",
+    "hello": "Hello %{name}, from \"%{place}\"",
+    "count": {"one": "%{count} post", "other": "%{count} posts"},
+    "of": {"one": "One post of %{name}", "other": "%{count} posts of %{name}"},
+    "new": {
+      "title": "New post"
+    }
+  },
+  "blog_posts": {"odd": "100% #{1 + 1} \\ \u00e9 \ud83d\ude00\n\ttwo lines"}
+}

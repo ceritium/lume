@@ -100,6 +100,39 @@ A template is a file as any other, so it has its own packages: `<% import time %
 
 The compiler follows the HTML. A tag without its end, a local that is missing and a value that can be `nil` are errors with their line. It also escapes each value for the place where it is: text, attribute, address, `<script>` or `<style>`.
 
+## Texts in several languages
+
+A folder with a JSON file for each language, such as `locales/es.json` and `locales/en.json`, can be a type. Each text is a method, and each `%{name}` one of its values:
+
+```json
+{"posts": {
+  "hello": "Hola %{name}",
+  "count": {"one": "Un artículo", "other": "%{count} artículos"}
+}}
+```
+
+```ruby
+require "../locales" as Texts
+
+t = Texts.new("es")
+t.posts.hello(name: "Ana")    # Hola Ana
+t.posts.count(3)              # 3 artículos
+Texts.languages               # ["en", "es"]
+```
+
+In a template it is a local like any other: `<%= t.posts.hello(name: user.name) %>`.
+
+- These do not compile: a text that does not exist, one that is in a language and not in another, and a `%{name}` that only some of them have. The error says the line of the JSON.
+- The values are a `String`, so the program decides how to write a number or a date. They go in alphabetical order, or by name.
+- A group with `other` is a text for each number of things. `one` is for 1, and a language that makes no difference can leave it out. Languages with more plurals, such as Polish, cannot be written well yet.
+- The texts are inside of the binary, and only the methods that the program uses.
+
+The package [`i18n`](https://github.com/ceritium/lume/tree/main/packages/i18n) finds which language to use, from what the visitor chose and what the browser asks for:
+
+```ruby
+language = i18n.language(req, Texts.languages, default: "es", chosen: req.cookie("language"))
+```
+
 ## Sessions and forms
 
 The package [`web`](https://github.com/ceritium/lume/tree/main/packages/web) is a small framework on top of this, in the style of Sinatra. It has signed sessions, forms with an error for each field, and protection from other sites. `lume add web` adds it to a project.

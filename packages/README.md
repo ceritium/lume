@@ -24,6 +24,7 @@ If it needs something new of Lume, publish that Lume first and write it in its `
 
 - `packages/web` is a small web framework.
 - `packages/ar` saves structs as rows of a database, as Active Record.
+- `packages/i18n` finds the language of each visitor of a website.
 - `packages/mail` sends emails.
 - `packages/ftp` reads and writes files in an FTP server, with TLS.
 - `packages/csv` reads and writes CSV.
