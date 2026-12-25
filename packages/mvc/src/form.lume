@@ -1,0 +1,128 @@
+import web
+
+# A model and what a visitor sent for it. The values stay as they came, to show them again with
+# their errors.
+struct Form[Model]
+  record: Model
+  values: {String => String}
+  errors: {String => String} = {}
+
+  def ok? -> Bool
+    errors.empty?
+  end
+
+  def value(name: String) -> String
+    values[name] || ""
+  end
+
+  def error(name: String) -> String
+    errors[name] || ""
+  end
+
+  # Something that the model does not know, such as a name that is taken.
+  def wrong!(name: String, text: String)
+    self.errors[name] = text if errors[name] == nil
+  end
+
+  # The record as it was saved, or nil if the form has errors.
+  def save -> Model?
+    if self.ok? then record.save else nil end
+  end
+
+  # The HTML of a field with its label and its error: a number, a box to check or a text,
+  # depending on its type in the model. `type` is another one of HTML, such as "email".
+  def field(name: String, label: String, type: String? = nil) -> String
+    kind = self.type_of(name)
+    return render("views/check", id: self.id(name), name: name, label: label, checked: self.value(name) != "", error: self.error(name)) if kind == "Bool"
+    number = kind == "Int" || kind == "Float"
+    as_type = type || if number then "number" else "text" end
+    value = if as_type == "password" then "" else self.value(name) end
+    render("views/input", id: self.id(name), name: name, label: label, type: as_type, value: value, step: if kind == "Float" then "any" else nil end, error: self.error(name))
+  end
+
+  # A text of several lines.
+  def area(name: String, label: String) -> String
+    self.type_of(name)
+    render("views/area", id: self.id(name), name: name, label: label, value: self.value(name), error: self.error(name))
+  end
+
+  # One of a list, with the text of each one: {"draft" => "Not finished", "public" => "Public"}
+  def select(name: String, label: String, options: {String => String}) -> String
+    self.type_of(name)
+    render("views/select", id: self.id(name), name: name, label: label, options: options, value: self.value(name), error: self.error(name))
+  end
+
+  # As Rails: post_title
+  def id(name: String) -> String
+    "#{Model.name.downcase}_#{name}"
+  end
+
+  def type_of(name: String) -> String
+    field = Model.fields[name] || raise("#{Model.name} has no field #{name}")
+    field.type
+  end
+end
+
+# The form of a record. `only` has the fields that the visitor can change, whose values are those
+# of the request. Without it nothing is read, to show the form for the first time. `words` writes
+# the problems, and without it the function of `web.app` does.
+def form_for(c: web.Context, record: Model, only: [String] = [], words: (web.Problem -> String)? = nil) -> Form[Model]
+  row = record.to_row
+  values: {String => String} = {}
+  Model.fields.each { |name, f| values[name] = shown(f.type, row[name] || "") }
+  return Form.new(record, values) if only.empty?
+  problems = Errors.new
+  filled = record
+  only.each do |name|
+    field = Model.fields[name] || raise("#{Model.name} has no field #{name}")
+    raise "the id of a #{Model.name} cannot come from a form" if name == "id"
+    sent = c.req.form[name] || ""
+    values[name] = sent
+    problem = missing(field.type, field.optional, sent)
+    if problem
+      problems.problem!(name, problem)
+      next
+    end
+    row = filled.to_row
+    text = written(field.type, field.optional, sent)
+    if text then row[name] = text else row.delete!(name) end
+    begin
+      filled = Model.from_row(row)
+    rescue
+      problems.problem!(name, web.Problem.NotOption)
+    end
+  end
+  rules = filled.validate
+  rules.problems.each { |name, problem| problems.problem!(name, problem) }
+  rules.others.each { |name, text| problems.wrong!(name, text) }
+  Form.new(filled, values, problems.texts(words || c.app.words))
+end
+
+# What is wrong with a number, before the rules of the model.
+def missing(type: String, optional: Bool, sent: String) -> web.Problem?
+  return nil if type != "Int" && type != "Float"
+  blank = sent.strip.empty?
+  return nil if blank && optional
+  return web.Problem.Missing if blank
+  valid = if type == "Int" then sent.to_i != nil else sent.to_f != nil end
+  if valid then nil else web.Problem.NotNumber end
+end
+
+# What a visitor sent, as a column. Nothing is nil where the field can be nil.
+def written(type: String, optional: Bool, sent: String) -> String?
+  return nil if optional && sent.strip.empty? && type != "Bool"
+  case type
+  when "Int", "Float" then sent.strip
+  when "Bool" then if sent.empty? then "0" else "1" end
+  when "String" then sent
+  else sent.to_json
+  end
+end
+
+# A column, as the form has it. A box is empty if it is not checked, and an enum is its name.
+def shown(type: String, column: String) -> String
+  return "on" if type == "Bool" && column == "1"
+  return "" if type == "Bool"
+  return column if ["Int", "Float", "String"].include?(type) || !column.starts_with?("\"")
+  String.from_json(column)
+end

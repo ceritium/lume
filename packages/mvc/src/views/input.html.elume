@@ -1,0 +1,6 @@
+<%# locals: (id: String, name: String, label: String, type: String, value: String, step: String?, error: String) %>
+<p>
+  <label for="<%= id %>"><%= label %></label>
+  <input id="<%= id %>" name="<%= name %>" type="<%= type %>" value="<%= value %>"<% if step %> step="<%= step %>"<% end %><% if error != "" %> aria-invalid="true" aria-describedby="<%= id %>_error"<% end %>>
+  <%= render "error", id: id, error: error %>
+</p>

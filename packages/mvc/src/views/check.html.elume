@@ -1,0 +1,5 @@
+<%# locals: (id: String, name: String, label: String, checked: Bool, error: String) %>
+<p>
+  <label for="<%= id %>"><input id="<%= id %>" name="<%= name %>" type="checkbox"<% if checked %> checked<% end %><% if error != "" %> aria-invalid="true" aria-describedby="<%= id %>_error"<% end %>> <%= label %></label>
+  <%= render "error", id: id, error: error %>
+</p>

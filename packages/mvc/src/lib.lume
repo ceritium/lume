@@ -1,5 +1,6 @@
-# Models that check themselves before they are saved. See README.md.
+# Models that check themselves before they are saved, and their forms. See README.md.
 require "./errors"
+require "./form"
 require "./many"
 import ar
 

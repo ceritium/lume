@@ -24,8 +24,8 @@ If it needs something new of Lume, publish that Lume first and write it in its `
 
 - `packages/web` is a small web framework.
 - `packages/ar` saves structs as rows of a database, as Active Record.
-- `packages/mvc` has models that check themselves before they are saved, on top of `ar`. It will be a
-  framework in the style of Rails.
+- `packages/mvc` has models that check themselves before they are saved, on top of `ar`, and their forms.
+  It will be a framework in the style of Rails.
 - `packages/i18n` finds the language of each visitor of a website.
 - `packages/mail` sends emails.
 - `packages/ftp` reads and writes files in an FTP server, with TLS.
