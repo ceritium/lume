@@ -14,6 +14,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
+  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
 end
 
 struct Comment
@@ -51,7 +52,12 @@ post.delete
 - **`has_many`**, **`has_one`** and **`belongs_to`** are macros of `ar.Model`. `lume fmt` writes below
   them what they add, and `lume expand FILE` shows its code. The column is the name of the
   other struct with `_id`. With another one, write the method:
-  `def comments -> ar.Many[Comment]` with `Comment.many("author_id", id)` inside.
+  `def comments -> ar.Many[Comment]` with `Comment.many("author_id", id)` inside. For those of many,
+  `Comment.grouped_by("author_id", ids)`.
+- **To show many posts with their comments**, `Post.comments_of(posts)` brings those of all with one
+  query, as `{Int => [Comment]}` by the id of the post. `has_many` adds it, and it takes a condition
+  too: `Post.comments_of(posts, "text <> $1", "")`. With `post.comments` in a loop, each post asks
+  the database.
 - **`ar.Many`** has `all`, `find`, `first`, `where`, `count`, `empty?`, `create`, `delete_all`,
   `each` and `map`, and never reaches the rows of others. Each call asks the database.
 - A list or a struct inside of another is a column of text with JSON.

@@ -162,7 +162,7 @@ raise "the pages are not next to their controller" if !read("x/blog/src/blog_pos
 expect("accounts", lume("exec mvc generate accounts", "x/blog"), "The resources now ask for an account")
 lume("exec mvc generate box open:Bool", "x/blog")
 expect("owned", lume("exec mvc generate reply text:Text blog_post:BlogPost user:User", "x/blog"), "Each user only sees their own.")
-expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> mvc.Many[Reply]\n")
+expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> mvc.Many[Reply]\n  #=> def self.replies_of(")
 expect("nested twice", lume("exec mvc generate vote up:Bool reply:Reply", "x/blog"), "the page of a reply")
 expect("two parents", fails("exec mvc generate y a:Int box:Box reply:Reply", "x/blog"), "can belong to one other")
 ["edit", "int", "string", "render", "model", "application", "not_found"].each do |name|
