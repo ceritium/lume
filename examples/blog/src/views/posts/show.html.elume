@@ -1,0 +1,35 @@
+<%# locals: (c: mvc.Context, t: Texts, post: Post, comments: [Comment], form: mvc.Form[Comment], author: Bool) %>
+<% import mvc %>
+<%= render "../layout", c: c, t: t, title: post.title do %>
+<h1><%= post.title %></h1>
+<p class="text"><%= post.text %></p>
+<% if author %>
+  <p><a href="<%= Site.edit_posts_path(post.id) %>"><%= t.edit %></a></p>
+  <form method="post" action="<%= Site.posts_path(post.id) %>">
+    <%== mvc.method_field("DELETE") %>
+    <button><%= t.delete %></button>
+  </form>
+<% end %>
+<h2><%= t.comments.count(comments.size) %></h2>
+<ul>
+  <% comments.each do |comment| %>
+    <li>
+      <strong><%= comment.name %></strong>
+      <span class="text"><%= comment.text %></span>
+      <% if author %>
+        <form method="post" action="<%= Site.posts_path(post.id) %>/comments/<%= comment.id %>">
+          <%== mvc.method_field("DELETE") %>
+          <button><%= t.delete %></button>
+        </form>
+      <% end %>
+    </li>
+  <% end %>
+</ul>
+<% if post.open %>
+  <form method="post" action="<%= Site.posts_path(post.id) %>/comments">
+    <%== form.field("name", t.comments.name) %>
+    <%== form.area("text", t.comments.text) %>
+    <button><%= t.comments.send %></button>
+  </form>
+<% end %>
+<% end %>

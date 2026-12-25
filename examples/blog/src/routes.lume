@@ -1,0 +1,29 @@
+require "./controllers/accounts"
+require "./controllers/posts"
+require "./texts"
+import http
+import mvc
+
+struct Site
+  include mvc.Routes
+
+  resources posts: PostsController
+  #=> def posts(c: mvc.Context) -> http.Response?
+  #=> def self.posts_path(id: Int = 0) -> String
+  #=> def self.new_posts_path -> String
+  #=> def self.edit_posts_path(id: Int) -> String
+
+  def draw(c: mvc.Context) -> http.Response
+    r = c.router
+    return c.redirect(Site.posts_path) if r.match!("GET /")
+    return speak(c, r.param("name")) if r.match!("POST /language/:name")
+    return account_routes(c) if c.base.under?("/account")
+    posts(c) || c.not_found
+  end
+end
+
+# Keeps the language in the session, with what it has.
+def speak(c: mvc.Context, name: String) -> http.Response
+  return c.not_found if !Texts.languages.include?(name)
+  c.redirect(Site.posts_path, session: c.session.merge({"language" => name}))
+end

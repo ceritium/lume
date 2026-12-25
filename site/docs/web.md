@@ -1,52 +1,6 @@
 # Web
 
-## A new site
-
-```sh
-lume exec mvc new blog && cd blog
-lume run          # http://localhost:3000
-```
-
-[`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc) is a package in the style of Rails, and `lume exec` runs the command that it brings. It creates a site that already works, with models, controllers and forms:
-
-| | |
-| --- | --- |
-| `src/routes.lume` | Which address does what |
-| `src/controllers` | What each address answers |
-| `src/models` | The rows of each table, and what is valid in them |
-| `src/views` | The pages |
-| `src/migrations.lume` | The tables |
-| `src/app.lume` | The database and the settings |
-| `src/console.lume` | What `lume console` starts with |
-| `public` | Styles and images |
-| `tests` | They ask for pages without a server |
-
-This adds a table with pages to list, show, create, edit and delete its rows, and a test of them:
-
-```sh
-lume exec mvc generate note title:String text:Text
-```
-
-The types are `String`, `Text`, `Int`, `Float` and `Bool`. Everything it writes is code of yours, to read and to change. Anybody can use those pages until the site has accounts:
-
-```sh
-lume exec mvc generate accounts
-```
-
-It adds pages to create one, log in and log out. From then on, every resource asks for it, and rows can belong to a user or to another resource:
-
-```sh
-lume exec mvc generate task name:String user:User      # each user only sees their own
-lume exec mvc generate step name:String task:Task      # in the page of its task
-```
-
-The models know each other, and nothing asks for the database:
-
-```ruby
-user.tasks.all
-task = Task.find(3)
-task.steps.create(Step.new(name: "First")) if task
-```
+To start a whole site, with models, controllers and accounts, see [Sites with mvc](/docs/mvc). This page is about what is below it, which is enough for a small one.
 
 ## A server
 

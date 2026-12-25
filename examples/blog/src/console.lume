@@ -1,0 +1,6 @@
+# What `lume console` starts with: the models, such as Note.all, and db.
+require "./app"
+import ar
+
+app = open_app(database)
+db = ar.database

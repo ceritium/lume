@@ -1,0 +1,45 @@
+{
+  "title": "Blog",
+  "save": "Guardar",
+  "edit": "Editar",
+  "delete": "Borrar",
+  "saved": "Guardado",
+  "deleted": "Borrado",
+  "back": "Volver",
+  "posts": {
+    "new": "Nuevo artículo",
+    "none": "Todavía no hay nada.",
+    "title": "Título",
+    "text": "Texto",
+    "status": "Estado",
+    "draft": "Borrador",
+    "public": "Público",
+    "open": "Se puede comentar"
+  },
+  "comments": {
+    "count": { "one": "Un comentario", "other": "%{count} comentarios" },
+    "name": "Tu nombre",
+    "text": "Comentario",
+    "send": "Enviar"
+  },
+  "account": {
+    "log_in": "Entrar",
+    "log_out": "Salir",
+    "create": "Crear la cuenta del autor",
+    "email": "Correo",
+    "password": "Contraseña",
+    "hello": "Hola, %{email}",
+    "not_email": "no es un correo",
+    "wrong": "o contraseña incorrectos",
+    "later": "Prueba más tarde."
+  },
+  "problems": {
+    "missing": "falta",
+    "short": "necesita %{min} caracteres o más",
+    "long": "puede tener %{max} caracteres como mucho",
+    "number": "tiene que ser un número",
+    "small": "tiene que ser %{min} o más",
+    "large": "tiene que ser %{max} o menos",
+    "option": "no es una de las opciones"
+  }
+}

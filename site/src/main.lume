@@ -22,6 +22,7 @@ def pages -> [Page]
     Page.new("errors", "Nothing and errors", "optionals, `&.`, `raise` and `rescue`"),
     Page.new("memory", "Memory and parallel work", "regions, copies and parallel work"),
     Page.new("web", "Web", "server, router, templates, forms, sessions and the HTTP client"),
+    Page.new("mvc", "Sites with mvc", "a generator, models, controllers and forms, in the style of Rails"),
     Page.new("databases", "Databases", "SQLite and PostgreSQL"),
     Page.new("library", "Standard library", "the standard packages and the methods of the basic types"),
     Page.new("console", "The console", "how to explore a program while it runs"),

@@ -1,0 +1,11 @@
+# A blog in two languages, with an author and the comments of who reads it. Run it from this
+# folder with: lume run
+# On the internet it needs SECRET, and HTTPS=1 if there is a proxy with a certificate.
+require "./app"
+import http
+
+port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
+app = open_app(database)
+http.serve(port) do |req|
+  http.logged(req) { answer(app, req) }
+end

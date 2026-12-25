@@ -3,4 +3,6 @@ examples/web/guestbook.db*
 examples/notes/notes.db*
 site/build/
 examples/notes/build/
+examples/blog/build/
+examples/blog/blog.db*
 site/public/lume.wasm

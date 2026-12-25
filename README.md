@@ -474,7 +474,8 @@ return http.ask_password("Admin") if !req.login?("admin", password)
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database. [`packages/web`](packages/web/README.md) is a small framework on top of
 this, with sessions, forms and protection from other sites, and `examples/notes` uses it
-for accounts with passwords and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
+for accounts with passwords and a JSON API. [`packages/mvc`](packages/mvc/README.md) is one in the
+style of Rails, and `examples/blog` a blog in two languages with it. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
 TLS: to be on the internet it needs a proxy in front.
 
 ## Templates

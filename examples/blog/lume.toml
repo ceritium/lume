@@ -1,0 +1,9 @@
+[package]
+name = "blog"
+version = "0.1.0"
+
+[dependencies]
+ar = { path = "../../packages/ar" }
+i18n = { path = "../../packages/i18n" }
+mvc = { path = "../../packages/mvc" }
+web = { path = "../../packages/web" }

@@ -5,6 +5,9 @@ The start of a framework for Lume in the style of Rails, on top of
 [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar). It has models that check
 themselves before they are saved, their forms, routes and controllers, and a generator.
 
+[`examples/blog`](https://github.com/ceritium/lume/tree/main/examples/blog) is a whole site with it: a
+blog in two languages, with drafts and comments.
+
 ## A new site
 
 ```sh
