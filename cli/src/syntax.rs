@@ -1790,7 +1790,15 @@ impl Parser {
     }
 }
 
-/// Names of the variables that `e` assigns to.
+/// The variable at the start of `order.lines[2].total`.
+pub fn root(e: &Expr) -> Option<&str> {
+    match &e.kind {
+        Kind::Name(n) => Some(n),
+        Kind::Call { recv: Some(r), .. } | Kind::Index(r, _) => root(r),
+        _ => None,
+    }
+}
+/// Names of the variables that `e` assigns to, and with a dot those that it changes in part.
 pub fn assigned(e: &Expr, out: &mut Vec<String>) {
     let mut all = |es: &[Expr]| es.iter().for_each(|e| assigned(e, out));
     match &e.kind {
@@ -1798,6 +1806,8 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
             all(&[(**a).clone(), (**b).clone()]);
             if let Kind::Name(n) = &a.kind {
                 out.push(n.clone());
+            } else {
+                out.extend(root(a).map(|n| format!(".{n}")));
             }
         }
         Kind::Destructure(names, v) => {
@@ -1845,7 +1855,10 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
             all(other.as_deref().unwrap_or(&[]));
             assigned(c, out);
         }
-        Kind::Call { recv, args, block, .. } => {
+        Kind::Call { recv, name, args, block } => {
+            if name.ends_with('!') {
+                out.push(format!(".{}", recv.as_deref().map_or(Some("self"), root).unwrap_or_default()));
+            }
             args.iter().for_each(|(_, e)| assigned(e, out));
             if let Some(b) = block {
                 b.body.iter().for_each(|e| assigned(e, out));

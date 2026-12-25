@@ -18,7 +18,7 @@
       <a href="/account/login"><%= t.account.log_in %></a>
     <% end %>
   </nav>
-  <p class="notice"><%= c.notice || "" %></p>
+  <% if c.notice %><p class="notice"><%= c.notice %></p><% end %>
 <%== body %>
 </body>
 </html>

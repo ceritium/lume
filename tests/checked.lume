@@ -1,0 +1,61 @@
+struct Page
+  text: String?
+  parts: {String => String} = {}
+
+  def size -> Int
+    return 0 if text == nil
+    text.size
+  end
+
+  def own -> Int
+    if self.text then self.text.size else 0 end
+  end
+
+  def once! -> Int
+    if text
+      n = text.size
+      self.text = nil
+      return n + (text || "").size
+    end
+    0
+  end
+end
+
+struct Site
+  page: Page
+end
+
+page = Page.new("hello", {"a" => "one"})
+site = Site.new(page)
+if page.text
+  puts page.text.size
+  # Asking again is not a mistake.
+  puts page.text || "nothing"
+  puts page.text&.size
+  puts "again" if page.text
+  puts "still" if page.text != nil
+end
+puts page.text.size if page.text && page.text.size > 2
+puts site.page.text.upcase if site.page.text != nil
+puts page.parts["a"].upcase if page.parts["a"]
+key = "a"
+puts page.parts[key].size if page.parts[key]
+puts page.size, page.own, Page.new(nil).size
+
+while page.text
+  puts page.text.size
+  page.text = if page.text.size > 3 then "abc" else nil end
+end
+
+page.text = "back"
+puts page.once!, page.once!
+unless page.text
+  puts "it changed"
+end
+
+def shown(page: Page) -> String
+  return "nothing" if page.text == nil
+  page.text.upcase
+end
+
+puts shown(Page.new("x")), shown(page)
