@@ -3,7 +3,7 @@
 The language of each visitor of a website made with [Lume](https://github.com/ceritium/lume).
 
 The texts are not part of this package: the language reads them from a JSON file for each
-language, and checks them. It needs a Lume newer than 0.1.4.
+language, and checks them. It needs Lume 0.1.5.
 
 ```ruby
 import http

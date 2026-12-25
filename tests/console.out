@@ -1,4 +1,4 @@
-Lume 0.1.4 console. Type :help for commands, :quit to leave.
+Lume 0.1.5 console. Type :help for commands, :quit to leave.
 => 5
 => double(n: Int) -> Int
 => quad(n: Int) -> Int
