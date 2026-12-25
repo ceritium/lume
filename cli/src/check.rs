@@ -659,6 +659,9 @@ struct Frame {
     console: bool,
     /// Optional variables that cannot be nil at this point.
     known: BTreeSet<Var>,
+    /// The same for others such as `page.notice`: the number that each one has in `known`, which is
+    /// of no variable, and the variables in it.
+    paths: BTreeMap<String, (Var, Vec<Var>)>,
     /// The message and the line of the error, inside of a rescue.
     rescued: Option<[Var; 2]>,
     /// The parameter with the block of the function.
@@ -1410,8 +1413,11 @@ impl<'a> Checker<'a> {
             Kind::Name(n) if yes => {
                 if let Some(v) = self.lookup(n).filter(|v| matches!(self.f.vars[*v].ty, Ty::Opt(_))) {
                     self.f.known.insert(v);
+                } else {
+                    self.learn_path(cond);
                 }
             }
+            Kind::Call { .. } | Kind::Index(..) if yes => self.learn_path(cond),
             Kind::Not(e) => self.learn_from(e, !yes),
             Kind::Bin(op, a, b) => match (*op, &a.kind, &b.kind) {
                 ("==" | "!=", _, Kind::Nil) => self.learn_from(a, yes == (*op == "!=")),
@@ -1429,11 +1435,59 @@ impl<'a> Checker<'a> {
             _ => {}
         }
     }
+    fn learn_path(&mut self, e: &Expr) {
+        let mut roots = vec![];
+        if let Some(path) = self.path(e, &mut roots) {
+            let next = Var::MAX - self.f.paths.len();
+            let id = self.f.paths.entry(path).or_insert((next, roots)).0;
+            self.f.known.insert(id);
+        }
+    }
+    /// A text that is the same for the same variable, fields and indexes. It can be that of a method
+    /// too, until `stays` knows the types.
+    fn path(&mut self, e: &Expr, roots: &mut Vec<Var>) -> Option<String> {
+        let own = |c: &mut Self, name: &str, roots: &mut Vec<Var>| {
+            let me = c.lookup("self")?;
+            roots.push(me);
+            Some(format!("{me}.{name}"))
+        };
+        match &e.kind {
+            Kind::Name(n) => match self.lookup(n) {
+                Some(v) => {
+                    roots.push(v);
+                    Some(v.to_string())
+                }
+                None => own(self, n, roots),
+            },
+            Kind::Call { recv, name, args, block: None } if args.is_empty() && !name.ends_with('!') => match recv {
+                Some(r) => Some(format!("{}.{name}", self.path(r, roots)?)),
+                None => own(self, name, roots),
+            },
+            Kind::Index(a, i) => Some(format!("{}[{}]", self.path(a, roots)?, self.path(i, roots)?)),
+            Kind::Int(n) => Some(format!("#{n}")),
+            Kind::Str(parts) => match &parts[..] {
+                [StrPart::Lit(s)] => Some(format!("{s:?}")),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    /// What changes a variable may change what was known about its fields.
+    fn forget_paths(&mut self, name: &str) {
+        if let (Some(v), false) = (self.lookup(name), self.f.paths.is_empty()) {
+            for (id, roots) in self.f.paths.values() {
+                if roots.contains(&v) {
+                    self.f.known.remove(id);
+                }
+            }
+        }
+    }
     /// Code that repeats cannot rely on variables that it assigns to later.
     fn forget_assigned<'e>(&mut self, body: impl IntoIterator<Item = &'e Expr>) {
         let mut names = vec![];
         body.into_iter().for_each(|e| assigned(e, &mut names));
         for n in names {
+            self.forget_paths(n.trim_start_matches('.'));
             if let Some(v) = self.lookup(&n) {
                 self.f.known.remove(&v);
             }
@@ -1445,7 +1499,7 @@ impl<'a> Checker<'a> {
             let a2 = self.cond(a)?;
             return self.logic(e.line, op, a, a2, b);
         }
-        let v = self.expr(e, None)?;
+        let v = self.asked(e, None)?;
         match &v.ty {
             Ty::Opt(t) if **t == Ty::Bool => err(e.line, "this Bool? can be nil or false, so compare it with nil"),
             Ty::Opt(_) => Ok(has_value(v)),
@@ -1517,14 +1571,19 @@ impl<'a> Checker<'a> {
             return Ok(());
         }
         match &from.kind {
-            // An `if` only remembers variables.
             Kind::Name(n) if self.lookup(n).is_some() => err(line, format!("this {ty} may be nil: use it inside of 'if {n}', or give another value with '{n} || ...'")),
+            Kind::Name(n) | Kind::Call { name: n, .. } if self.path(from, &mut vec![]).is_some_and(|p| self.f.paths.contains_key(&p)) && self.is_method(from) => {
+                err(line, format!("this {ty} may be nil: '{n}' is a method, which can give something else the second time, so store it in a variable and check it with 'if'"))
+            }
             _ => err(line, format!("this {ty} may be nil: store it in a variable and check it with 'if', or give another value with '||'")),
         }
     }
+    fn is_method(&mut self, e: &Expr) -> bool {
+        self.asked(e, None).is_ok_and(|v| !stays(&v))
+    }
     /// `value&.name`, which is nil when the value is.
     fn safe(&mut self, line: u32, value: &Expr, call: &Expr) -> Res<TExpr> {
-        let v = self.expr(value, None)?;
+        let v = self.asked(value, None)?;
         if !matches!(v.ty, Ty::Opt(_)) {
             return err(line, format!("this {} is never nil: use . instead of &.", v.ty));
         }
@@ -1723,7 +1782,30 @@ impl<'a> Checker<'a> {
         Ok(t(Ty::Nil, line, TKind::Set(p, bx(v))))
     }
 
+    /// Without the optional if a condition around says that this has a value. `asked` is for what asks about nil, which can ask again.
     fn expr(&mut self, e: &Expr, expected: Option<&Ty>) -> Res<TExpr> {
+        let v = self.asked(e, expected)?;
+        if matches!(v.ty, Ty::Opt(_)) && !self.f.paths.is_empty() {
+            let known = self.path(e, &mut vec![]).and_then(|p| self.f.paths.get(&p)).is_some_and(|p| self.f.known.contains(&p.0));
+            if known && stays(&v) {
+                return Ok(unwrap(v));
+            }
+        }
+        Ok(v)
+    }
+    fn asked(&mut self, e: &Expr, expected: Option<&Ty>) -> Res<TExpr> {
+        let v = self.value(e, expected)?;
+        match &e.kind {
+            Kind::Assign(a, _) => root(a).into_iter().for_each(|n| self.forget_paths(n)),
+            Kind::Destructure(names, _) => names.iter().for_each(|n| self.forget_paths(n)),
+            Kind::Call { recv, name, .. } if name.ends_with('!') => {
+                recv.as_deref().map_or(Some("self"), root).into_iter().for_each(|n| self.forget_paths(n));
+            }
+            _ => {}
+        }
+        Ok(v)
+    }
+    fn value(&mut self, e: &Expr, expected: Option<&Ty>) -> Res<TExpr> {
         let line = e.line;
         let ok = |ty, kind| Ok(t(ty, line, kind));
         match &e.kind {
@@ -2055,7 +2137,7 @@ impl<'a> Checker<'a> {
 
     fn case(&mut self, line: u32, subject: &Expr, arms: &[Arm], other: Option<&Body>, expected: Option<&Ty>) -> Res<TExpr> {
         let name = subject;
-        let subject = self.expr(subject, None)?;
+        let subject = self.asked(subject, None)?;
         let ty = subject.ty.clone();
         let inner = without_nil(&ty).clone();
         if !matches!(inner, Ty::Enum(..) | Ty::Int | Ty::Float | Ty::Str | Ty::Bool) && inner == ty {
@@ -2314,7 +2396,7 @@ impl<'a> Checker<'a> {
             return self.logic(line, op, a, a2, b);
         }
         if op == "||" {
-            let a2 = self.expr(a, None)?;
+            let a2 = self.asked(a, None)?;
             let Ty::Opt(inner) = a2.ty.clone() else {
                 let a2 = self.coerce(a2, &Ty::Bool)?;
                 return self.logic(line, op, a, a2, b);
@@ -2331,7 +2413,7 @@ impl<'a> Checker<'a> {
             return Ok(t(ty, line, TKind::Seq(vec![first, e])));
         }
         if let ("==" | "!=", Kind::Nil, other) | ("==" | "!=", other, Kind::Nil) = (op, &a.kind, &b.kind) {
-            let v = self.expr(&Expr { line, kind: other.clone() }, None)?;
+            let v = self.asked(&Expr { line, kind: other.clone() }, None)?;
             if !matches!(v.ty, Ty::Opt(_)) {
                 return err(line, format!("this is never nil: its type is {}", v.ty));
             }
@@ -2536,7 +2618,7 @@ impl<'a> Checker<'a> {
                 return match &v.ty {
                     Ty::Str => Ok(v),
                     Ty::Int | Ty::Float | Ty::Bool => ok(Ty::Str, TKind::ToStr(bx(v))),
-                    Ty::Opt(_) | Ty::Null => err(line, "this can be nil: give another value with ||, or ask for it with if"),
+                    Ty::Opt(_) | Ty::Null => err(line, "this can be nil: give another value with ||, or ask for it with if, and store it in a variable if it is what a method gives"),
                     ty => err(line, format!("{ty} cannot be written in a page: use its fields, or to_s")),
                 };
             }
@@ -3121,6 +3203,13 @@ fn version(key: &str, types: &Types) -> String {
     if types.is_empty() { key.into() } else { format!("{key}<{}>", types.join(", ")) }
 }
 /// Only valid where an optional is known to have a value.
+/// Whether an expression gives the same until one of its variables changes: a variable, a field of
+/// one or what is in a list or a hash, but not a method, which can give something else.
+fn stays(e: &TExpr) -> bool {
+    let mut only = true;
+    scan(e, &mut |e| only &= matches!(e.kind, TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::HashGet(..) | TKind::Index(..) | TKind::Int(_) | TKind::Str(_)));
+    only
+}
 fn unwrap(e: TExpr) -> TExpr {
     match e.ty.clone() {
         Ty::Opt(inner) => t(*inner, e.line, TKind::Field(bx(e), 1)),

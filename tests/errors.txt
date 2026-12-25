@@ -301,3 +301,17 @@ interface A\nmacro m(row: Row)\nend\nmacro m(row: Row)\nend\nend~line 4: the mac
 def foo(n: (Int, String))\nn\nend~line 1: these parentheses are for the type of a function, such as (Int -> String). For one type or another, use an enum
 def foo(n: Int | String)\nn\nend~line 1: a value has only one type: for one or another, use an enum
 def foo -> Int | Nil\n1\nend~line 1: a value has only one type
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\np.t = nil\nputs p.t.size\nend~line 14: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\np.z!\nputs p.t.size\nend~line 14: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\np = P.new(nil)\nputs p.t.size\nend~line 14: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\n3.times do\nputs p.t.size\np.z!\nend\nend~line 14: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\nwhile true\nputs p.t.size\np.t = nil\nend\nend~line 14: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\nputs 1\nend\nputs p.t.size~line 15: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t || true\nputs p.t.size\nend~line 13: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t && [1].any? { |x| p.z!; true }\nputs p.t.size\nend~line 13: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.t\nbegin\np.z!\nraise "a"\nrescue\nputs p.t.size\nend\nend~line 17: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.m\nputs p.m.size\nend~'m' is a method, which can give something else the second time
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nif p.h["a"]\np.h.delete!("a")\nputs p.h["a"].size\nend~line 14: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nk = "a"\nif p.h[k]\nk = "b"\nputs p.h[k].size\nend~line 15: this String? may be nil
+struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nq = {p, p}\nif q[0].t\nq = {P.new(nil), p}\nputs q[0].t.size\nend~line 15: this String? may be nil
+struct S\nt: String?\ndef z! -> Int\nif t\nself.t = nil\nreturn t.size\nend\n0\nend\nend\nputs 1\ns = S.new("a")\nputs s.z!~line 6: this String? may be nil

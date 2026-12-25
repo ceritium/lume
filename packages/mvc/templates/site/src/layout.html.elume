@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="<%= c.asset("style.css") %>">
 </head>
 <body>
-  <p class="notice"><%= c.notice || "" %></p>
+  <% if c.notice %><p class="notice"><%= c.notice %></p><% end %>
 <%== body %>
 </body>
 </html>

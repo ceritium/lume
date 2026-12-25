@@ -6,6 +6,8 @@ struct Context
   base: web.Context
   language: String
   words: (web.Problem -> String)
+  # What the page before left to say, only once.
+  notice: String?
 
   def req -> http.Request
     base.req
@@ -17,10 +19,6 @@ struct Context
 
   def session -> {String => String}
     base.session
-  end
-
-  def notice -> String?
-    base.notice
   end
 
   def router -> http.Router
@@ -56,7 +54,7 @@ def context(c: web.Context, language: String = "en", words: (web.Problem -> Stri
     verb = (c.req.form["_method"] || "").upcase
     base.req.verb = verb if verb == "PATCH" || verb == "DELETE"
   end
-  Context.new(base, language, words || c.app.words)
+  Context.new(base, language, words || c.app.words, base.notice)
 end
 
 # The hidden field of a form that is a PATCH or a DELETE.

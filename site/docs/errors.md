@@ -20,6 +20,8 @@ MONCHO
 no nickname
 ```
 
+The compiler remembers what cannot change after the check: a variable, its fields, `if order.note`, and what is in a hash, `if ages["Ana"]`. It forgets them when something changes the variable. A method can give something else the second time, so put what it gives in a variable, as `name` above.
+
 If you forget the check, the program does not compile. Take the `if name` out and look at the message.
 
 `&.` calls a method only if there is a value. If not, the result is `nil`, and the arguments are not evaluated.
