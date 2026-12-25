@@ -1,0 +1,12 @@
+{
+  "blog_posts": {"odd": "nada"},
+  "language": "Idioma",
+  "posts": {
+    "new": {"title": "Artículo nuevo"},
+    "of": {"other": "%{count} artículos de %{name}"},
+    "count": {"one": "Un artículo", "other": "%{count} artículos"},
+    "hello": "Desde %{place}, hola %{name}",
+    "saved": "Guardado"
+  },
+  "title": "Notas"
+}

@@ -3,6 +3,7 @@
 use crate::check::{def_key, Program};
 use crate::package::Packages;
 use crate::syntax::*;
+use crate::texts::Language;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -235,6 +236,35 @@ impl Loader {
         };
         self.source(file, id, dir, package, prog)
     }
+    /// The type `name`, with the texts of the JSON files of a folder, once.
+    fn texts(&mut self, folder: &Path, line: u32, name: &str, package: &str, prog: &mut Program) -> Res<()> {
+        let cannot = |e: std::io::Error| Error { line, msg: format!("cannot read {}: {e}", folder.display()), incomplete: false };
+        let key = folder.canonicalize().map_err(cannot)?.join(format!("{package} as {name}"));
+        if self.ids.contains_key(&key) {
+            return Ok(());
+        }
+        let mut paths = vec![];
+        for entry in std::fs::read_dir(folder).map_err(cannot)? {
+            paths.push(entry.map_err(cannot)?.path());
+        }
+        paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
+        paths.sort();
+        let mut languages = vec![];
+        for path in &paths {
+            let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                return err(line, format!("{} has to be called as its language, such as es.json or pt-BR.json", path.display()));
+            }
+            let src = std::fs::read_to_string(path).map_err(cannot)?;
+            languages.push(Language { name, id: self.id(&path.display().to_string(), line)?, src });
+        }
+        let Some(first) = languages.first() else {
+            return err(line, format!("{} has no texts: it needs a file for each language, such as es.json", folder.display()));
+        };
+        let id = first.id;
+        self.ids.insert(key, id);
+        self.source(crate::texts::file(name, &languages)?, id, folder, package, prog)
+    }
     fn id(&mut self, name: &str, line: u32) -> Res<u32> {
         let known = self.names.iter().position(|n| n == name);
         let id = known.unwrap_or(self.names.len());
@@ -326,10 +356,16 @@ impl Loader {
         Ok(())
     }
     fn requires(&mut self, file: &File, dir: &Path, package: &str, prog: &mut Program) -> Res<()> {
-        for (line, path) in &file.requires {
+        let paths = file.requires.iter().map(|(line, path)| (line, path)).chain(file.texts.iter().map(|(line, path, _)| (line, path)));
+        for (line, path) in paths {
             if !path.starts_with("./") && !path.starts_with("../") {
                 return err(*line, format!("the path of a file starts with ./ or ../, and packages use import: import {path}"));
             }
+        }
+        for (line, path, name) in &file.texts {
+            self.texts(&dir.join(path.strip_prefix("./").unwrap_or(path)), *line, name, package, prog)?;
+        }
+        for (line, path) in &file.requires {
             let path = path.strip_prefix("./").unwrap_or(path);
             self.file(&dir.join(format!("{}.lume", path.trim_end_matches(".lume"))), *line, package, prog)?;
         }

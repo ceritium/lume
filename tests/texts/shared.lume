@@ -1,0 +1,6 @@
+# The same folder again is the same type.
+require "./locales" as Texts
+
+def title(t: Texts) -> String
+  t.title
+end

@@ -352,6 +352,18 @@ One pull request each: hashes (05), strings and arrays (06), errors and files
 - `return`, `begin` and definitions are not for templates. `next` is, when no tag is open.
 - `render` is a reserved name, as `yield` is.
 
+## Texts in several languages
+
+- The compiler reads the JSON files, as it does with templates, so there is no file that somebody
+  has to generate again. Jose decided it on 2026-12-25.
+- They become a struct for each group, with a method for each text. So the errors of the
+  compiler and the completion of the console know them without anything else.
+- All the languages have the same texts. Rails uses another language when one is missing, and
+  then nobody sees it until a visitor does.
+- Values are only `String`. With any type, a value that is nil would be written as "nil".
+- They are in alphabetical order and not as in the text, which is another one in each language.
+- JSON and not YAML, because of its rules: in YAML, `no` is a language and also false.
+
 ## Routes
 
 - The router is a struct of the `http` package. The language knows nothing about routes,

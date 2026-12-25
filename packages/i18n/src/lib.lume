@@ -1,0 +1,34 @@
+# The language of each visitor. See README.md.
+import http
+
+# The one that the visitor chose, if it is one of `languages`, or the first one that the browser
+# asks for, or `default`.
+def language(req: http.Request, languages: [String], default: String, chosen: String? = nil) -> String
+  raise "there is no language #{default}, only #{languages.join(", ")}" if !languages.include?(default)
+  if chosen
+    return chosen if languages.include?(chosen)
+  end
+  accepted(req.headers["accept-language"] || "").each do |name|
+    found = nearest(name, languages)
+    return found if found
+  end
+  default
+end
+
+# The languages of an `accept-language`, from the most wanted: "en;q=0.5, es-MX" is es-MX and en.
+def accepted(header: String) -> [String]
+  wanted = header.downcase.split(",").take(20).map do |part|
+    pieces = part.split(";").map(&.strip)
+    weight = pieces.find { |p| p.starts_with?("q=") }
+    {name: pieces[0], weight: if weight then weight[2..-1].to_f || 0.0 else 1.0 end}
+  end
+  wanted.select { |w| w.weight > 0.0 && w.name != "" }.sort_by { |w| 0.0 - w.weight }.map(&.name)
+end
+
+# The same one, or another of the same language: es for es-MX, and pt-BR for pt.
+def nearest(name: String, languages: [String]) -> String?
+  same = languages.find { |l| l.downcase == name }
+  return same if same
+  base = name.split("-")[0]
+  languages.find { |l| l.downcase == base } || languages.find { |l| l.downcase.split("-")[0] == base }
+end

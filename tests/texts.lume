@@ -1,0 +1,20 @@
+# The texts of tests/texts/locales, which the compiler reads and checks.
+require "./texts/locales" as Texts
+require "./texts/shared"
+
+puts Texts.languages
+Texts.languages.each do |language|
+  t = Texts.new(language)
+  puts "#{title(t)}, #{t.language}"
+  puts t.posts.hello("Ana", place: "home")
+  puts t.posts.count(1), t.posts.count(2)
+  puts t.posts.of(1, name: "Ana")
+  puts t.posts.new.title
+  puts t.blog_posts.odd
+  puts render("./texts/page", t: t, user: "<b>")
+end
+begin
+  puts Texts.new("fr").title
+rescue => e
+  puts e
+end

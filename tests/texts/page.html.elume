@@ -1,0 +1,2 @@
+<%# locals: (t: Texts, user: String) %>
+<h1 title="<%= t.posts.saved %>"><%= t.posts.hello(name: user, place: "a & b") %></h1>
