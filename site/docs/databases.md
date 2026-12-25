@@ -83,7 +83,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
-  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
+  #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
 end
 
 struct Comment
@@ -110,8 +110,30 @@ puts post.comments.count
 ```
 
 - `has_many`, `has_one` and `belongs_to` are [macros](/docs/types). `lume fmt` writes the lines with `#=>`, which say what each one adds.
-- In a loop, `post.comments` asks the database once for each post. `Post.comments_of(posts)` brings those of all with one query, as `{Int => [Comment]}` by the id of the post. It takes a condition too: `Post.comments_of(posts, "text <> $1", "")`.
+- In a loop, `post.comments` asks the database once for each post. `Post.comments_of(posts)` brings those of all with one query, as `{Int => [Comment]}` by the id of the post.
 - Without `ar.connect`, the database is the one of `DATABASE_URL`.
+
+`where`, `first` and `count` take conditions by the names of the columns, or in SQL with the values apart:
+
+```ruby
+Comment.where(post_id: [1, 2], text: "First")
+Comment.where("text like ?", "F%")
+Comment.where("text = :q or post_id = :post", q: "First", post: 1)
+```
+
+`query` makes them in parts, and does not ask the database until something needs the rows. A model can give names to its own:
+
+```ruby
+struct Comment
+  include ar.Model
+  # ...
+  def self.recent -> ar.Query[Comment]
+    Comment.query.order("id desc")
+  end
+end
+
+Comment.recent.where(post_id: 1).limit(5).each { |c| puts c.text }
+```
 
 What all your models share goes in an interface of yours that includes `ar.Model`:
 

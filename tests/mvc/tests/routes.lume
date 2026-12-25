@@ -11,7 +11,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> mvc.Many[Comment]
-  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
+  #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
 
   def validate -> mvc.Errors
     e = mvc.Errors.new

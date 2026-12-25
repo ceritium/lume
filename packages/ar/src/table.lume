@@ -2,6 +2,7 @@
 #   notes = ar.Table[Note].new(db, "notes")
 # A field `id: Int` with 0 is a row that is not saved yet. The conditions are SQL, with the
 # values apart, and can end with an order: where("user_id = $1 order by id", 3)
+require "./query"
 import sql
 
 struct Table[Record]
@@ -13,12 +14,22 @@ struct Table[Record]
     [Record].from_rows(db.query("select * from #{quoted(name)}"))
   end
 
-  def where(condition: String, *values: sql.Value) -> [Record]
-    [Record].from_rows(db.query("select * from #{quoted(name)} where #{condition}", *values))
+  def query -> Query[Record]
+    Query.new(self)
   end
 
-  def first(condition: String, *values: sql.Value) -> Record?
-    row = db.first("select * from #{quoted(name)} where #{condition}", *values)
+  def condition(text: String?, values: [sql.Value], fields: {String => Value}) -> Condition
+    condition_of(Record.name, Record.fields.keys, text, values, fields)
+  end
+
+  def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> [Record]
+    c = self.condition(condition, values, fields)
+    [Record].from_rows(db.query("select * from #{quoted(name)} where #{c.text}", *c.values))
+  end
+
+  def first(condition: String? = nil, *values: sql.Value, **fields: Value) -> Record?
+    c = self.condition(condition, values, fields)
+    row = db.first("select * from #{quoted(name)} where #{c.text}", *c.values)
     if row then Record.from_row(row) else nil end
   end
 
@@ -26,8 +37,9 @@ struct Table[Record]
     self.first("id = $1", id)
   end
 
-  def count(condition: String = "1 = 1", *values: sql.Value) -> Int
-    row = db.first("select count(*) as n from #{quoted(name)} where #{condition}", *values)
+  def count(condition: String? = nil, *values: sql.Value, **fields: Value) -> Int
+    c = self.condition(condition, values, fields)
+    row = db.first("select count(*) as n from #{quoted(name)} where #{c.text}", *c.values)
     if row then (row["n"] || "0").to_i || 0 else 0 end
   end
 

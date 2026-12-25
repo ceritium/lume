@@ -9,7 +9,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
-  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
+  #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
   has_one cover: Cover
   #=> def cover -> Cover?
 end
@@ -73,7 +73,7 @@ struct Owner
 
   has_many pets: Pet
   #=> def pets -> ar.Many[Pet]
-  #=> def self.pets_of(records: [Owner], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Pet]}
+  #=> def self.pets_of(records: [Owner]) -> {Int => [Pet]}
 end
 
 struct Pet
@@ -145,9 +145,6 @@ test "the rows of many at once" do
   end
   found = Post.comments_of(posts)
   assert posts.map { |p| (found[p.id] || []).map(&.text) } == [[], ["b1", "b2"], ["c1"]]
-  # The condition cannot reach those of others, nor put them out of their group.
-  some = Post.comments_of([posts[1]], "text = $1 or text = $2", "b2", "c1")
-  assert some.size == 1 && (some[posts[1].id] || []).map(&.text) == ["b2"]
   assert Comment.grouped_by("post_id", posts.map(&.id)) == found
   assert Post.comments_of([]).empty?
 end

@@ -30,7 +30,7 @@ def sign_up(email: String, password: String) -> User?
 end
 
 def log_in(email: String, password: String) -> User?
-  user = User.first("email = $1", email.downcase)
+  user = User.first(email: email.downcase)
   if user
     return user if crypto.password?(password, user.password)
   else
@@ -56,6 +56,6 @@ end
 def current_user(c: mvc.Context) -> User?
   token = c.session["token"]
   return nil if token == nil
-  session = Session.first("token = $1 and expires > $2", crypto.sha256(token), time.now.unix)
+  session = Session.first("token = ? and expires > ?", crypto.sha256(token), time.now.unix)
   if session then session.user else nil end
 end

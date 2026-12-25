@@ -46,13 +46,13 @@ end
 # The code that finds one. What is in another row and has a user needs both.
 def find(rows: String, type: String, owned: Bool, above: String?, id: String) -> String
   from = source(rows, type, owned, above)
-  if owned && above != nil then "#{from}.first(\"id = $1 and user_id = $2\", #{id}, user.id)" else "#{from}.find(#{id})" end
+  if owned && above != nil then "#{from}.first(id: #{id}, user_id: user.id)" else "#{from}.find(#{id})" end
 end
 
 def list(r: Resource) -> String
   above = above(r)
   from = source(r.rows, r.type, r.owned, above)
-  if r.owned && above != nil then "#{from}.where(\"user_id = $1 order by id desc\", user.id)" else "#{from}.all(order: \"id desc\")" end
+  if r.owned && above != nil then "#{from}.query.where(user_id: user.id).order(\"id desc\").to_a" else "#{from}.all(order: \"id desc\")" end
 end
 
 # The names of what it belongs to.
@@ -155,7 +155,7 @@ def with_many(source: String, type: String, r: Resource, file: String) -> String
   while method > 1 && (rest[method - 1] == "" || rest[method - 1].starts_with?("  # "))
     method -= 1
   end
-  added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> mvc.Many[#{r.type}]", "  #=> def self.#{r.rows}_of(records: [#{type}], condition: String = \"1 = 1\", *values: sql.Value) -> {Int => [#{r.type}]}"]
+  added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> mvc.Many[#{r.type}]", "  #=> def self.#{r.rows}_of(records: [#{type}]) -> {Int => [#{r.type}]}"]
   # The relations go together, after a blank line.
   last = rest[method - 1]
   added = [""] + added if !["  #=> ", "  has_many ", "  has_one ", "  belongs_to "].any? { |start| last.starts_with?(start) }

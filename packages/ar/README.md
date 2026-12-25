@@ -14,7 +14,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
-  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
+  #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
 end
 
 struct Comment
@@ -36,7 +36,8 @@ ar.migrate([
 post = Post.new(title: "Hello").save              # with its new id
 post.comments.create(Comment.new(text: "First"))  # puts post_id itself
 post.comments.count
-Post.where("title like $1 order by id", "H%")     # [Post]
+Post.where(title: "Hello")                        # [Post]
+Post.where("title like ? order by title", "H%")
 post.delete
 ```
 
@@ -45,8 +46,8 @@ post.delete
   starts. A model in another one says it with `def self.database -> sql.Db`.
 - **The table** of `BlogPost` is `blog_posts`. With another name, `def self.table_name -> String`.
 - **The type** has `all`, `find`, `first`, `where`, `count`, `create`, `transaction` and
-  `create_new`, which gives nil if a `unique` of the table refuses the row. The
-  conditions are SQL, and values go apart.
+  `create_new`, which gives nil if a `unique` of the table refuses the row. See
+  the conditions below.
 - **Each value** has `save`, which gives it back as it was saved, and `delete`. `save` writes all
   the fields, so the last one to save wins.
 - **`has_many`**, **`has_one`** and **`belongs_to`** are macros of `ar.Model`. `lume fmt` writes below
@@ -55,12 +56,48 @@ post.delete
   `def comments -> ar.Many[Comment]` with `Comment.many("author_id", id)` inside. For those of many,
   `Comment.grouped_by("author_id", ids)`.
 - **To show many posts with their comments**, `Post.comments_of(posts)` brings those of all with one
-  query, as `{Int => [Comment]}` by the id of the post. `has_many` adds it, and it takes a condition
-  too: `Post.comments_of(posts, "text <> $1", "")`. With `post.comments` in a loop, each post asks
-  the database.
-- **`ar.Many`** has `all`, `find`, `first`, `where`, `count`, `empty?`, `create`, `delete_all`,
+  query, as `{Int => [Comment]}` by the id of the post. `has_many` adds it. With `post.comments` in a
+  loop, each post asks the database.
+- **`ar.Many`** has `all`, `find`, `first`, `where`, `count`, `query`, `empty?`, `create`, `delete_all`,
   `each` and `map`, and never reaches the rows of others. Each call asks the database.
 - A list or a struct inside of another is a column of text with JSON.
+
+## Conditions
+
+```ruby
+Comment.where(approved: true, post_id: [1, 2])     # approved = true and post_id in (1, 2)
+Comment.where(note: nil)                           # note is null
+Comment.where("stars > ?", 3)
+Comment.where("name = :q or text = :q", q: "Ana")
+```
+
+`where`, `first` and `count` take them, also in `post.comments`. The names are columns if there is no
+text, and the values of the text if there is. Then it can end with an order, `"stars > ? order by id"`.
+A list goes with a name, `"id in (:ids)"`. The values never become SQL. The names of the columns are
+checked when it runs, not by the compiler. `$1` works too, as in PostgreSQL.
+
+## Queries in parts
+
+`query` does not ask the database until something needs the rows: `to_a`, `each`, `map`, `first`,
+`count`, `empty?` or `group_by`. So a model can give names to its conditions:
+
+```ruby
+struct Comment
+  include ar.Model
+  # ...
+  def self.approved -> ar.Query[Comment]
+    Comment.query.where(approved: true)
+  end
+end
+
+Comment.approved.where("stars > ?", 3).order("id desc").limit(5).each { |c| puts c.text }
+Comment.approved.where(post_id: posts.map(&.id)).group_by(&.post_id)    # {Int => [Comment]}
+post.comments.query.merge(Comment.approved)                             # the approved of a post
+```
+
+Each step gives another query, and the one before does not change. It is not a list: `to_a` gives one.
+
+## Models of your own
 
 A package with its own way to save starts from `ar.Stored`, which is `ar.Model` without `save`,
 `create` and `create_new`. That is what [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc)
