@@ -504,6 +504,27 @@ write each value: `<%= %>` is escaped as text, as an attribute, as part of an ad
 (`javascript:` goes nowhere, also in two pieces), as JSON in a `<script>` or as a colour
 or size in a `<style>`. `<%== %>` is for what already is HTML. `lume fmt` does not change templates.
 
+A folder with a JSON file for each language can be a type, whose methods are the texts:
+
+```json
+{"posts": {
+  "hello": "Hola %{name}",
+  "count": {"one": "Un artículo", "other": "%{count} artículos"}
+}}
+```
+
+```ruby
+require "../locales" as Texts
+
+t = Texts.new("es")
+t.posts.hello(name: "Ana")    # Hola Ana
+t.posts.count(3)              # 3 artículos
+Texts.languages               # ["en", "es"]
+```
+
+A text that does not exist, that a language does not have or whose values are others does not
+compile. [`packages/i18n`](packages/i18n/README.md) chooses the language of each visitor.
+
 `import cache` has counts that all the requests share: `cache.increment(req.remote_ip, 60.0) > 100`
 is whether an address made more than 100 in a minute.
 
@@ -610,6 +631,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 
 - `cli/src/syntax.rs`: lexer and parser
 - `cli/src/load.rs`: files and packages of a program
+- `cli/src/texts.rs`: the JSON files with texts in several languages
 - `cli/src/package.rs`: `lume.toml`, versions and fetching packages
 - `cli/src/check.rs`: types, value semantics, race checks, regions
 - `cli/src/codegen.rs`: Cranelift code generation, shared by JIT and binaries

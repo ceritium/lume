@@ -19,6 +19,8 @@ mod package;
 mod program;
 #[path = "../../cli/src/syntax.rs"]
 mod syntax;
+#[path = "../../cli/src/texts.rs"]
+mod texts;
 mod pulley;
 
 use std::path::Path;

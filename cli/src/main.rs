@@ -8,6 +8,7 @@ mod natives;
 mod package;
 mod program;
 mod syntax;
+mod texts;
 mod touches;
 
 use check::*;
