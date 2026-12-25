@@ -1,0 +1,94 @@
+require "./context"
+import ar
+import http
+
+# The actions of a resource. Those that a controller does not write are not found.
+interface Controller
+  def c -> Context
+
+  # What comes before each action, with its name. A response takes the place of the action.
+  def before(action: String) -> http.Response?
+    nil
+  end
+
+  def index -> http.Response
+    c.not_found
+  end
+
+  def new -> http.Response
+    c.not_found
+  end
+
+  def create -> http.Response
+    c.not_found
+  end
+
+  def show(id: Int) -> http.Response
+    c.not_found
+  end
+
+  def edit(id: Int) -> http.Response
+    c.not_found
+  end
+
+  def update(id: Int) -> http.Response
+    c.not_found
+  end
+
+  def destroy(id: Int) -> http.Response
+    c.not_found
+  end
+
+  # The response of the action that the request asks for, or nil if it is not of this resource.
+  def resources(path: String) -> http.Response?
+    r = c.router
+    return self.before("index") || self.index if r.match!("GET #{path}")
+    return self.before("create") || self.create if r.match!("POST #{path}")
+    return self.before("new") || self.new if r.match!("GET #{path}/new")
+    editing = r.match!("GET #{path}/:id/edit")
+    return nil if !editing && !r.match!("#{c.req.verb} #{path}/:id")
+    id = r.param("id").to_i
+    return nil if id == nil
+    return self.before("edit") || self.edit(id) if editing
+    case c.req.verb
+    when "GET", "HEAD" then self.before("show") || self.show(id)
+    when "PATCH" then self.before("update") || self.update(id)
+    when "DELETE" then self.before("destroy") || self.destroy(id)
+    else nil
+    end
+  end
+end
+
+# The routes of a site.
+interface Routes
+  def draw(c: Context) -> http.Response
+
+  macro resources(rows: Rows)
+    def rows(c: Context) -> http.Response?
+      Rows.new(c).resources(resource_path(Rows.name))
+    end
+
+    def self.rows_path(id: Int = 0) -> String
+      path(resource_path(Rows.name), id)
+    end
+
+    def self.new_rows_path -> String
+      "#{resource_path(Rows.name)}/new"
+    end
+
+    def self.edit_rows_path(id: Int) -> String
+      "#{resource_path(Rows.name)}/#{id}/edit"
+    end
+  end
+end
+
+# /posts for all of them, and /posts/3 for one.
+def path(rows: String, id: Int = 0) -> String
+  if id == 0 then rows else "#{rows}/#{id}" end
+end
+
+# /blog_posts for BlogPostsController
+def resource_path(controller: String) -> String
+  raise "the name of #{controller} has to end in Controller" if !controller.ends_with?("Controller")
+  "/#{ar.snake(controller[0...controller.size - 10])}"
+end

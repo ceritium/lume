@@ -1,0 +1,208 @@
+import ar
+import http
+import mvc
+import web
+
+struct Post
+  include mvc.Model
+
+  id: Int = 0
+  title: String
+
+  has_many comments: Comment
+  #=> def comments -> mvc.Many[Comment]
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.required!("title", title)
+    e
+  end
+end
+
+struct Comment
+  include mvc.Model
+
+  id: Int = 0
+  text: String
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+end
+
+struct PostsController
+  include mvc.Controller
+
+  c: mvc.Context
+
+  def before(action: String) -> http.Response?
+    return nil if ["index", "show"].include?(action) || c.session["user"] != nil
+    c.redirect("/login")
+  end
+
+  def index -> http.Response
+    c.html(Post.all.map(&.title).join(" "))
+  end
+
+  def new -> http.Response
+    c.html(render("views/post", form: mvc.form_for(c, Post.new(title: ""))))
+  end
+
+  def create -> http.Response
+    self.save(Post.new(title: ""))
+  end
+
+  def show(id: Int) -> http.Response
+    post = Post.find(id)
+    return c.not_found if post == nil
+    c.html(post.title)
+  end
+
+  def edit(id: Int) -> http.Response
+    post = Post.find(id)
+    return c.not_found if post == nil
+    c.html(render("views/post", form: mvc.form_for(c, post)))
+  end
+
+  def update(id: Int) -> http.Response
+    post = Post.find(id)
+    if post == nil then c.not_found else self.save(post) end
+  end
+
+  def destroy(id: Int) -> http.Response
+    post = Post.find(id)
+    return c.not_found if post == nil
+    post.delete
+    c.redirect(Site.posts_path, notice: "Deleted")
+  end
+
+  def save(post: Post) -> http.Response
+    form = mvc.form_for(c, post, only: ["title"])
+    saved = form.save
+    return c.html(render("views/post", form: form), 422) if saved == nil
+    c.redirect(Site.posts_path(saved.id), notice: "Saved")
+  end
+end
+
+struct CommentsController
+  include mvc.Controller
+
+  c: mvc.Context
+  post: Post
+
+  def index -> http.Response
+    c.html("#{post.title}: #{post.comments.all.map(&.text).join(" ")}")
+  end
+end
+
+struct BlogPagesController
+  include mvc.Controller
+
+  c: mvc.Context
+end
+
+struct Site
+  include mvc.Routes
+
+  resources posts: PostsController
+  #=> def posts(c: mvc.Context) -> http.Response?
+  #=> def self.posts_path(id: Int = 0) -> String
+  #=> def self.new_posts_path -> String
+  #=> def self.edit_posts_path(id: Int) -> String
+  resources blog_pages: BlogPagesController
+  #=> def blog_pages(c: mvc.Context) -> http.Response?
+  #=> def self.blog_pages_path(id: Int = 0) -> String
+  #=> def self.new_blog_pages_path -> String
+  #=> def self.edit_blog_pages_path(id: Int) -> String
+
+  def draw(c: mvc.Context) -> http.Response
+    posts(c) || blog_pages(c) || comments(c) || c.not_found
+  end
+
+  def comments(c: mvc.Context) -> http.Response?
+    post = Post.find(c.base.parent(Site.posts_path, "comments"))
+    if post then CommentsController.new(c, post).resources("#{Site.posts_path(post.id)}/comments") else nil end
+  end
+end
+
+ar.migrate(["create table posts (id #{ar.id}, title text not null)", "create table comments (id #{ar.id}, post_id bigint not null, text text not null)"])
+
+def ask(verb: String, path: String, form: {String => String} = {}, user: Bool = true, site: String = "same-origin") -> http.Response
+  app = web.app
+  session: {String => String} = {}
+  session["user"] = "1" if user
+  req = app.request(verb, path, form: form, session: session)
+  req.headers["sec-fetch-site"] = site
+  app.handle(req) { |c| Site.new.draw(mvc.context(c)) }
+end
+
+test "the functions of the routes" do
+  assert Site.posts_path == "/posts"
+  assert Site.posts_path(3) == "/posts/3"
+  assert Site.new_posts_path == "/posts/new"
+  assert Site.edit_posts_path(3) == "/posts/3/edit"
+  assert Site.blog_pages_path(1) == "/blog_pages/1"
+end
+
+test "each request goes to its action" do
+  assert ask("GET", "/posts/new").body.include?("action=\"/posts\"")
+  assert !ask("GET", "/posts/new").body.include?("_method")
+  made = ask("POST", "/posts", {"title" => "One"})
+  assert made.status == 303
+  path = made.headers["location"] || ""
+  assert path == Site.posts_path((Post.first || raise("nothing")).id)
+  assert ask("GET", path).body == "One"
+  assert ask("HEAD", path).status == 200
+  page = ask("GET", "#{path}/edit").body
+  assert page.include?("action=\"#{path}\"") && page.include?("<input type=\"hidden\" name=\"_method\" value=\"PATCH\">")
+  assert ask("POST", path, {"_method" => "PATCH", "title" => "Two"}).headers["location"] == path
+  assert ask("PATCH", path, {"title" => ""}).status == 422
+  assert ask("GET", "/posts").body == "Two"
+  assert ask("POST", path, {"_method" => "delete"}).status == 303
+  assert Post.count == 0
+end
+
+test "what is not a route" do
+  post = Post.new(title: "One")
+  post.save!
+  path = Site.posts_path(post.id)
+  ["/", "/posts/", "/posts/x", "/posts/999999", "/posts/x/edit", "#{path}/other", "/postsnew", "/blog_pages", "/blog_pages/1", "/blog_pages/new"].each do |other|
+    assert ask("GET", other).status == 404
+  end
+  assert ask("POST", path).status == 404
+  assert ask("PUT", path, {"title" => "Three"}).status == 404
+  # Only a POST can be something else, and only one of these two.
+  assert ask("GET", path, {"_method" => "DELETE"}).body == "One"
+  assert ask("POST", path, {"_method" => "GET"}).status == 404
+  assert ask("POST", path, {"_method" => "DELETE"}, site: "cross-site").status == 403
+  assert Post.count == 1
+  post.delete
+end
+
+test "what comes before an action" do
+  post = Post.new(title: "One")
+  post.save!
+  path = Site.posts_path(post.id)
+  assert ask("GET", path, user: false).status == 200
+  assert ask("GET", "/posts/new", user: false).headers["location"] == "/login"
+  assert ask("POST", path, {"_method" => "DELETE"}, user: false).headers["location"] == "/login"
+  assert Post.count == 1
+  post.delete
+end
+
+test "a resource inside of another one" do
+  post = Post.new(title: "One")
+  post.save!
+  post.comments.create(Comment.new(text: "first"))
+  assert ask("GET", "/posts/#{post.id}/comments").body == "One: first"
+  assert ask("GET", "/posts/999999/comments").status == 404
+end
+
+test "the name of a controller" do
+  message = begin
+    mvc.resource_path("Posts")
+  rescue => e
+    e
+  end
+  assert message == "the name of Posts has to end in Controller"
+end

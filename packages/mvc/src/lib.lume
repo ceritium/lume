@@ -1,4 +1,6 @@
 # Models that check themselves before they are saved, and their forms. See README.md.
+require "./context"
+require "./controller"
 require "./errors"
 require "./form"
 require "./many"

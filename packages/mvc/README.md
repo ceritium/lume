@@ -3,7 +3,7 @@
 The start of a framework for Lume in the style of Rails, on top of
 [`web`](https://github.com/ceritium/lume/tree/main/packages/web) and
 [`ar`](https://github.com/ceritium/lume/tree/main/packages/ar). For now it has models that
-check themselves before they are saved, and their forms.
+check themselves before they are saved, their forms, routes and controllers.
 
 ```ruby
 import ar
@@ -82,29 +82,27 @@ them: `post.validate.texts(words)`.
 `mvc.form_for` puts in a record what a visitor sent, and checks it with the rules of the model:
 
 ```ruby
-def new_post(c: web.Context) -> http.Response
-  c.html(render("views/new", form: mvc.form_for(c, Post.new(title: ""))))
-end
-
-def create_post(c: web.Context) -> http.Response
+def create -> http.Response
   form = mvc.form_for(c, Post.new(title: ""), only: ["title", "stars"])
   post = form.save
-  return c.html(render("views/new", form: form), 422) if post == nil
-  c.redirect("/posts/#{post.id}", notice: "Saved")
+  return c.html(render("../views/posts/form", form: form), 422) if post == nil
+  c.redirect(Site.posts_path(post.id), notice: "Saved")
 end
 ```
 
 ```erb
 <%# locals: (form: mvc.Form[Post]) %>
 <% import mvc %>
-<form method="post" action="/posts">
+<form method="post" action="<%= Site.posts_path(form.record.id) %>">
+  <%== form.method_field %>
   <%== form.field("title", "Title") %>
   <%== form.field("stars", "Stars") %>
   <button>Save</button>
 </form>
 ```
 
-To change a post, give `form_for` the one of the table instead of a new one.
+The same template is good to change a post: give `form_for` the one of the table. Then
+`form.method_field` is a hidden field that makes the form a PATCH, and in a new post it is nothing.
 
 | | |
 | --- | --- |
@@ -122,9 +120,107 @@ To change a post, give `form_for` the one of the table instead of a new one.
   shows it again as it came.
 - A field that can be nil, such as `String?`, is nil when it is empty.
 - A name that is not a field of the model stops the request with an error.
-- The problems are in the language of `words`, that of `web.app` if it is not there. With
-  [texts in several languages](https://github.com/ceritium/lume/tree/main/packages/i18n), it can be the one of the visitor:
-  `mvc.form_for(c, post, only: ["title"], words: ->(p: web.Problem) { words(t, p) })`.
+- The problems are in the language of the visitor, with the `words` of `mvc.context`.
+
+## Routes and controllers
+
+```ruby
+import http
+import mvc
+
+struct PostsController
+  include mvc.Controller
+
+  c: mvc.Context
+
+  def before(action: String) -> http.Response?
+    return nil if action == "index" || c.session["user"] != nil
+    c.redirect("/login")
+  end
+
+  def index -> http.Response
+    c.html(render("../views/posts/index", posts: Post.all))
+  end
+
+  def destroy(id: Int) -> http.Response
+    post = Post.find(id)
+    return c.not_found if post == nil
+    post.delete
+    c.redirect(Site.posts_path, notice: "Deleted")
+  end
+end
+
+struct Site
+  include mvc.Routes
+
+  resources posts: PostsController
+  #=> def posts(c: Context) -> http.Response?
+  #=> def self.posts_path(id: Int = 0) -> String
+  #=> def self.new_posts_path -> String
+  #=> def self.edit_posts_path(id: Int) -> String
+
+  def draw(c: mvc.Context) -> http.Response
+    r = c.router
+    return c.html("Hello") if r.match!("GET /")
+    posts(c) || c.not_found
+  end
+end
+```
+
+| Request | Action |
+| --- | --- |
+| `GET /posts` | `index` |
+| `GET /posts/new` | `new` |
+| `POST /posts` | `create` |
+| `GET /posts/3` | `show(id)` |
+| `GET /posts/3/edit` | `edit(id)` |
+| `PATCH /posts/3` | `update(id)` |
+| `DELETE /posts/3` | `destroy(id)` |
+
+- An action that is not in the controller is not found.
+- `before` runs before each action, with its name. If it gives a response, the action does not run.
+- The path comes from the name of the controller: `BlogPostsController` is `/blog_posts`. A wrong
+  function, such as `Site.post_path`, does not compile.
+- `draw` has to name each resource too, and its order is that of the routes.
+- Browsers only send GET and POST, so a form says the rest in a hidden field, which only counts in a
+  POST. For a button that deletes:
+
+```erb
+<form method="post" action="<%= Site.posts_path(post.id) %>">
+  <%== mvc.method_field("DELETE") %>
+  <button>Delete</button>
+</form>
+```
+
+The controller of a resource inside of another one has its parent as one more field:
+
+```ruby
+def comments(c: mvc.Context) -> http.Response?
+  post = Post.find(c.base.parent(Site.posts_path, "comments"))
+  if post then CommentsController.new(c, post).resources("#{Site.posts_path(post.id)}/comments") else nil end
+end
+```
+
+The program makes the `mvc.Context` of each request from that of `web`, which is `c.base`:
+
+```ruby
+http.serve(3000) do |req|
+  app.handle(req) { |c| Site.new.draw(mvc.context(c)) }
+end
+```
+
+It can have the language of the visitor, with the package
+[`i18n`](https://github.com/ceritium/lume/tree/main/packages/i18n). `words` writes the problems of
+the forms, and without it the function of `web.app` does:
+
+```ruby
+language = i18n.language(c.req, Texts.languages, default: "en", chosen: c.session["language"])
+t = Texts.new(language)
+Site.new.draw(mvc.context(c, language: language, words: ->(p: web.Problem) { words(t, p) }))
+```
+
+Then a function of the program, `def t(c: mvc.Context) -> Texts` with `Texts.new(c.language)`, gives
+the texts to its controllers.
 
 ## Rows
 
