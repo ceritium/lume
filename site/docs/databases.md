@@ -66,7 +66,7 @@ not today
 0
 ```
 
-One inside of another only undoes what is its own.
+One inside of another only undoes what is its own. In PostgreSQL a query that fails ends the transaction, also if you rescue its error: put it in a transaction of its own to go on with the rest.
 
 ## Models
 

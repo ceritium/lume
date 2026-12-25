@@ -486,14 +486,23 @@ impl Macro {
         let c: Vec<char> = self.src.chars().collect();
         let piece = |from: usize, to: usize| {
             let (mut out, mut at) = (String::new(), self.toks[from].start);
+            // The lines of a `<<~NAME` text come after the token.
+            let mut lines = false;
             for i in from..to {
                 let t = &self.toks[i];
                 if t.start < at {
                     continue;
                 }
-                out.extend(&c[at..t.start]);
-                at = t.end;
+                let gap: String = c[at..t.start].iter().collect();
                 let text: String = c[t.start..t.end].iter().collect();
+                if lines && gap.contains('\n') {
+                    out += &self.show_text(&gap, u, owner);
+                    lines = false;
+                } else {
+                    out += &gap;
+                }
+                lines |= text.starts_with("<<~");
+                at = t.end;
                 // The name of a method, what follows a point and `name: value` are not those of the package.
                 let own = i > 0 && (self.toks[i - 1].tok == Tok::Op(".") || self.toks[i - 1].tok == Tok::Ident("def".into()));
                 let label = self.toks.get(i + 1).is_some_and(|n| n.tok == Tok::Op(":") && !n.space);
