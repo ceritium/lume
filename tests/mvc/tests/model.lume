@@ -12,6 +12,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> mvc.Many[Comment]
+  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
   has_one cover: Cover
   #=> def cover -> Cover?
 
@@ -170,9 +171,10 @@ test "the rows of many at once" do
   ["b1", "c1", "b2"].each do |t|
     Comment.new(text: t, post_id: posts[if t[0...1] == "b" then 1 else 2 end].id).write
   end
-  found = Comment.by("post_id", posts.map(&.id))
+  found = Post.comments_of(posts)
   assert posts.map { |p| (found[p.id] || []).map(&.text) } == [[], ["b1", "b2"], ["c1"]]
-  assert Comment.by("post_id", []).empty?
+  assert Comment.by("post_id", posts.map(&.id)) == found
+  assert Post.comments_of([]).empty?
 end
 
 test "rows that cannot repeat" do

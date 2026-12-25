@@ -76,6 +76,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> mvc.Many[Comment]
+  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
 
   def validate -> mvc.Errors
     e = mvc.Errors.new
@@ -312,7 +313,7 @@ The rest is that of [`ar`](https://github.com/ceritium/lume/tree/main/packages/a
 To show many posts with their comments, one query brings those of all:
 
 ```ruby
-comments = Comment.by("post_id", posts.map(&.id))    # {Int => [Comment]}
+comments = Post.comments_of(posts)    # {Int => [Comment]}, by the id of the post
 posts.each { |post| puts "#{post.title}: #{(comments[post.id] || []).size}" }
 ```
 

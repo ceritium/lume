@@ -83,6 +83,7 @@ struct Post
 
   has_many comments: Comment
   #=> def comments -> ar.Many[Comment]
+  #=> def self.comments_of(records: [Post], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Comment]}
 end
 
 struct Comment
@@ -109,6 +110,7 @@ puts post.comments.count
 ```
 
 - `has_many`, `has_one` and `belongs_to` are [macros](/docs/types). `lume fmt` writes the lines with `#=>`, which say what each one adds.
+- In a loop, `post.comments` asks the database once for each post. `Post.comments_of(posts)` brings those of all with one query, as `{Int => [Comment]}` by the id of the post. It takes a condition too: `Post.comments_of(posts, "text <> $1", "")`.
 - Without `ar.connect`, the database is the one of `DATABASE_URL`.
 
 What all your models share goes in an interface of yours that includes `ar.Model`:

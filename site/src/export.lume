@@ -41,4 +41,5 @@ def export(site: Site, folder: String, base: String)
   to.save("404", site.missing)
   site.plain.each { |f| File.write("#{folder}#{f.path}", f.text) }
   pages.each { |p| to.save("docs/#{p.slug}", site.doc(p.slug)) }
+  to.save("docs/index", site.doc(pages[0].slug))
 end

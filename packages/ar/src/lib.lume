@@ -14,6 +14,11 @@ interface Stored
     def rows -> Many[Row]
       Row.many(key_of(Stored.name), id)
     end
+
+    # Those of many posts, by the id of each post, with one query: Post.comments_of(posts)
+    def self.rows_of(records: [Stored], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Row]}
+      Row.grouped_by(key_of(Stored.name), records.map(&.id), condition, *values)
+    end
   end
 
   # The only one, or nil: `has_one profile: Profile` in a User.
@@ -71,6 +76,27 @@ interface Stored
   # The rows whose column `key` is `id`, for a method such as `comments` of a post.
   def self.many(key: String, id: Int) -> Many[Stored]
     Many[Stored].new(Stored.table, key, id)
+  end
+
+  # The rows of many at once, by the number in the column `key`, for a function such as
+  # `comments_of` of the posts. The ids without rows are not in the result.
+  def self.grouped_by(key: String, ids: [Int], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Stored]}
+    found: {Int => [Stored]} = {}
+    return found if ids.empty?
+    column = quoted(key)
+    group: [Stored] = []
+    last = 0
+    Stored.where("(#{condition}) and #{column} in (#{ids.map(&.to_s).join(", ")}) order by #{column}, id", *values).each do |row|
+      owner = (row.to_row[key] || "").to_i || 0
+      if owner != last
+        found[last] = group if !group.empty?
+        group = []
+        last = owner
+      end
+      group.push!(row)
+    end
+    found[last] = group if !group.empty?
+    found
   end
 
   # An error undoes what the block did, with this model or with others of its database.
