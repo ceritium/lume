@@ -17,7 +17,7 @@ struct Site
     r = c.router
     return c.redirect(Site.posts_path) if r.match!("GET /")
     return speak(c, r.param("name")) if r.match!("POST /language/:name")
-    return account_routes(c) if c.base.under?("/account")
+    return AccountsController.new(c).routes if c.base.under?("/account")
     posts(c) || c.not_found
   end
 end

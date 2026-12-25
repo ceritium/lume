@@ -3,10 +3,6 @@ import i18n
 import mvc
 import web
 
-def t(c: mvc.Context) -> Texts
-  Texts.new(c.language)
-end
-
 # The context with the language of the visitor: the one that they chose, or that of the browser.
 def spoken(c: web.Context) -> mvc.Context
   language = i18n.language(c.req, Texts.languages, default: "en", chosen: c.session["language"])

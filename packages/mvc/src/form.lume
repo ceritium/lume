@@ -69,9 +69,12 @@ struct Form[Model]
   end
 end
 
-# The form of a record. `only` has the fields that the visitor can change, whose values are those
-# of the request. Without it nothing is read, to show the form for the first time.
+# That of a controller, for what is not one.
 def form_for(c: Context, record: Model, only: [String] = []) -> Form[Model]
+  fill(c, record, only)
+end
+
+def fill(c: Context, record: Model, only: [String]) -> Form[Model]
   row = record.to_row
   values: {String => String} = {}
   Model.fields.each { |name, f| values[name] = shown(f.type, row[name] || "") }

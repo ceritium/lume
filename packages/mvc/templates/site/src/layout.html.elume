@@ -1,4 +1,4 @@
-<%# locals: (c: mvc.Context, title: String) %>
+<%# locals: (c: mvc.Context, title: String, body: String) %>
 <!doctype html>
 <html lang="en">
 <head>
@@ -9,6 +9,6 @@
 </head>
 <body>
   <p class="notice"><%= c.notice || "" %></p>
-<%= yield %>
+<%== body %>
 </body>
 </html>

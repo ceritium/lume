@@ -1,4 +1,5 @@
 require "./context"
+require "./form"
 import ar
 import http
 
@@ -6,37 +7,51 @@ import http
 interface Controller
   def c -> Context
 
+  # The form of a record. `only` has the fields that the visitor can change, and without it nothing
+  # is read, to show the form for the first time.
+  def form_for(record: Model, only: [String] = []) -> Form[Model]
+    fill(c, record, only)
+  end
+
+  def redirect(path: String, notice: String? = nil, session: {String => String}? = nil) -> http.Response
+    c.redirect(path, notice: notice, session: session)
+  end
+
+  def not_found -> http.Response
+    c.not_found
+  end
+
   # What comes before each action, with its name. A response takes the place of the action.
   def before(action: String) -> http.Response?
     nil
   end
 
   def index -> http.Response
-    c.not_found
+    not_found
   end
 
   def new -> http.Response
-    c.not_found
+    not_found
   end
 
   def create -> http.Response
-    c.not_found
+    not_found
   end
 
   def show(id: Int) -> http.Response
-    c.not_found
+    not_found
   end
 
   def edit(id: Int) -> http.Response
-    c.not_found
+    not_found
   end
 
   def update(id: Int) -> http.Response
-    c.not_found
+    not_found
   end
 
   def destroy(id: Int) -> http.Response
-    c.not_found
+    not_found
   end
 
   # What is inside of the pages of one, such as /posts/3/comments, or nil if there is nothing.

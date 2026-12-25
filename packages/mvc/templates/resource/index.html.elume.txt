@@ -1,6 +1,5 @@
-<%# locals: (c: mvc.ContextLOCALS, ROWS: [TYPE]) %>
+<%# locals: (ROWS: [TYPE]LOCALS) %>
 IMPORT
-<%= render "../layout", c: c, title: "TITLES" do %>
 <h1>TITLES</h1>
 <ul>
   <% ROWS.each do |ROW| %>
@@ -9,4 +8,3 @@ IMPORT
 </ul>
 <p><a href="<%= NEW %>">New</a></p>
 BACK
-<% end %>

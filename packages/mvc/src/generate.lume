@@ -43,18 +43,20 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.2\"\nmvc = \"0.1\"\nweb = \"0.3\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.2\"\nmvc = \"0.2\"\nweb = \"0.3\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [
     "README.md",
     "public/style.css",
     "src/app.lume",
+    "src/application.lume",
     "src/console.lume",
     "src/main.lume",
     "src/migrations.lume",
     "src/routes.lume",
-    "src/home.html.elume",
+    "src/home/controller.lume",
+    "src/home/index.html.elume",
     "src/layout.html.elume",
     "tests/app.lume",
     "tests/support/ask.lume",
@@ -67,7 +69,7 @@ end
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
   # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["answer", "app", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "path", "r", "range", "render", "resource", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
+  raise "#{name} cannot be the name of a resource" if ["answer", "app", "application", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "not_found", "path", "r", "range", "render", "resource", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
   owned = false
   parent: Parent? = nil
   found: [Field] = []
@@ -88,6 +90,8 @@ def parse_resource(name: String, fields: [String]) -> Resource
     else
       raise "a resource can belong to one other, not to several" if parent != nil
       raise "#{name} cannot belong to itself" if parts[0] == name
+      # Its controller would have it as a field, which hides the method.
+      raise "nothing can belong to a page, because the controllers have a method with that name" if parts[0] == "page"
       parent = read_parent(parts[0], parts[1])
     end
   end
@@ -242,7 +246,7 @@ def accounts_routes(source: String) -> String
   lines = with_require(source, "./accounts/controller").split("\n")
   at = last_route(lines)
   added = [
-    "    return account_routes(c) if c.base.under?(\"/account\")",
+    "    return AccountsController.new(c).routes if c.base.under?(\"/account\")",
     "    user = current_user(c)",
     "    # From here on, only for those who logged in.",
     "    return c.redirect(\"/account/login\") if user == nil",

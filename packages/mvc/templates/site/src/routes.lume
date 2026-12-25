@@ -1,3 +1,4 @@
+require "./home/controller"
 import http
 import mvc
 
@@ -6,7 +7,7 @@ struct Site
 
   def draw(c: mvc.Context) -> http.Response
     r = c.router
-    return c.html(render("home", c: c)) if r.match!("GET /")
+    return HomeController.new(c).index if r.match!("GET /")
     c.not_found
   end
 end

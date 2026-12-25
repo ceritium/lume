@@ -1,0 +1,12 @@
+import http
+import mvc
+
+# What all the controllers have.
+interface Application
+  include mvc.Controller
+
+  # A page inside of the layout, which gets from here what it needs.
+  def page(body: String, title: String = "NAME", status: Int = 200) -> http.Response
+    c.html(render("layout", c: c, title: title, body: body), status)
+  end
+end

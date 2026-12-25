@@ -1,0 +1,23 @@
+require "./models/user"
+require "./texts"
+import http
+import mvc
+
+# What all the controllers have.
+interface Application
+  include mvc.Controller
+
+  # The texts in the language of the visitor.
+  def t -> Texts
+    Texts.new(c.language)
+  end
+
+  def author? -> Bool
+    current_user(c) != nil
+  end
+
+  # A page inside of the layout, which gets from here what it needs.
+  def page(body: String, title: String? = nil, status: Int = 200) -> http.Response
+    c.html(render("layout", c: c, t: t, title: title || t.title, body: body), status)
+  end
+end

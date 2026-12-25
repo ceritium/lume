@@ -1,5 +1,4 @@
-<%# locals: (c: mvc.Context, t: Texts, form: web.Form, new: Bool, first: Bool) %>
-<%= render "../layout", c: c, t: t, title: if new then t.account.create else t.account.log_in end do %>
+<%# locals: (t: Texts, form: web.Form, new: Bool, first: Bool) %>
 <h1><%= if new then t.account.create else t.account.log_in end %></h1>
 <form method="post">
   <p><label><%= t.account.email %> <input type="email" name="email" autocomplete="email" value="<%= form.value("email") %>"></label> <span class="problem"><%= form.error("email") %></span></p>
@@ -7,4 +6,3 @@
   <button><%= if new then t.save else t.account.log_in end %></button>
 </form>
 <% if first && !new %><p><a href="/account/new"><%= t.account.create %></a></p><% end %>
-<% end %>

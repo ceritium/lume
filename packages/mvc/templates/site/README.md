@@ -12,6 +12,7 @@ A site in [Lume](https://github.com/ceritium/lume), with its package [mvc](https
 | `src/routes.lume` | Which address does what |
 | `src/notes` | Of each resource, such as notes: its `controller.lume`, with what each address answers, and its pages |
 | `src/layout.html.elume` | What all the pages have |
+| `src/application.lume` | What all the controllers have, such as `page`, which puts the layout |
 | `src/models` | The rows of each table: `Note.all`, `note.save`, `note.comments` |
 | `src/migrations.lume` | The tables |
 | `src/app.lume` | The database and the settings |

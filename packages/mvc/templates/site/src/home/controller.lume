@@ -1,0 +1,13 @@
+require "../application"
+import http
+import mvc
+
+struct HomeController
+  include Application
+
+  c: mvc.Context
+
+  def index -> http.Response
+    page(render("index"))
+  end
+end
