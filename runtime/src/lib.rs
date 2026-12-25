@@ -596,8 +596,18 @@ pub fn in_turns(ctx: &mut Ctx, n: i64, single: bool, keep: bool, mut task: impl 
     0
 }
 
+/// glibc raises this limit when a large block is freed, and then every thread keeps for
+/// itself the memory of the arenas that end. Setting it, even to its first value, stops that.
+fn give_memory_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+}
+
 /// Runs `f` on a thread with a large stack so deep recursion is usable.
 pub fn with_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    give_memory_back();
     std::thread::scope(|s| {
         std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn_scoped(s, f).unwrap().join().unwrap()
     })
@@ -618,4 +628,25 @@ pub fn run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
 #[no_mangle]
 pub extern "C" fn rt_run_main(entry: unsafe extern "C" fn(*mut Ctx) -> i64) -> i32 {
     run_main(entry)
+}
+
+#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
+mod tests {
+    use super::*;
+    /// The second one would come from the heap of the thread, which does not shrink.
+    #[test]
+    fn large_chunks_go_back() {
+        with_big_stack(|| {
+            let mapped = || unsafe { libc::mallinfo2().hblkhd };
+            let chunk = || {
+                let mut ctx = Ctx::new();
+                ctx.alloc(20 * 1024 * 1024);
+                ctx
+            };
+            drop(chunk());
+            let ctx = chunk();
+            assert!(mapped() >= 20 * 1024 * 1024);
+            drop(ctx);
+        });
+    }
 }
