@@ -1,0 +1,14 @@
+<%# locals: (c: mvc.Context, form: web.Form, new: Bool) %>
+<%= render "../layout", c: c, title: if new then "New account" else "Log in" end do %>
+<h1><%= if new then "New account" else "Log in" end %></h1>
+<form method="post">
+  <p><label>Email <input type="email" name="email" autocomplete="email" value="<%= form.value("email") %>"></label> <span class="problem"><%= form.error("email") %></span></p>
+  <p><label>Password <input type="password" name="password" autocomplete="<%= if new then "new-password" else "current-password" end %>"></label> <span class="problem"><%= form.error("password") %></span></p>
+  <button><%= if new then "Create it" else "Log in" end %></button>
+</form>
+<% if new %>
+  <p><a href="/account/login">I have an account</a></p>
+<% else %>
+  <p><a href="/account/new">Create an account</a></p>
+<% end %>
+<% end %>

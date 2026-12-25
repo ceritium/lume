@@ -1,0 +1,8 @@
+require "./app"
+import http
+
+port = (env("PORT") || "3000").to_i || raise("PORT has to be a number")
+app = open_app(database)
+http.serve(port) do |req|
+  http.logged(req) { answer(app, req) }
+end

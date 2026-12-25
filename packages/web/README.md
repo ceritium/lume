@@ -4,13 +4,15 @@ A small web framework for Lume, in the style of Sinatra: routes that are read fr
 bottom, templates, and what every site ends up writing.
 
 ```sh
-lume exec web new blog      # a new site
-lume add web                # in a project that exists
+lume add web
 ```
 
 [`examples/notes`](https://github.com/ceritium/lume/tree/main/examples/notes) is a whole
-program with it. It is as experimental as [Lume](https://github.com/ceritium/lume). Up to 0.2.0
+program with it. For a new site with models and controllers, see
+[`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc), which uses this one and has a
+generator. It is as experimental as [Lume](https://github.com/ceritium/lume). Up to 0.2.0
 its versions are in https://github.com/ceritium/lume-web, and `lume update web` brings the new ones.
+Up to 0.2 it had `web new` and `web generate`, which are now those of `mvc`.
 
 ## A program
 
@@ -38,56 +40,6 @@ http.serve(3000) do |req|
   http.logged(req) { app.handle(req) { |c| routes(c) } }
 end
 ```
-
-## Resources
-
-In the folder of a site, this adds a table with pages to list, show, create, edit and delete
-its rows, and a test:
-
-```sh
-lume exec web generate note title:String text:Text
-```
-
-The types are `String`, `Text` for a long one, `Int`, `Float` and `Bool`. It creates
-`src/models/note.lume`, `src/routes/notes.lume`, `src/views/notes` and `tests/notes.lume`, and
-adds the table to `src/migrations.lume` and a line to `src/routes.lume`. From then on it is
-your code.
-
-**Anybody can use those pages** until the site has accounts:
-
-```sh
-lume exec web generate accounts
-```
-
-It adds pages to create an account, log in and log out, and asks for one in every resource,
-also in those that come later. In `src/routes.lume` it is a line, and what goes before it
-stays open to everybody:
-
-```ruby
-return account_routes(c) if c.under?("/account")
-user = current_user(c)
-# From here on, only for those who logged in.
-return c.redirect("/account/login") if user == nil
-return note_routes(c) if c.under?("/notes")
-```
-
-With accounts, rows can belong to a user, who is the only one that sees them. And they can
-belong to another resource, whose page has a link to them:
-
-```sh
-lume exec web generate note title:String text:Text user:User
-lume exec web generate comment text:Text note:Note
-```
-
-The comments of a note are in `/notes/3/comments`, and only who can see the note arrives to
-them, because its routes are the ones that give way to those of the comments. They can go
-on: `reply text:Text comment:Comment`. Deleting a note deletes what belongs to it.
-
-Each address can try to log in 10 times every 3 minutes, and the same to create accounts.
-
-Sessions are rows of a table, so logging out ends them also for who copied the cookie. Not
-there yet: a page for a forgotten password. Anybody can
-create an account: without the two routes of `/account/new`, nobody can.
 
 ## The context
 

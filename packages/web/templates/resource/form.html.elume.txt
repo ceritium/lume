@@ -1,9 +1,0 @@
-<%# locals: (c: web.ContextLOCALS, id: Int, form: web.Form) %>
-<%= render "../layout", c: c, title: "TITLE" do %>
-<h1>TITLE</h1>
-<form method="post" action="PATH<%= if id == 0 then "" else "/#{id}" end %>">
-INPUTS
-  <button>Save</button>
-</form>
-<p><a href="PATH">All</a></p>
-<% end %>

@@ -1,0 +1,15 @@
+<%# locals: (c: mvc.Context, t: Texts, posts: [Post], comments: {Int => [Comment]}) %>
+<%= render "../layout", c: c, t: t, title: t.title do %>
+<h1><%= t.title %></h1>
+<% if posts.empty? %><p><%= t.posts.none %></p><% end %>
+<ul>
+  <% posts.each do |post| %>
+    <li>
+      <a href="<%= Site.posts_path(post.id) %>"><%= post.title %></a>
+      <% if post.status == Status.Draft %>(<%= t.posts.draft %>)<% end %>
+      <small><%= t.comments.count((comments[post.id] || []).size) %></small>
+    </li>
+  <% end %>
+</ul>
+<% if c.session["token"] %><p><a href="<%= Site.new_posts_path %>"><%= t.posts.new %></a></p><% end %>
+<% end %>

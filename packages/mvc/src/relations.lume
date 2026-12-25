@@ -1,0 +1,188 @@
+# What a resource belongs to: a user, who is the only one that sees it, or another resource,
+# in whose pages it is.
+
+struct Parent
+  row: String
+  rows: String
+  type: String
+  owned: Bool
+  # What it belongs to itself, if anything.
+  above: String?
+end
+
+# As its controller says, in what it has besides `c`.
+def read_parent(row: String, type: String) -> Parent
+  file = "src/controllers/#{plural(row)}.lume"
+  raise "there is no #{file}: generate #{row} before what belongs to it" if !File.exists?(file)
+  lines = File.read(file).split("\n")
+  start = lines.index("struct #{controller(plural(row))}") || raise("#{file} has no struct #{controller(plural(row))}")
+  names: [String] = []
+  lines.drop(start + 1).each do |line|
+    break if line == "end" || line.starts_with?("  def ")
+    parts = line.strip.split(": ")
+    names.push!(parts[0]) if parts.size == 2 && !parts[0].include?(" ")
+  end
+  Parent.new(row, plural(row), type, names.include?("user"), names.find { |n| !["c", "user", "path"].include?(n) })
+end
+
+def controller(rows: String) -> String
+  "#{camel(rows)}Controller"
+end
+
+# The addresses of a resource: those of Site, or inside of `path` if they are in the pages of another one.
+def with_paths(text: String, rows: String, nested: Bool) -> String
+  if nested
+    text.replace("ALL", "path").replace("NEW", "\"\#{path}/new\"").replace("EDIT(ROW.id)", "\"\#{path}/\#{ROW.id}/edit\"").replace("ONE(", "mvc.path(path, ")
+  else
+    text.replace("ALL", "Site.#{rows}_path").replace("NEW", "Site.new_#{rows}_path").replace("EDIT(", "Site.edit_#{rows}_path(").replace("ONE(", "Site.#{rows}_path(")
+  end
+end
+
+# Where a request finds its rows: Note, user.notes or note.comments.
+def source(rows: String, type: String, owned: Bool, above: String?) -> String
+  if above then "#{above}.#{rows}" elsif owned then "user.#{rows}" else type end
+end
+
+# The code that finds one. What is in another row and has a user needs both.
+def find(rows: String, type: String, owned: Bool, above: String?, id: String) -> String
+  from = source(rows, type, owned, above)
+  if owned && above != nil then "#{from}.first(\"id = $1 and user_id = $2\", #{id}, user.id)" else "#{from}.find(#{id})" end
+end
+
+def list(r: Resource) -> String
+  above = above(r)
+  from = source(r.rows, r.type, r.owned, above)
+  if r.owned && above != nil then "#{from}.where(\"user_id = $1 order by id desc\", user.id)" else "#{from}.all(order: \"id desc\")" end
+end
+
+# The names of what it belongs to.
+def owners(r: Resource) -> [String]
+  names: [String] = []
+  names.push!("user") if r.owned
+  parent = r.parent
+  names.push!(parent.row) if parent
+  names
+end
+
+def above(r: Resource) -> String?
+  parent = r.parent
+  if parent then parent.row else nil end
+end
+
+# The controller of the parent has a method for what is inside of one, with a line for each child.
+def with_child(source: String, r: Resource, p: Parent, file: String) -> String
+  lines = with_require(source, "./#{r.rows}").split("\n")
+  heading = "  def inside(id: Int) -> http.Response?"
+  if !lines.include?(heading)
+    # Before the end of the struct, which is the last one of the file.
+    ending = lines.size - 1
+    while ending > 0 && lines[ending] != "end"
+      ending -= 1
+    end
+    raise "#{file} has no struct" if ending == 0
+    method = [
+      "",
+      "  # The pages inside of those of a #{p.row}.",
+      heading,
+      "    #{p.row} = #{find(p.rows, p.type, p.owned, p.above, "id")}",
+      "    return nil if #{p.row} == nil",
+      "    nil",
+      "  end",
+    ]
+    lines = [lines.take(ending), method, lines.drop(ending)].flatten
+  end
+  start = lines.index(heading) || 0
+  length = lines.drop(start).index("  end") || raise("#{file}: `inside` has no end")
+  at = start + length - 1
+  raise "#{file}: `inside` has to end with a line `    nil`, to add this one before it" if lines[at] != "    nil"
+  added: [String] = []
+  if r.owned && !p.owned && !lines.take(at).drop(start).include?("    user = current_user(c)")
+    added = ["    user = current_user(c)", "    return nil if user == nil"]
+  end
+  one = if p.above then "\#{path}/\#{id}" else "\#{Site.#{p.rows}_path(id)}" end
+  added.push!("    #{r.rows} = \"#{one}/#{r.rows}\"")
+  added.push!("    return #{controller(r.rows)}.new(c, #{if r.owned then "user, " else "" end}#{p.row}, #{r.rows}).resources(#{r.rows}) if c.base.under?(#{r.rows})")
+  [lines.take(at), added, lines.drop(at)].flatten.join("\n")
+end
+
+# The page of the parent has a link to them.
+def child_link(source: String, r: Resource, p: Parent) -> String
+  one = with_paths("ONE(#{p.row}.id)", p.rows, p.above != nil)
+  form = "<form method=\"post\" action=\"<%= #{one} %>\">"
+  changed(source, form, "<p><a href=\"<%= #{one} %>/#{r.rows}\">#{title(r.rows)}</a></p>\n#{form}", "src/views/#{p.rows}/show.html.elume")
+end
+
+# ---- for the test ----
+
+# Creates the rows that the first one of a child needs, all of them with the id 1.
+def samples(p: Parent) -> [String]
+  above = p.above
+  rows = ["#{p.type}.new(#{model_values(p).join(", ")}).save"]
+  if above then samples(read_parent(above, camel(above))) + rows else rows end
+end
+
+# Those that have no value of their own.
+def model_values(p: Parent) -> [String]
+  file = "src/models/#{p.row}.lume"
+  lines = File.read(file).split("\n")
+  start = lines.index("struct #{p.type}") || raise("#{file} has no struct #{p.type}")
+  values: [String] = []
+  lines.drop(start + 1).each do |line|
+    text = line.strip
+    parts = text.split(": ")
+    break if line == "end" || text.starts_with?("def ")
+    next if parts.size != 2 || text.starts_with?("#") || text.include?(" = ")
+    if text.starts_with?("belongs_to ")
+      values.push!("#{parts[0].split(" ")[1]}_id: 1")
+    elsif !parts[0].include?(" ")
+      values.push!("#{parts[0]}: #{sample(parts[1], file)}")
+    end
+  end
+  values
+end
+
+# The struct of the parent has a method that gives them.
+def with_many(source: String, type: String, r: Resource, file: String) -> String
+  lines = source.split("\n")
+  start = lines.index("struct #{type}") || raise("#{file} has no struct #{type}")
+  rest = lines.drop(start)
+  ending = rest.index("end") || raise("#{file}: the struct #{type} has no end")
+  # What the struct has of its own would hide the relation.
+  same = rest.take(ending).find { |line| ["  #{r.rows}:", "  def #{r.rows} ", "  def #{r.rows}("].any? { |own| "#{line} ".starts_with?(own) } }
+  raise "#{file} already has `#{same.strip}`, and #{type} needs that name for its #{r.type} rows: change one of them" if same
+  method = rest.find_index { |line| line.starts_with?("  def ") } || ending
+  # Without the blank line and the comments that go with the method.
+  while method > 1 && (rest[method - 1] == "" || rest[method - 1].starts_with?("  # "))
+    method -= 1
+  end
+  added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> mvc.Many[#{r.type}]"]
+  # The relations go together, after a blank line.
+  last = rest[method - 1]
+  added = [""] + added if !["  #=> ", "  has_many ", "  has_one ", "  belongs_to "].any? { |start| last.starts_with?(start) }
+  needs = lines.index("require \"./#{r.row}\"")
+  first: [String] = []
+  first.push!("require \"./#{r.row}\"") if needs == nil
+  [first, lines.take(start), rest.take(method), added, rest.drop(method)].flatten.join("\n")
+end
+
+def sample(type: String, file: String) -> String
+  return "nil" if type.ends_with?("?")
+  case type
+  when "Int" then "1"
+  when "Float" then "1.0"
+  when "Bool" then "true"
+  when "String" then "\"milk\""
+  else raise "#{file}: there is no example of #{type} for the test"
+  end
+end
+
+# Where the test finds the rows, with all of its parents being the first one.
+def test_path(rows: String, above: String?) -> String
+  return "/#{rows}" if above == nil
+  p = read_parent(above, camel(above))
+  "#{test_path(p.rows, p.above)}/1/#{rows}"
+end
+
+def camel(name: String) -> String
+  name.split("_").map { |w| capital(w) }.join("")
+end

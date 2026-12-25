@@ -1,0 +1,12 @@
+<%# locals: (c: mvc.Context, t: Texts, form: mvc.Form[Post]) %>
+<%= render "../layout", c: c, t: t, title: t.posts.new do %>
+<form method="post" action="<%= Site.posts_path(form.record.id) %>">
+  <%== form.method_field %>
+  <%== form.field("title", t.posts.title) %>
+  <%== form.area("text", t.posts.text) %>
+  <%== form.select("status", t.posts.status, {"Draft" => t.posts.draft, "Public" => t.posts.public}) %>
+  <%== form.field("open", t.posts.open) %>
+  <button><%= t.save %></button>
+</form>
+<p><a href="<%= Site.posts_path(form.record.id) %>"><%= t.back %></a></p>
+<% end %>

@@ -1,0 +1,30 @@
+require "../models/comment"
+import http
+import mvc
+
+# Those of a post, which are in its page.
+struct CommentsController
+  include mvc.Controller
+
+  c: mvc.Context
+  post: Post
+
+  def before(action: String) -> http.Response?
+    return nil if action != "destroy" || current_user(c)
+    c.redirect("/account/login")
+  end
+
+  def create -> http.Response
+    return c.not_found if !post.open
+    form = mvc.form_for(c, Comment.new(post_id: post.id), only: ["name", "text"])
+    return post_page(c, post, form, 422) if form.save == nil
+    c.redirect(Site.posts_path(post.id), notice: t(c).saved)
+  end
+
+  def destroy(id: Int) -> http.Response
+    comment = post.comments.find(id)
+    return c.not_found if comment == nil
+    comment.delete
+    c.redirect(Site.posts_path(post.id), notice: t(c).deleted)
+  end
+end

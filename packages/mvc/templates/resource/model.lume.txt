@@ -1,0 +1,10 @@
+REQUIRESimport ar
+import mvc
+
+struct TYPE
+  include mvc.Model
+
+  id: Int = 0
+FIELDS
+RULES
+end

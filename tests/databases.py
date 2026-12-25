@@ -109,20 +109,24 @@ try:
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", f"test{i}"], check=True)
             check(command, f"postgres://lume@/test{i}?host={tmp}")
         # The tables and models of packages/ar and packages/mvc, which their own tests try with SQLite.
-        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 8), ("tests/mvc", "model", 10), ("tests/mvc", "form", 7), ("tests/mvc", "routes", 6)):
+        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 8), ("tests/mvc", "model", 10), ("tests/mvc", "form", 7), ("tests/mvc", "routes", 7), ("examples/blog", "blog", 5)):
             db = f"{os.path.basename(package)}_{name}"
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", db], check=True)
             address = f"postgres://lume@/{db}?host={tmp}"
             tests = subprocess.run([LUME, "test", f"tests/{name}.lume"], cwd=f"../{package}", env=dict(os.environ, DATABASE_URL=address, TEST_DATABASE=address), capture_output=True, text=True)
             if tests.returncode or f"{passed} passed" not in tests.stdout:
                 sys.exit(f"{package} with PostgreSQL: {tests.stdout}{tests.stderr}")
-        # And a site that packages/web generates.
-        web = os.path.abspath("../packages/web")
+        # And a site that packages/mvc generates. Its command runs without its packages, which are not needed for that.
+        packages = os.path.abspath("../packages")
+        shutil.copytree(f"{packages}/mvc", f"{tmp}/mvc")
+        with open(f"{tmp}/mvc/lume.toml", "w") as f:
+            f.write('[package]\nname = "mvc"\nversion = "0.1.0"\n')
         for args in (["new", "site"], ["generate", "note", "title:String", "text:Text", "order:Int", "price:Float", "done:Bool"], ["generate", "accounts"], ["generate", "task", "name:String", "user:User"], ["generate", "step", "name:String", "done:Bool", "task:Task"]):
-            subprocess.run([LUME, "run", f"{web}/src/main.lume", *args], cwd=tmp if args[0] == "new" else f"{tmp}/site", check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([LUME, "run", f"{tmp}/mvc/src/main.lume", *args], cwd=tmp if args[0] == "new" else f"{tmp}/site", check=True, stdout=subprocess.DEVNULL)
         for name in ("notes", "accounts", "tasks", "steps"):
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", name], check=True)
-        for name, change in (("lume.toml", lambda t: t[:t.index("ar = ")] + f'ar = {{ path = "{os.path.dirname(web)}/ar" }}\nweb = {{ path = "{web}" }}\n'), *((f"tests/{db}.lume", lambda t, db=db: t.replace("sqlite::memory:", f"postgres://lume@/{db}?host={tmp}")) for db in ("notes", "accounts", "tasks", "steps"))):
+        paths = "".join(f'{p} = {{ path = "{packages}/{p}" }}\n' for p in ("ar", "mvc", "web"))
+        for name, change in (("lume.toml", lambda t: t[:t.index("ar = ")] + paths), *((f"tests/{db}.lume", lambda t, db=db: t.replace("sqlite::memory:", f"postgres://lume@/{db}?host={tmp}")) for db in ("notes", "accounts", "tasks", "steps"))):
             with open(f"{tmp}/site/{name}") as f:
                 text = change(f.read())
             with open(f"{tmp}/site/{name}", "w") as f:

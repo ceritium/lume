@@ -43,7 +43,7 @@ lume publish               # pushes a tag with its version
 A package can bring a command too, which is its `src/main.lume`:
 
 ```sh
-lume exec web new blog
+lume exec mvc new blog
 ```
 
 In a project that uses the package, it is the command of that same version. Anywhere else, of the newest one.

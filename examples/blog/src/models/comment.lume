@@ -1,0 +1,22 @@
+require "./post"
+import ar
+import mvc
+
+struct Comment
+  include mvc.Model
+
+  id: Int = 0
+  name: String = ""
+  text: String = ""
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.required!("name", name, max: 60)
+    e.required!("text", text, max: 2000)
+    e
+  end
+end

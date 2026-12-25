@@ -1,0 +1,24 @@
+<%# locals: (c: mvc.Context, t: Texts, title: String) %>
+<!doctype html>
+<html lang="<%= c.language %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title><%= title %></title>
+  <link rel="stylesheet" href="<%= c.asset("style.css") %>">
+</head>
+<body>
+  <nav>
+    <a href="<%= Site.posts_path %>"><%= t.title %></a>
+    <form method="post" action="/language/en"><button>English</button></form>
+    <form method="post" action="/language/es"><button>Español</button></form>
+    <% if c.session["token"] %>
+      <form method="post" action="/account/logout"><button><%= t.account.log_out %></button></form>
+    <% else %>
+      <a href="/account/login"><%= t.account.log_in %></a>
+    <% end %>
+  </nav>
+  <p class="notice"><%= c.notice || "" %></p>
+<%= yield %>
+</body>
+</html>

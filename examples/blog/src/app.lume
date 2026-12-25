@@ -1,0 +1,20 @@
+require "./migrations"
+require "./routes"
+import ar
+import http
+import web
+
+def database -> String
+  env("DATABASE_URL") || "sqlite:blog.db"
+end
+
+def open_app(database: String) -> web.App
+  ar.connect(database)
+  ar.migrate(migrations)
+  web.app(assets: http.embed("../public"), secret: env("SECRET"), https: env("HTTPS") != nil)
+end
+
+# The response to each request, in the language of the visitor.
+def answer(app: web.App, req: http.Request) -> http.Response
+  app.handle(req) { |c| Site.new.draw(spoken(c)) }
+end

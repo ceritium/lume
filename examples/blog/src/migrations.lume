@@ -1,0 +1,40 @@
+import ar
+
+# Each one runs once, in this order: add yours at the end, and do not change those that ran.
+def migrations -> [String]
+  [
+    <<~SQL,
+      create table "posts" (
+        id #{ar.id},
+        "title" text not null,
+        "text" text not null,
+        "status" text not null,
+        "open" boolean not null
+      )
+    SQL
+    <<~SQL,
+      create table users (
+        id #{ar.id},
+        email text not null unique,
+        password text not null
+      )
+    SQL
+    <<~SQL,
+      create table sessions (
+        id #{ar.id},
+        user_id bigint not null references users (id) on delete cascade,
+        token text not null unique,
+        expires bigint not null
+      )
+    SQL
+    <<~SQL,
+      create table "comments" (
+        id #{ar.id},
+        post_id bigint not null references "posts" (id) on delete cascade,
+        "name" text not null,
+        "text" text not null
+      );
+      create index comments_post on "comments" (post_id)
+    SQL
+  ]
+end

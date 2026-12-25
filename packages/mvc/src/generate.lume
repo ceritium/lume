@@ -1,0 +1,342 @@
+require "./relations"
+import http
+
+struct Field
+  name: String
+  # String, Text, Int, Float or Bool. A Text is a String that can be long.
+  type: String
+end
+
+struct Resource
+  # As in blog_post, blog_posts and BlogPost.
+  row: String
+  rows: String
+  type: String
+  fields: [Field]
+  # Whether each user only sees their own.
+  owned: Bool
+  parent: Parent?
+end
+
+def templates -> http.Assets
+  http.embed("../templates")
+end
+
+def template(path: String) -> String
+  templates.read(path) || raise("the template #{path} is missing")
+end
+
+def name?(text: String) -> Bool
+  letters = "abcdefghijklmnopqrstuvwxyz"
+  !text.empty? && letters.include?(text[0...1]) && text.size <= 60 && text.chars.all? { |c| "#{letters}0123456789_".include?(c) }
+end
+
+def write_files(folder: String, files: {String => String})
+  files.each do |path, text|
+    parts = "#{folder}/#{path}".split("/")
+    File.mkdir(parts.take(parts.size - 1).join("/"))
+    File.write("#{folder}/#{path}", text)
+  end
+end
+
+# ---- a site ----
+
+def new_site(name: String) -> {String => String}
+  files = {
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.2\"\nmvc = \"0.1\"\nweb = \"0.3\"\n",
+    ".gitignore" => "/build\n*.db\n*.db-*\n",
+  }
+  [
+    "README.md",
+    "public/style.css",
+    "src/app.lume",
+    "src/console.lume",
+    "src/main.lume",
+    "src/migrations.lume",
+    "src/routes.lume",
+    "src/views/home.html.elume",
+    "src/views/layout.html.elume",
+    "tests/app.lume",
+    "tests/support/ask.lume",
+  ].each { |path| files[path] = template("site/#{path}").replace("NAME", name) }
+  files
+end
+
+# ---- a resource ----
+
+def parse_resource(name: String, fields: [String]) -> Resource
+  check_word(name)
+  # The code that is generated uses these names.
+  raise "#{name} cannot be the name of a resource" if ["answer", "app", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "float", "form", "good", "http", "id", "index", "inside", "int", "mvc", "new", "path", "r", "range", "render", "resource", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
+  owned = false
+  parent: Parent? = nil
+  found: [Field] = []
+  fields.each do |field|
+    parts = field.split(":")
+    raise "'#{field}' has to be a name and a type, such as title:String" if parts.size != 2
+    check_word(parts[0])
+    raise "a table already has an id" if parts[0] == "id"
+    raise "e cannot be the name of a field, because the rules of the model use it" if parts[0] == "e"
+    raise "#{parts[0]} cannot be the name of a field, because all the models have a method with that name" if ["save", "delete", "to_row", "errors", "validate", "write"].include?(parts[0])
+    if ["String", "Text", "Int", "Float", "Bool"].include?(parts[1])
+      found.push!(Field.new(parts[0], parts[1]))
+    elsif parts[1] != camel(parts[0])
+      raise "#{parts[1]} is not String, Text, Int, Float or Bool, nor another resource, such as note:Note"
+    elsif parts[1] == "User"
+      raise "there are no users yet: lume exec mvc generate accounts" if !File.exists?("src/models/user.lume")
+      owned = true
+    else
+      raise "a resource can belong to one other, not to several" if parent != nil
+      raise "#{name} cannot belong to itself" if parts[0] == name
+      parent = read_parent(parts[0], parts[1])
+    end
+  end
+  raise "it needs a field of its own, such as title:String" if found.empty?
+  r = Resource.new(name, plural(name), camel(name), found, owned, parent)
+  names = owners(r).map { |o| "#{o}_id" } + found.map(&.name)
+  repeated = names.find { |n| names.select { |m| m == n }.size > 1 }
+  raise "the field #{repeated} is repeated" if repeated
+  owner = owners(r).find { |o| found.any? { |f| f.name == o } }
+  raise "the field #{owner} has the name of what #{name} belongs to" if owner
+  r
+end
+
+def check_word(name: String)
+  raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name) || name.ends_with?("_") || name.include?("__")
+  words = "def end struct if elsif else unless while do return true false spawn parallel and or not then nil enum case when begin rescue break next self yield import require"
+  raise "'#{name}' is a word of the language" if words.split(" ").include?(name)
+end
+
+def plural(name: String) -> String
+  return "#{name[0...-1]}ies" if name.ends_with?("y") && !["ay", "ey", "oy", "uy"].any? { |end_| name.ends_with?(end_) }
+  if ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } then "#{name}es" else "#{name}s" end
+end
+
+def capital(word: String) -> String
+  if word.empty? then "" else word[0...1].upcase + word[1..-1] end
+end
+
+# blog_posts as "Blog posts"
+def title(name: String) -> String
+  capital(name.replace("_", " "))
+end
+
+def new_resource(r: Resource) -> {String => String}
+  {
+    "src/models/#{r.row}.lume" => filled("model.lume", r),
+    "src/controllers/#{r.rows}.lume" => filled("controller.lume", r),
+    "src/views/#{r.rows}/index.html.elume" => filled("index.html.elume", r),
+    "src/views/#{r.rows}/show.html.elume" => filled("show.html.elume", r),
+    "src/views/#{r.rows}/form.html.elume" => filled("form.html.elume", r),
+    "tests/#{r.rows}.lume" => filled("test.lume", r),
+  }
+end
+
+def no_lines -> [String]
+  []
+end
+
+def filled(name: String, r: Resource) -> String
+  above = above(r)
+  owners = owners(r)
+  text = template("resource/#{name}.txt")
+  if name == "test.lume"
+    text = test_lines(text, r).replace("PATH", test_path(r.rows, above))
+  end
+  if name.ends_with?(".elume")
+    text = text.replace("BACK\n", if above then "<p><a href=\"<%= mvc.above(path) %>\">#{title(above)}</a></p>\n" else "" end)
+  end
+  text = text.replace("REQUIRES", owners.map { |o| "require \"./#{o}\"\n" }.join(""))
+  has = owners.map { |o| "  #{o}: #{camel(o)}\n" } + if above then ["  # Where these pages are: they are inside of those of a #{above}.\n  path: String\n"] else no_lines end
+  text = text.replace("HAS\n", has.join("")).replace("CONTROLLER", controller(r.rows))
+  text = text.replace("BLANK", (r.fields.map { |f| "#{f.name}: #{empty(f)}" } + owners.map { |o| "#{o}_id: #{o}.id" }).join(", "))
+  text = text.replace("NAMES", r.fields.map { |f| "\"#{f.name}\"" }.join(", "))
+  text = with_paths(text, r.rows, above != nil)
+  if name.ends_with?(".elume")
+    calls = text.split("\n").drop(1).any? { |line| line.include?("mvc.") }
+    text = text.replace("IMPORT\n", if calls then "<% import mvc %>\n" else "" end)
+  end
+  text = text.replace("VIEW", if above then ", path: path" else "" end).replace("LOCALS", if above then ", path: String" else "" end)
+  text = text.replace("FIND", find(r.rows, r.type, r.owned, above, "id")).replace("LIST", list(r))
+  fields = r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }
+  relations = owners.flat_map { |o| ["  belongs_to #{o}: #{camel(o)}", "  #=> #{o}_id: Int = 0", "  #=> def #{o} -> #{camel(o)}?"] }
+  text = text.replace("FIELDS", (if relations.empty? then fields else fields + [""] + relations end).join("\n"))
+  text = text.replace("RULES\n", rules(r.fields))
+  text = text.replace("INPUTS", r.fields.map { |f| input(f) }.join("\n"))
+  text = text.replace("SHOW", r.fields.map { |f| "<p#{if f.type == "Text" then " class=\"text\"" else "" end}>#{title(f.name)}: <%= #{r.row}.#{f.name} %></p>" }.join("\n"))
+  text = text.replace("FIRST", r.fields[0].name).replace("TITLES", title(r.rows)).replace("TITLE", title(r.row))
+  text.replace("ROWS", r.rows).replace("ROW", r.row).replace("TYPE", r.type)
+end
+
+# The lines of the test that depend on the fields and on what it belongs to.
+def test_lines(source: String, r: Resource) -> String
+  boxes = r.fields.any? { |f| f.type == "Bool" }
+  parent = r.parent
+  before: [String] = []
+  # The first user has the id 1, and the rows of the test are theirs.
+  before.push!("visitor(app)") if File.exists?("src/models/user.lume")
+  before = before + samples(parent) if parent
+  others = [
+    "  eva = start_session(User.new(email: \"eva@example.com\", password: \"\").save || raise(\"there is no user\"))",
+    "  assert answer(app, app.request(\"GET\", \"PATH/1\", session: eva)).status == 404",
+    "  assert answer(app, app.request(\"POST\", \"PATH/1\", form: {\"_method\" => \"DELETE\"}, session: eva)).status == 404",
+  ].join("\n") + "\n"
+  text = source.replace("SENT", r.fields.map { |f| "\"#{f.name}\" => \"#{example(f)}\"" }.join(", "))
+  text = text.replace("BEFORE\n", before.map { |l| "#{l}\n" }.join(""))
+  text = text.replace("WRONG\n", if r.fields.all? { |f| f.type == "Bool" } then "" else "  assert ask(app, \"POST\", \"PATH\").status == 422\n" end)
+  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, \"GET\", \"PATH/new\").body.include?(\" checked\")\n" else "" end)
+  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, \"GET\", \"PATH/1/edit\").body.include?(\" checked\")\n" else "" end)
+  back = if parent then "  assert ask(app, \"GET\", \"PATH\").body.include?(\"href=\\\"#{test_path(parent.rows, parent.above)}/1\\\"\")\n" else "" end
+  text = text.replace("ABOVE\n", back)
+  text.replace("OTHERS\n", if r.owned then others else "" end)
+end
+
+# The checks of the model. A Bool has nothing to check.
+def rules(fields: [Field]) -> String
+  lines = fields.flat_map do |f|
+    case f.type
+    when "String" then ["    e.required!(\"#{f.name}\", #{f.name})"]
+    when "Text" then ["    e.required!(\"#{f.name}\", #{f.name}, max: 100_000)"]
+    else no_lines
+    end
+  end
+  return "" if lines.empty?
+  (["", "  def validate -> mvc.Errors", "    e = mvc.Errors.new"] + lines + ["    e", "  end", ""]).join("\n")
+end
+
+# The value of a field in a new one, before anybody writes in it.
+def empty(f: Field) -> String
+  case f.type
+  when "String", "Text" then "\"\""
+  when "Int" then "0"
+  when "Float" then "0.0"
+  else "false"
+  end
+end
+
+def example(f: Field) -> String
+  case f.type
+  when "String", "Text" then "milk"
+  when "Bool" then "on"
+  else "3"
+  end
+end
+
+def input(f: Field) -> String
+  "  <%== form.#{if f.type == "Text" then "area" else "field" end}(\"#{f.name}\", \"#{title(f.name)}\") %>"
+end
+
+# ---- accounts ----
+
+def new_accounts -> {String => String}
+  {
+    "src/models/user.lume" => template("accounts/user.lume.txt"),
+    "src/controllers/accounts.lume" => template("accounts/controller.lume.txt"),
+    "src/views/accounts/form.html.elume" => template("accounts/form.html.elume.txt"),
+    "tests/accounts.lume" => template("accounts/test.lume.txt"),
+  }
+end
+
+# Before the resources, so that all of them need an account.
+def accounts_routes(source: String) -> String
+  lines = with_require(source, "./controllers/accounts").split("\n")
+  at = last_route(lines)
+  added = [
+    "    return account_routes(c) if c.base.under?(\"/account\")",
+    "    user = current_user(c)",
+    "    # From here on, only for those who logged in.",
+    "    return c.redirect(\"/account/login\") if user == nil",
+  ]
+  [lines.take(at), added, lines.drop(at)].flatten.join("\n")
+end
+
+def accounts_layout(source: String) -> String
+  changed(source, "<body>\n", <<~HTML, "src/views/layout.html.elume")
+    <body>
+      <% if c.session["token"] %>
+        <form method="post" action="/account/logout"><button>Log out</button></form>
+      <% else %>
+        <p><a href="/account/login">Log in</a></p>
+      <% end %>
+  HTML
+end
+
+def accounts_visitor(source: String) -> String
+  changed(source, "def visitor(app: web.App) -> {String => String}\n  {}\n", <<~CODE, "tests/support/ask.lume")
+    def visitor(app: web.App) -> {String => String}
+      email = "visitor@example.com"
+      user = User.first("email = $1", email) || User.new(email: email, password: "").save || raise("there is no user")
+      start_session(user)
+  CODE
+end
+
+# ---- changes in files that exist ----
+
+def changed(source: String, old: String, new: String, file: String) -> String
+  raise "#{file} is not as it was created: it needs these lines, to change them:\n#{old}" if !source.include?(old)
+  source.replace(old, new)
+end
+
+def with_require(source: String, path: String) -> String
+  lines = source.split("\n")
+  last = 0
+  lines.each_with_index { |line, i| last = i + 1 if line.starts_with?("require ") }
+  [lines.take(last), ["require \"#{path}\""], lines.drop(last)].flatten.join("\n")
+end
+
+# The line that tries each resource: posts(c) || pages(c) || c.not_found
+def last_route(lines: [String]) -> Int
+  lines.find_index { |line| line == "    c.not_found" || line.starts_with?("    ") && line.ends_with?(" || c.not_found") } ||
+    raise("src/routes.lume has to end `draw` with a line `    c.not_found`, to add the resources before it")
+end
+
+# One more resource in the site: the macro with its routes, and its place in `draw`.
+def with_resource(source: String, r: Resource) -> String
+  macro_ = if r.owned then "paths" else "resources" end
+  adds = [
+    "  #{macro_} #{r.rows}: #{controller(r.rows)}",
+    "  #=> def self.#{r.rows}_path(id: Int = 0) -> String",
+    "  #=> def self.new_#{r.rows}_path -> String",
+    "  #=> def self.edit_#{r.rows}_path(id: Int) -> String",
+  ]
+  adds = adds.take(1) + ["  #=> def #{r.rows}(c: mvc.Context) -> http.Response?"] + adds.drop(1) if !r.owned
+  call = if r.owned then "#{controller(r.rows)}.new(c, user).resources(Site.#{r.rows}_path)" else "#{r.rows}(c)" end
+  lines = with_require(source, "./controllers/#{r.rows}").split("\n")
+  at = last_route(lines)
+  line = lines[at].replace("c.not_found", "#{call} || c.not_found")
+  start = lines.index("  include mvc.Routes") || raise("src/routes.lume has no line `  include mvc.Routes`")
+  # After the ones that there are.
+  place = start + 1
+  lines.each_with_index { |l, i| place = i + 1 if ["  resources ", "  paths ", "  #=> "].any? { |s| l.starts_with?(s) } }
+  adds = [""] + adds if place == start + 1
+  [lines.take(place), adds, lines.take(at).drop(place), [line], lines.drop(at + 1)].flatten.join("\n")
+end
+
+def with_migration(source: String, step: String) -> String
+  lines = source.split("\n")
+  ending = lines.index("  ]") || raise("src/migrations.lume has to end its list with a line `  ]`, to add this one before it")
+  [lines.take(ending), step.split("\n").select { |line| !line.empty? }, lines.drop(ending)].flatten.join("\n")
+end
+
+def table(r: Resource) -> String
+  owners = owners(r).map { |o| "        #{o}_id bigint not null references \"#{plural(o)}\" (id) on delete cascade" }
+  columns = (owners + r.fields.map { |f| "        \"#{f.name}\" #{column(f)} not null" }).join(",\n")
+  indexes = owners(r).map { |o| ";\n      create index #{r.rows}_#{o} on \"#{r.rows}\" (#{o}_id)" }.join("")
+  <<~STEP
+        <<~SQL,
+          create table "#{r.rows}" (
+            id \#{ar.id},
+    #{columns}
+          )#{indexes}
+        SQL
+  STEP
+end
+
+def column(f: Field) -> String
+  case f.type
+  when "String", "Text" then "text"
+  when "Int" then "bigint"
+  when "Float" then "double precision"
+  else "boolean"
+  end
+end

@@ -1,0 +1,65 @@
+require "./support/ask"
+
+app = open_app(env("TEST_DATABASE") || "sqlite::memory:")
+owner = {"email" => "ana@example.com", "password" => "12345678"}
+post = {"title" => "First", "text" => "Hello\n<b>", "status" => "Public", "open" => "on"}
+
+def author -> {String => String}
+  start_session(User.first || raise("there is no author"))
+end
+
+test "there is one author" do
+  assert ask(app, "GET", "/account/login").body.include?("/account/new")
+  assert ask(app, "POST", "/account/new", owner).status == 303
+  assert ask(app, "GET", "/account/new").status == 404
+  assert ask(app, "POST", "/account/new", {"email" => "eva@example.com", "password" => "12345678"}).status == 404
+  assert ask(app, "POST", "/account/login", owner).status == 303
+  assert ask(app, "POST", "/account/login", {"email" => "ana@example.com", "password" => "87654321"}).status == 422
+end
+
+test "only the author writes" do
+  assert ask(app, "GET", "/posts/new").headers["location"] == "/account/login"
+  assert ask(app, "POST", "/posts", post).headers["location"] == "/account/login"
+  assert Post.count == 0
+  assert ask(app, "GET", "/posts/new", session: author).body.include?("type=\"checkbox\" checked")
+  assert ask(app, "POST", "/posts", post, author).headers["location"] == "/posts/1"
+  assert ask(app, "GET", "/posts/1").body.include?("Hello\n&lt;b&gt;")
+  wrong = ask(app, "POST", "/posts/1", {"_method" => "PATCH", "text" => "x", "status" => "Other"}, author)
+  assert wrong.status == 422
+  assert wrong.body.include?("is missing") && wrong.body.include?("is not one of the options")
+end
+
+test "a draft" do
+  ask(app, "POST", "/posts", post.merge({"title" => "Second", "status" => "Draft"}), author)
+  assert ask(app, "GET", "/posts/2").status == 404
+  assert ask(app, "POST", "/posts/2/comments", {"name" => "Eva", "text" => "Hi"}).status == 404
+  assert !ask(app, "GET", "/posts").body.include?("Second")
+  assert ask(app, "GET", "/posts", session: author).body.include?("Second")
+  assert ask(app, "GET", "/posts/2", session: author).status == 200
+end
+
+test "comments" do
+  assert ask(app, "POST", "/posts/1/comments", {"name" => "Eva"}).status == 422
+  assert ask(app, "POST", "/posts/1/comments", {"name" => "Eva", "text" => "Hi", "post_id" => "2"}).status == 303
+  assert ask(app, "GET", "/posts/1").body.include?("Eva")
+  assert ask(app, "GET", "/posts").body.include?("One comment")
+  assert ask(app, "POST", "/posts/1/comments/1", {"_method" => "DELETE"}).headers["location"] == "/account/login"
+  assert Comment.count == 1
+  assert ask(app, "POST", "/posts/1/comments/1", {"_method" => "DELETE"}, author).status == 303
+  assert Comment.count == 0
+  closed = post
+  closed.delete!("open")
+  closed["_method"] = "PATCH"
+  assert ask(app, "POST", "/posts/1", closed, author).status == 303
+  assert ask(app, "POST", "/posts/1/comments", {"name" => "Eva", "text" => "Hi"}).status == 404
+end
+
+test "the language of the visitor" do
+  spanish = app.request("GET", "/posts")
+  spanish.headers["accept-language"] = "es-MX,en;q=0.5"
+  assert answer(app, spanish).body.include?("0 comentarios")
+  assert ask(app, "GET", "/posts", session: {"language" => "es"}).body.include?("<html lang=\"es\">")
+  assert ask(app, "POST", "/posts/1", {"_method" => "PATCH"}, author.merge({"language" => "es"})).body.include?("falta")
+  assert ask(app, "POST", "/language/es", session: author).status == 303
+  assert ask(app, "POST", "/language/fr").status == 404
+end

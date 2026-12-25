@@ -1,0 +1,9 @@
+body { max-width: 32rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+input, button { font: inherit; padding: .4rem .6rem; margin: .2rem 0; }
+li form { display: inline; }
+.notice { color: #1e7d46; }
+.problem { color: #c0392b; }
+.text { white-space: pre-line; }
+label { display: block; }
+textarea { font: inherit; width: 100%; min-height: 8rem; }
+nav { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }

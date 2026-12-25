@@ -474,7 +474,8 @@ return http.ask_password("Admin") if !req.login?("admin", password)
 Every request has its own arena. `examples/web` is a guestbook with a form that
 uses a database. [`packages/web`](packages/web/README.md) is a small framework on top of
 this, with sessions, forms and protection from other sites, and `examples/notes` uses it
-for accounts with passwords and a JSON API. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
+for accounts with passwords and a JSON API. [`packages/mvc`](packages/mvc/README.md) is one in the
+style of Rails, and `examples/blog` a blog in two languages with it. `cli/std/sql.lume` and `cli/std/http.lume` have the types and functions of these packages. The server has no
 TLS: to be on the internet it needs a proxy in front.
 
 ## Templates
@@ -545,7 +546,7 @@ feed.all("media:content").map { |image| image.attributes["url"] || "" }
 lume new shop && cd shop
 lume add words                  # by its name in the index
 lume add greet --git https://github.com/you/greet
-lume exec web new blog          # runs the command that a package brings
+lume exec mvc new blog          # runs the command that a package brings
 lume run
 lume test
 lume build                      # creates build/shop
@@ -576,7 +577,7 @@ that need a newer one than yours are left out.
 
 A package can also bring a command, which is its `src/main.lume`. `lume exec NAME` runs it
 in the version that the project uses, or the newest one outside of a project that has it.
-`lume exec web new blog` creates a site that already works, and in it `lume exec web
+`lume exec mvc new blog` creates a site that already works, and in it `lume exec mvc
 generate note title:String text:Text` adds a table with its pages and its test.
 
 `lume console` in a project starts with `src/console.lume`, if there is one.

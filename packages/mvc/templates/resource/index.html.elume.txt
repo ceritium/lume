@@ -1,0 +1,12 @@
+<%# locals: (c: mvc.ContextLOCALS, ROWS: [TYPE]) %>
+IMPORT
+<%= render "../layout", c: c, title: "TITLES" do %>
+<h1>TITLES</h1>
+<ul>
+  <% ROWS.each do |ROW| %>
+    <li><a href="<%= ONE(ROW.id) %>"><%= ROW.FIRST %></a></li>
+  <% end %>
+</ul>
+<p><a href="<%= NEW %>">New</a></p>
+BACK
+<% end %>

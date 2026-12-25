@@ -1,0 +1,89 @@
+# The command of the framework: lume exec mvc new blog
+require "./generate"
+
+def command(arguments: [String])
+  case arguments.first || ""
+  when "new"
+    raise "usage: lume exec mvc new NAME" if arguments.size != 2
+    name = arguments[1]
+    raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name)
+    raise "#{name} already exists" if File.exists?(name)
+    write_files(name, new_site(name))
+    puts "Created #{name}. Next: cd #{name} && lume run"
+  when "generate"
+    raise "usage: lume exec mvc generate note title:String text:Text" if arguments.size < 3 && arguments.drop(1) != ["accounts"]
+    raise "run it in the folder of a site, which has src/routes.lume" if !File.exists?("src/routes.lume")
+    if arguments[1] == "accounts" then add_accounts else add_resource(parse_resource(arguments[1], arguments.drop(2))) end
+  else
+    puts "lume exec mvc new NAME                           creates a site"
+    puts "lume exec mvc generate NAME FIELD:TYPE...        adds a table and its pages to it"
+    puts "                                                 types: String, Text, Int, Float and Bool,"
+    puts "                                                 user:User for rows that only their user sees,"
+    puts "                                                 or note:Note for those that belong to a note"
+    puts "lume exec mvc generate accounts                  adds users, who log in to use the rest"
+  end
+end
+
+# The files and what changes in others, all ready before the first one is written.
+def add(files: {String => String}, changes: {String => String})
+  files.each { |path, text| raise "#{path} already exists" if File.exists?(path) }
+  write_files(".", files)
+  write_files(".", changes)
+  files.merge(changes).each { |path, text| puts "  #{path}" }
+end
+
+# Sites from before it existed do not have it.
+def helper -> String
+  path = "tests/support/ask.lume"
+  if File.exists?(path) then File.read(path) else template("site/#{path}") end
+end
+
+def add_resource(r: Resource)
+  changes = {
+    "src/migrations.lume" => with_migration(File.read("src/migrations.lume"), table(r)),
+    "tests/support/ask.lume" => helper,
+  }
+  parent = r.parent
+  if r.owned
+    changes["src/models/user.lume"] = with_many(File.read("src/models/user.lume"), "User", r, "src/models/user.lume")
+  end
+  if parent
+    model = "src/models/#{parent.row}.lume"
+    changes[model] = with_many(File.read(model), parent.type, r, model)
+    file = "src/controllers/#{parent.rows}.lume"
+    page = "src/views/#{parent.rows}/show.html.elume"
+    changes[file] = with_child(File.read(file), r, parent, file)
+    changes[page] = child_link(File.read(page), r, parent)
+  else
+    changes["src/routes.lume"] = with_resource(File.read("src/routes.lume"), r)
+  end
+  add(new_resource(r), changes)
+  puts "Next: lume run, and #{if parent then "the page of a #{parent.row}" else "http://localhost:3000/#{r.rows}" end}"
+  if r.owned
+    puts "Each user only sees their own."
+  elsif parent
+    puts "Whoever sees a #{parent.row} sees and changes them too."
+  elsif File.exists?("src/controllers/accounts.lume")
+    puts "Everybody with an account sees and changes the same rows."
+  else
+    puts "Anybody can open and change these pages. To ask for an account: lume exec mvc generate accounts"
+  end
+end
+
+def add_accounts
+  raise "this site already has src/models/user.lume" if File.exists?("src/models/user.lume")
+  add(new_accounts, {
+    "src/routes.lume" => accounts_routes(File.read("src/routes.lume")),
+    "src/migrations.lume" => with_migration(File.read("src/migrations.lume"), template("accounts/tables.txt")),
+    "src/views/layout.html.elume" => accounts_layout(File.read("src/views/layout.html.elume")),
+    "tests/support/ask.lume" => accounts_visitor(helper),
+  })
+  puts "Next: lume run, and http://localhost:3000/account/new"
+  puts "The resources now ask for an account, and anybody can create one."
+end
+
+begin
+  command(arguments)
+rescue => e
+  abort(e)
+end

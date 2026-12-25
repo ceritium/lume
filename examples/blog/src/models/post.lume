@@ -1,0 +1,29 @@
+require "./comment"
+import ar
+import mvc
+
+enum Status
+  Draft
+  Public
+end
+
+struct Post
+  include mvc.Model
+
+  id: Int = 0
+  title: String = ""
+  text: String = ""
+  status: Status = Status.Draft
+  # Whether people can comment.
+  open: Bool = true
+
+  has_many comments: Comment
+  #=> def comments -> mvc.Many[Comment]
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.required!("title", title, max: 100)
+    e.required!("text", text, max: 100_000)
+    e
+  end
+end

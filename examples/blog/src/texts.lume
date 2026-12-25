@@ -1,0 +1,27 @@
+require "../locales" as Texts
+import i18n
+import mvc
+import web
+
+def t(c: mvc.Context) -> Texts
+  Texts.new(c.language)
+end
+
+# The context with the language of the visitor: the one that they chose, or that of the browser.
+def spoken(c: web.Context) -> mvc.Context
+  language = i18n.language(c.req, Texts.languages, default: "en", chosen: c.session["language"])
+  texts = Texts.new(language)
+  mvc.context(c, language: language, words: ->(p: web.Problem) { problem(texts, p) })
+end
+
+def problem(t: Texts, p: web.Problem) -> String
+  case p
+  when Missing then t.problems.missing
+  when Short(min) then t.problems.short(min: min.to_s)
+  when Long(max) then t.problems.long(max: max.to_s)
+  when NotNumber then t.problems.number
+  when Small(min) then t.problems.small(min: min.to_s)
+  when Large(max) then t.problems.large(max: max.to_s)
+  when NotOption then t.problems.option
+  end
+end
