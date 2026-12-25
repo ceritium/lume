@@ -1,43 +1,49 @@
+require "../application"
 require "../models/user"
-require "../texts"
 import http
 import mvc
 import web
 
 # Only the author has an account, which is the first one that somebody creates.
-def account_routes(c: mvc.Context) -> http.Response
-  r = c.router
-  return c.not_found if c.base.under?("/account/new") && User.count > 0
-  return account_page(c, c.form, false) if r.match!("GET /account/login")
-  return account_page(c, c.form, true) if r.match!("GET /account/new")
-  return enter(c, false) if r.match!("POST /account/login")
-  return enter(c, true) if r.match!("POST /account/new")
-  return leave(c) if r.match!("POST /account/logout")
-  c.not_found
-end
+struct AccountsController
+  include Application
 
-def account_page(c: mvc.Context, form: web.Form, new: Bool, status: Int = 200) -> http.Response
-  c.html(render("form", c: c, t: t(c), form: form, new: new, first: User.count == 0), status)
-end
+  c: mvc.Context
 
-# With a new account or with one that exists.
-def enter(c: mvc.Context, new: Bool) -> http.Response
-  # Enough for anybody, and too few to guess a password.
-  return c.redirect(c.req.path, notice: t(c).account.later) if c.base.limited?(to: 10, within: 3 * 60)
-  form = c.form
-  email = form.text!("email")
-  form.wrong!("email", t(c).account.not_email) if !email.include?("@")
-  password = form.password!("password")
-  return account_page(c, form, new, 422) if !form.ok?
-  user = if new then sign_up(email, password) else log_in(email, password) end
-  return c.redirect("/", notice: t(c).account.hello(email: user.email), session: c.session.merge(start_session(user))) if user
-  form.wrong!("email", t(c).account.wrong)
-  account_page(c, form, new, 422)
-end
+  def routes -> http.Response
+    return not_found if c.base.under?("/account/new") && User.count > 0
+    r = c.router
+    return form(c.form, false) if r.match!("GET /account/login")
+    return form(c.form, true) if r.match!("GET /account/new")
+    return enter(false) if r.match!("POST /account/login")
+    return enter(true) if r.match!("POST /account/new")
+    return leave if r.match!("POST /account/logout")
+    not_found
+  end
 
-def leave(c: mvc.Context) -> http.Response
-  end_session(c)
-  session = c.session
-  session.delete!("token")
-  c.redirect("/", session: session)
+  def form(form: web.Form, new: Bool, status: Int = 200) -> http.Response
+    page(render("form", t: t, form: form, new: new, first: User.count == 0), title: if new then t.account.create else t.account.log_in end, status: status)
+  end
+
+  # With a new account or with one that exists.
+  def enter(new: Bool) -> http.Response
+    # Enough for anybody, and too few to guess a password.
+    return redirect(c.req.path, notice: t.account.later) if c.base.limited?(to: 10, within: 3 * 60)
+    sent = c.form
+    email = sent.text!("email")
+    sent.wrong!("email", t.account.not_email) if !email.include?("@")
+    password = sent.password!("password")
+    return form(sent, new, 422) if !sent.ok?
+    user = if new then sign_up(email, password) else log_in(email, password) end
+    return redirect("/", notice: t.account.hello(email: user.email), session: c.session.merge(start_session(user))) if user
+    sent.wrong!("email", t.account.wrong)
+    form(sent, new, 422)
+  end
+
+  def leave -> http.Response
+    end_session(c)
+    session = c.session
+    session.delete!("token")
+    redirect("/", session: session)
+  end
 end

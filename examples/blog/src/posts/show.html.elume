@@ -1,6 +1,5 @@
-<%# locals: (c: mvc.Context, t: Texts, post: Post, comments: [Comment], form: mvc.Form[Comment], author: Bool) %>
+<%# locals: (t: Texts, post: Post, comments: [Comment], form: mvc.Form[Comment], author: Bool) %>
 <% import mvc %>
-<%= render "../layout", c: c, t: t, title: post.title do %>
 <h1><%= post.title %></h1>
 <p class="text"><%= post.text %></p>
 <% if author %>
@@ -31,5 +30,4 @@
     <%== form.area("text", t.comments.text) %>
     <button><%= t.comments.send %></button>
   </form>
-<% end %>
 <% end %>

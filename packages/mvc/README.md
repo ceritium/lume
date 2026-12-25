@@ -28,7 +28,7 @@ its pages, and adds the table to `src/migrations.lume` and the resource to `src/
 then on it is your code.
 
 The pages are next to their controller because `render` looks from the folder of the file that calls
-it: `render("index", c: c, notes: Note.all)`.
+it: `render("index", notes: Note.all)`.
 
 **Anybody can use those pages** until the site has accounts:
 
@@ -137,14 +137,20 @@ them: `post.validate.texts(words)`.
 
 ## Forms
 
-`mvc.form_for` puts in a record what a visitor sent, and checks it with the rules of the model:
+The `form_for` of a controller has a record, what a visitor sent for it and what is wrong with it.
+Without `only` it reads nothing, to show the form for the first time. With it, it puts in the record
+what the visitor sent and checks it with the rules of the model:
 
 ```ruby
+def new -> http.Response
+  page(render("form", form: form_for(Post.new(title: ""))))
+end
+
 def create -> http.Response
-  form = mvc.form_for(c, Post.new(title: ""), only: ["title", "stars"])
+  form = form_for(Post.new(title: ""), only: ["title", "stars"])
   post = form.save
-  return c.html(render("form", form: form), 422) if post == nil
-  c.redirect(Site.posts_path(post.id), notice: "Saved")
+  return page(render("form", form: form), status: 422) if post == nil
+  redirect(Site.posts_path(post.id), notice: "Saved")
 end
 ```
 
@@ -178,6 +184,7 @@ The same template is good to change a post: give `form_for` the one of the table
 - A field that can be nil, such as `String?`, is nil when it is empty.
 - A name that is not a field of the model stops the request with an error.
 - The problems are in the language of the visitor, with the `words` of `mvc.context`.
+- Outside of a controller it is `mvc.form_for(c, post)`.
 
 ## Routes and controllers
 
@@ -185,25 +192,35 @@ The same template is good to change a post: give `form_for` the one of the table
 import http
 import mvc
 
-struct PostsController
+# What all the controllers have.
+interface Application
   include mvc.Controller
+
+  # A page inside of the layout, which gets from here what it needs.
+  def page(body: String, title: String = "Blog", status: Int = 200) -> http.Response
+    c.html(render("layout", c: c, title: title, body: body), status)
+  end
+end
+
+struct PostsController
+  include Application
 
   c: mvc.Context
 
   def before(action: String) -> http.Response?
     return nil if action == "index" || c.session["user"] != nil
-    c.redirect("/login")
+    redirect("/login")
   end
 
   def index -> http.Response
-    c.html(render("index", posts: Post.all))
+    page(render("index", posts: Post.all), title: "Posts")
   end
 
   def destroy(id: Int) -> http.Response
     post = Post.find(id)
-    return c.not_found if post == nil
+    return not_found if post == nil
     post.delete
-    c.redirect(Site.posts_path, notice: "Deleted")
+    redirect(Site.posts_path, notice: "Deleted")
   end
 end
 
@@ -234,6 +251,8 @@ end
 | `PATCH /posts/3` | `update(id)` |
 | `DELETE /posts/3` | `destroy(id)` |
 
+- `mvc.Controller` has `c`, `form_for`, `redirect` and `not_found`. `page` is of the site, in
+  `src/application.lume`: the pages do not know about the layout, and only it needs `c`.
 - An action that is not in the controller is not found.
 - `before` runs before each action, with its name. If it gives a response, the action does not run.
 - The path comes from the name of the controller: `BlogPostsController` is `/blog_posts`. A wrong
@@ -282,8 +301,8 @@ t = Texts.new(language)
 Site.new.draw(mvc.context(c, language: language, words: ->(p: web.Problem) { words(t, p) }))
 ```
 
-Then a function of the program, `def t(c: mvc.Context) -> Texts` with `Texts.new(c.language)`, gives
-the texts to its controllers.
+Then a method of `Application`, `def t -> Texts` with `Texts.new(c.language)`, gives the texts to the
+controllers.
 
 ## Rows
 

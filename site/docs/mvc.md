@@ -14,6 +14,7 @@ lume run          # http://localhost:3000
 | `src/routes.lume` | Which address does what |
 | `src/models` | The rows of each table, and what is valid in them |
 | `src/layout.html.elume` | What all the pages have |
+| `src/application.lume` | What all the controllers have |
 | `src/migrations.lume` | The tables |
 | `src/app.lume` | The database and the settings |
 | `src/console.lume` | What `lume console` starts with |
@@ -95,19 +96,30 @@ A controller has a method for each action, with the names of Rails: `index`, `ne
 
 ```ruby
 struct PostsController
-  include mvc.Controller
+  include Application
 
   c: mvc.Context
 
   def index -> http.Response
-    c.html(render("index", c: c, posts: Post.all))
+    page(render("index", posts: Post.all), title: "Posts")
   end
 
-  def create -> http.Response
-    form = mvc.form_for(c, Post.new(title: ""), only: ["title", "stars"])
-    post = form.save
-    return c.html(render("form", c: c, form: form), 422) if post == nil
-    c.redirect(Site.posts_path(post.id), notice: "Saved")
+  def show(id: Int) -> http.Response
+    post = Post.find(id)
+    return not_found if post == nil
+    page(render("show", post: post), title: post.title)
+  end
+end
+```
+
+`c` has the request, the session and the rest of what an action needs. `page` puts a page inside of the layout. It is in `src/application.lume`, which is of your site, so you decide what the layout gets and the title of the pages without one:
+
+```ruby
+interface Application
+  include mvc.Controller
+
+  def page(body: String, title: String = "Blog", status: Int = 200) -> http.Response
+    c.html(render("layout", c: c, title: title, body: body), status)
   end
 end
 ```
@@ -116,7 +128,29 @@ end
 
 ## Forms
 
+A form has a record, what the visitor wrote and what is wrong with it. These are the actions of a new post:
+
+```ruby
+def new -> http.Response
+  page(render("form", form: form_for(Post.new(title: ""))))
+end
+
+def create -> http.Response
+  form = form_for(Post.new(title: ""), only: ["title", "stars"])
+  post = form.save
+  return page(render("form", form: form), status: 422) if post == nil
+  redirect(Site.posts_path(post.id), notice: "Saved")
+end
+```
+
+- Without `only`, `form_for` shows the record as it is.
+- With it, `form_for` reads those fields from the request, and checks them with the rules of the model. The rest of what a visitor sends does nothing.
+- `save` gives nil if something is wrong, and the page shows the form again with what they wrote. After that line, the compiler knows that there is a post.
+
+And this is the page, `src/posts/form.html.elume`:
+
 ```erb
+<%# locals: (form: mvc.Form[Post]) %>
 <form method="post" action="<%= Site.posts_path(form.record.id) %>">
   <%== form.method_field %>
   <%== form.field("title", "Title") %>
@@ -125,6 +159,16 @@ end
 </form>
 ```
 
-Each field has its label, what the visitor wrote and what is wrong with it. `only` has what a visitor can change: the rest of what they send does nothing.
+Each field has its label, its value and its error, and its type comes from the model. The same page is good to change a post:
+
+```ruby
+def edit(id: Int) -> http.Response
+  post = Post.find(id)
+  return not_found if post == nil
+  page(render("form", form: form_for(post)))
+end
+```
+
+Then the form goes to the address of that post, and `method_field` makes it a PATCH, which is the action `update`.
 
 [`examples/blog`](https://github.com/ceritium/lume/tree/main/examples/blog) is a whole site with it: a blog in two languages, with drafts and comments. The [README of the package](https://github.com/ceritium/lume/tree/main/packages/mvc) has all the details.

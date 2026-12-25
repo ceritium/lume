@@ -1,5 +1,4 @@
-<%# locals: (c: mvc.Context, t: Texts, posts: [Post], comments: {Int => [Comment]}) %>
-<%= render "../layout", c: c, t: t, title: t.title do %>
+<%# locals: (t: Texts, posts: [Post], comments: {Int => [Comment]}, author: Bool) %>
 <h1><%= t.title %></h1>
 <% if posts.empty? %><p><%= t.posts.none %></p><% end %>
 <ul>
@@ -11,5 +10,4 @@
     </li>
   <% end %>
 </ul>
-<% if c.session["token"] %><p><a href="<%= Site.new_posts_path %>"><%= t.posts.new %></a></p><% end %>
-<% end %>
+<% if author %><p><a href="<%= Site.new_posts_path %>"><%= t.posts.new %></a></p><% end %>

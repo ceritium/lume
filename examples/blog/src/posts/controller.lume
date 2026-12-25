@@ -1,82 +1,80 @@
+require "../application"
 require "../models/post"
-require "../models/user"
-require "../texts"
 require "../comments/controller"
 import http
 import mvc
 
 struct PostsController
-  include mvc.Controller
+  include Application
 
   c: mvc.Context
 
   # Anybody can read, and only the author can write.
   def before(action: String) -> http.Response?
-    return nil if ["index", "show"].include?(action) || current_user(c)
-    c.redirect("/account/login")
+    return nil if ["index", "show"].include?(action) || author?
+    redirect("/account/login")
   end
 
   def index -> http.Response
-    posts = if current_user(c) then Post.all(order: "id desc") else Post.where("status = $1 order by id desc", Status.Public.to_json) end
-    c.html(render("index", c: c, t: t(c), posts: posts, comments: Comment.by("post_id", posts.map(&.id))))
+    posts = if author? then Post.all(order: "id desc") else Post.where("status = $1 order by id desc", Status.Public.to_json) end
+    page(render("index", t: t, posts: posts, comments: Comment.by("post_id", posts.map(&.id)), author: author?))
   end
 
   def new -> http.Response
-    c.html(render("form", c: c, t: t(c), form: mvc.form_for(c, Post.new)))
+    page(render("form", t: t, form: form_for(Post.new)), title: t.posts.new)
   end
 
   def create -> http.Response
-    self.save(Post.new)
+    save(Post.new)
   end
 
   def show(id: Int) -> http.Response
-    post = readable(c, id)
-    if post then post_page(c, post, mvc.form_for(c, Comment.new)) else c.not_found end
+    post = readable(id)
+    if post then with_comments(post, form_for(Comment.new)) else not_found end
   end
 
   def edit(id: Int) -> http.Response
     post = Post.find(id)
-    return c.not_found if post == nil
-    c.html(render("form", c: c, t: t(c), form: mvc.form_for(c, post)))
+    return not_found if post == nil
+    page(render("form", t: t, form: form_for(post)), title: t.edit)
   end
 
   def update(id: Int) -> http.Response
     post = Post.find(id)
-    if post then self.save(post) else c.not_found end
+    if post then save(post) else not_found end
   end
 
   def destroy(id: Int) -> http.Response
     post = Post.find(id)
-    return c.not_found if post == nil
+    return not_found if post == nil
     post.delete
-    c.redirect(Site.posts_path, notice: t(c).deleted)
+    redirect(Site.posts_path, notice: t.deleted)
   end
 
   # What the author sent, in a new one or in one that exists.
   def save(post: Post) -> http.Response
-    form = mvc.form_for(c, post, only: ["title", "text", "status", "open"])
+    form = form_for(post, only: ["title", "text", "status", "open"])
     saved = form.save
-    return c.html(render("form", c: c, t: t(c), form: form), 422) if saved == nil
-    c.redirect(Site.posts_path(saved.id), notice: t(c).saved)
+    return page(render("form", t: t, form: form), title: t.posts.new, status: 422) if saved == nil
+    redirect(Site.posts_path(saved.id), notice: t.saved)
   end
 
   def inside(id: Int) -> http.Response?
-    post = readable(c, id)
+    post = readable(id)
     return nil if post == nil
     CommentsController.new(c, post).resources("#{Site.posts_path(id)}/comments")
   end
-end
 
-# A draft is only for the author.
-def readable(c: mvc.Context, id: Int) -> Post?
-  post = Post.find(id)
-  return nil if post == nil
-  return post if post.status == Status.Public || current_user(c)
-  nil
-end
+  # A draft is only for the author.
+  def readable(id: Int) -> Post?
+    post = Post.find(id)
+    return nil if post == nil
+    return post if post.status == Status.Public || author?
+    nil
+  end
 
-# A post with its comments, and the form of a new one.
-def post_page(c: mvc.Context, post: Post, form: mvc.Form[Comment], status: Int = 200) -> http.Response
-  author = current_user(c) != nil
-  c.html(render("show", c: c, t: t(c), post: post, comments: post.comments.all, form: form, author: author), status)
+  # A post with its comments, and the form of a new one.
+  def with_comments(post: Post, form: mvc.Form[Comment], status: Int = 200) -> http.Response
+    page(render("show", t: t, post: post, comments: post.comments.all, form: form, author: author?), title: post.title, status: status)
+  end
 end

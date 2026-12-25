@@ -37,7 +37,7 @@ struct PostsController
 
   def before(action: String) -> http.Response?
     return nil if ["index", "show"].include?(action) || c.session["user"] != nil
-    c.redirect("/login")
+    redirect("/login")
   end
 
   def index -> http.Response
@@ -45,35 +45,35 @@ struct PostsController
   end
 
   def new -> http.Response
-    c.html(render("views/post", form: mvc.form_for(c, Post.new(title: ""))))
+    c.html(render("views/post", form: form_for(Post.new(title: ""))))
   end
 
   def create -> http.Response
-    self.save(Post.new(title: ""))
+    save(Post.new(title: ""))
   end
 
   def show(id: Int) -> http.Response
     post = Post.find(id)
-    return c.not_found if post == nil
+    return not_found if post == nil
     c.html(post.title)
   end
 
   def edit(id: Int) -> http.Response
     post = Post.find(id)
-    return c.not_found if post == nil
-    c.html(render("views/post", form: mvc.form_for(c, post)))
+    return not_found if post == nil
+    c.html(render("views/post", form: form_for(post)))
   end
 
   def update(id: Int) -> http.Response
     post = Post.find(id)
-    if post == nil then c.not_found else self.save(post) end
+    if post == nil then not_found else save(post) end
   end
 
   def destroy(id: Int) -> http.Response
     post = Post.find(id)
-    return c.not_found if post == nil
+    return not_found if post == nil
     post.delete
-    c.redirect(Site.posts_path, notice: "Deleted")
+    redirect(Site.posts_path, notice: "Deleted")
   end
 
   def inside(id: Int) -> http.Response?
@@ -83,10 +83,10 @@ struct PostsController
   end
 
   def save(post: Post) -> http.Response
-    form = mvc.form_for(c, post, only: ["title"])
+    form = form_for(post, only: ["title"])
     saved = form.save
     return c.html(render("views/post", form: form), 422) if saved == nil
-    c.redirect(Site.posts_path(saved.id), notice: "Saved")
+    redirect(Site.posts_path(saved.id), notice: "Saved")
   end
 end
 

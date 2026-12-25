@@ -1,47 +1,48 @@
+require "../application"
 require "../models/ROW"
 import http
 import mvc
 
 struct CONTROLLER
-  include mvc.Controller
+  include Application
 
   c: mvc.Context
 HAS
 
   def index -> http.Response
-    c.html(render("index", c: cVIEW, ROWS: LIST))
+    page(render("index", ROWS: LISTVIEW), title: "TITLES")
   end
 
   def new -> http.Response
-    c.html(render("form", c: cVIEW, form: mvc.form_for(c, self.blank)))
+    page(render("form", form: form_for(blank)VIEW), title: "TITLE")
   end
 
   def create -> http.Response
-    self.save(self.blank)
+    save(blank)
   end
 
   def show(id: Int) -> http.Response
     ROW = FIND
-    return c.not_found if ROW == nil
-    c.html(render("show", c: cVIEW, ROW: ROW))
+    return not_found if ROW == nil
+    page(render("show", ROW: ROWVIEW), title: "TITLE")
   end
 
   def edit(id: Int) -> http.Response
     ROW = FIND
-    return c.not_found if ROW == nil
-    c.html(render("form", c: cVIEW, form: mvc.form_for(c, ROW)))
+    return not_found if ROW == nil
+    page(render("form", form: form_for(ROW)VIEW), title: "TITLE")
   end
 
   def update(id: Int) -> http.Response
     ROW = FIND
-    if ROW == nil then c.not_found else self.save(ROW) end
+    if ROW == nil then not_found else save(ROW) end
   end
 
   def destroy(id: Int) -> http.Response
     ROW = FIND
-    return c.not_found if ROW == nil
+    return not_found if ROW == nil
     ROW.delete
-    c.redirect(ALL, notice: "Deleted")
+    redirect(ALL, notice: "Deleted")
   end
 
   def blank -> TYPE
@@ -50,9 +51,9 @@ HAS
 
   # What the visitor sent, in a new one or in one that exists.
   def save(ROW: TYPE) -> http.Response
-    form = mvc.form_for(c, ROW, only: [NAMES])
+    form = form_for(ROW, only: [NAMES])
     saved = form.save
-    return c.html(render("form", c: cVIEW, form: form), 422) if saved == nil
-    c.redirect(ONE(saved.id), notice: "Saved")
+    return page(render("form", form: formVIEW), title: "TITLE", status: 422) if saved == nil
+    redirect(ONE(saved.id), notice: "Saved")
   end
 end

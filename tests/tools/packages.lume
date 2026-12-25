@@ -156,16 +156,16 @@ expect("no command", fails("exec greet"), "the package greet has no command")
 expect("unknown command", fails("exec nope", "x"), "there is no package 'nope' in the index")
 expect("new site", lume("exec mvc new blog", "x"), "Created blog")
 raise "lume exec left a lock outside of a project" if File.exists?("#{tmp}/x/lume.lock")
-expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.1\"")
+expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.2\"")
 expect("resource", lume("exec mvc generate blog_post title:String text:Text order:Int price:Float public:Bool", "x/blog"), "http://localhost:3000/blog_posts")
-raise "the pages are not next to their controller" if !read("x/blog/src/blog_posts/controller.lume").include?("render(\"index\", c: c")
+raise "the pages are not next to their controller" if !read("x/blog/src/blog_posts/controller.lume").include?("page(render(\"index\", blog_posts: ")
 expect("accounts", lume("exec mvc generate accounts", "x/blog"), "The resources now ask for an account")
 lume("exec mvc generate box open:Bool", "x/blog")
 expect("owned", lume("exec mvc generate reply text:Text blog_post:BlogPost user:User", "x/blog"), "Each user only sees their own.")
 expect("relations", read("x/blog/src/models/blog_post.lume"), "  has_many replies: Reply\n  #=> def replies -> mvc.Many[Reply]\n")
 expect("nested twice", lume("exec mvc generate vote up:Bool reply:Reply", "x/blog"), "the page of a reply")
 expect("two parents", fails("exec mvc generate y a:Int box:Box reply:Reply", "x/blog"), "can belong to one other")
-["edit", "int", "string", "render", "model"].each do |name|
+["edit", "int", "string", "render", "model", "application", "not_found"].each do |name|
   expect("a resource called #{name}", fails("exec mvc generate #{name} a:Int", "x/blog"), "#{name} cannot be the name of a resource")
 end
 expect("field of the owner", fails("exec mvc generate y user_id:Int user:User", "x/blog"), "the field user_id is repeated")
@@ -178,6 +178,9 @@ expect("field called as the rows", fails("exec mvc generate line a:Int record:Re
 # Its table is a word of SQL.
 lume("exec mvc generate value a:Int", "x/blog")
 lume("exec mvc generate reference a:Int value:Value", "x/blog")
+# The controllers have a method with this name.
+lume("exec mvc generate page title:String", "x/blog")
+expect("inside of a page", fails("exec mvc generate part text:Text page:Page", "x/blog"), "nothing can belong to a page")
 expect("accounts twice", fails("exec mvc generate accounts", "x/blog"), "this site already has src/models/user.lume")
 write("mvc/src/main.lume", "puts \"newer\"\n")
 replace("mvc/lume.toml", version_of("mvc"), "0.9.0")
@@ -189,7 +192,7 @@ expect("command of the lock", fails("exec mvc generate box open:Bool", "x/blog")
 same("a failed generate changed the routes", read("x/blog/src/routes.lume"), routes)
 same("style of the site", lume("fmt --check", "x/blog"), "")
 tests = lume("test", "x/blog")
-same("tests of the site", "#{tests.split("1 passed").size - 1} #{tests.include?("4 passed")}", "8 true")
+same("tests of the site", "#{tests.split("1 passed").size - 1} #{tests.include?("4 passed")}", "9 true")
 expect("console of the site", run(["sh", "-c", "echo BlogPost.count | #{arguments[0]} console"], "x/blog"), "=> 0\n")
 # Through a link, as when it is installed in a folder of the PATH.
 run(["ln", "-s", arguments[0], "#{tmp}/x/lume"], "x")

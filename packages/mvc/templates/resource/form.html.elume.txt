@@ -1,6 +1,5 @@
-<%# locals: (c: mvc.ContextLOCALS, form: mvc.Form[TYPE]) %>
+<%# locals: (form: mvc.Form[TYPE]LOCALS) %>
 IMPORT
-<%= render "../layout", c: c, title: "TITLE" do %>
 <h1>TITLE</h1>
 <form method="post" action="<%= ONE(form.record.id) %>">
   <%== form.method_field %>
@@ -8,4 +7,3 @@ INPUTS
   <button>Save</button>
 </form>
 <p><a href="<%= ALL %>">All</a></p>
-<% end %>
