@@ -1,0 +1,42 @@
+import sql
+
+def show(text: String = "-", *values: Int, **named: sql.Value) -> String
+  "#{text} #{values} #{named}"
+end
+
+def tags(name: String, **attributes: String) -> String
+  "<#{name}#{attributes.map { |k, v| " #{k}=\"#{v}\"" }.join("")}>"
+end
+
+def outer(*values: Int, **named: sql.Value) -> String
+  show("outer", *values, **named)
+end
+
+def same(**all: T) -> {String => T}
+  all
+end
+
+struct Tag
+  name: String
+
+  def self.make(**a: String) -> String
+    tags("b", **a)
+  end
+
+  def with(**a: String) -> String
+    tags(name, **a)
+  end
+end
+
+age: Int? = nil
+puts show
+puts show("x", 1, 2, approved: true, name: "Ana", age: age, nothing: nil)
+puts show(approved: 1.5)
+puts show(named: 3, values: 4)
+puts outer(1, 2, a: "b")
+puts outer
+puts tags("a", href: "/", title: "Home")
+puts tags(title: "First", name: "p")
+puts same(a: 1, b: 2)
+puts Tag.make(id: "x") + Tag.new("i").with(id: "y")
+puts tags("a", **{"class" => "big"})

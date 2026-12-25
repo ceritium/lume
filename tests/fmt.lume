@@ -34,7 +34,7 @@ def twice(&block: Int -> Int) -> Int
   yield(1) + yield(2)
 end
 
-def add(a: Int, b: Int = 2, *rest: Int) -> Int
+def add(a: Int, b: Int = 2, *rest: Int, **named: Int) -> Int
   a + b +
     rest.sum
 end

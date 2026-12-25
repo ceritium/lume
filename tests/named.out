@@ -1,0 +1,11 @@
+- [] {}
+x [1, 2] {"approved" => Truth(value: true), "name" => Text(value: "Ana"), "age" => Null, "nothing" => Null}
+- [] {"approved" => Real(value: 1.5)}
+- [] {"named" => Integer(value: 3), "values" => Integer(value: 4)}
+outer [1, 2] {"a" => Text(value: "b")}
+outer [] {}
+<a href="/" title="Home">
+<p title="First">
+{"a" => 1, "b" => 2}
+<b id="x"><i id="y">
+<a class="big">

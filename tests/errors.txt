@@ -101,6 +101,13 @@ x: http.Request? = nil~unknown type http.Request
 def f(*a: Int, b: Int)\n1\nend~expected ')'
 def f(*a: Int)\n1\nend\nf("x")~expected Int, found String
 def f(*a: Int)\n1\nend\nf(1, *[2])~takes either
+def f(*a: Int, *b: Int)\n1\nend~*a already takes all the values without a name
+def f(**a: Int, b: Int)\n1\nend~expected ')'
+def f(**a: Int)\n1\nend\nf(x: "x")~expected Int, found String
+def f(**a: Int)\n1\nend\nf(x: 1, x: 2)~'x' is given twice
+def f(**a: Int)\n1\nend\nf(1)~takes 0 arguments, found 1
+def f(**a: Int)\n1\nend\nf(x: 1, **{"y" => 2})~takes either
+def f(n: Int, **a: Int)\n1\nend\nf(x: 1)~is missing 'n: Int'
 enum E\nA(*n: Int)\nend~only functions can take blocks or any number
 import sql\nsql.open("x")~starts with sqlite:
 import sql\ndb = sql.open("sqlite::memory:")\ndb.query("select ?", [1])~sql.Value cannot be made from [Int]
