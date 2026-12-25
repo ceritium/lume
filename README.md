@@ -545,7 +545,7 @@ feed.all("media:content").map { |image| image.attributes["url"] || "" }
 lume new shop && cd shop
 lume add words                  # by its name in the index
 lume add greet --git https://github.com/you/greet
-lume exec web new blog          # runs the command that a package brings
+lume exec mvc new blog          # runs the command that a package brings
 lume run
 lume test
 lume build                      # creates build/shop
@@ -576,7 +576,7 @@ that need a newer one than yours are left out.
 
 A package can also bring a command, which is its `src/main.lume`. `lume exec NAME` runs it
 in the version that the project uses, or the newest one outside of a project that has it.
-`lume exec web new blog` creates a site that already works, and in it `lume exec web
+`lume exec mvc new blog` creates a site that already works, and in it `lume exec mvc
 generate note title:String text:Text` adds a table with its pages and its test.
 
 `lume console` in a project starts with `src/console.lume`, if there is one.

@@ -1,18 +1,19 @@
 require "./support/ask"
 import ar
 import http
+import mvc
 import web
 
 app = open_app("sqlite::memory:")
 ana = {"email" => "Ana@example.com", "password" => "12345678"}
 
 def send(app: web.App, path: String, form: {String => String}, session: {String => String} = {}) -> http.Response
-  app.handle(app.request("POST", path, form: form, session: session)) { |c| routes(c) }
+  answer(app, app.request("POST", path, form: form, session: session))
 end
 
 def welcome?(app: web.App, session: {String => String}) -> Bool
   c = web.Context.new(app.request("GET", "/"), app, session, nil)
-  current_user(c) != nil
+  current_user(mvc.context(c)) != nil
 end
 
 test "create an account and log in" do
@@ -45,7 +46,7 @@ end
 test "too many attempts" do
   wrong = {"email" => "eva@example.com", "password" => "87654321"}
   answers = (1..11).map do |i|
-    app.handle(app.request("POST", "/account/login", form: wrong, remote_ip: "9.9.9.9")) { |c| routes(c) }.status
+    answer(app, app.request("POST", "/account/login", form: wrong, remote_ip: "9.9.9.9")).status
   end
   assert answers.take(10).all? { |status| status == 422 }
   assert answers[10] == 303

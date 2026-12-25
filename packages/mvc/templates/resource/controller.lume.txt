@@ -1,0 +1,58 @@
+require "../models/ROW"
+import http
+import mvc
+
+struct CONTROLLER
+  include mvc.Controller
+
+  c: mvc.Context
+HAS
+
+  def index -> http.Response
+    c.html(render("../views/ROWS/index", c: cVIEW, ROWS: LIST))
+  end
+
+  def new -> http.Response
+    c.html(render("../views/ROWS/form", c: cVIEW, form: mvc.form_for(c, self.blank)))
+  end
+
+  def create -> http.Response
+    self.save(self.blank)
+  end
+
+  def show(id: Int) -> http.Response
+    ROW = FIND
+    return c.not_found if ROW == nil
+    c.html(render("../views/ROWS/show", c: cVIEW, ROW: ROW))
+  end
+
+  def edit(id: Int) -> http.Response
+    ROW = FIND
+    return c.not_found if ROW == nil
+    c.html(render("../views/ROWS/form", c: cVIEW, form: mvc.form_for(c, ROW)))
+  end
+
+  def update(id: Int) -> http.Response
+    ROW = FIND
+    if ROW == nil then c.not_found else self.save(ROW) end
+  end
+
+  def destroy(id: Int) -> http.Response
+    ROW = FIND
+    return c.not_found if ROW == nil
+    ROW.delete
+    c.redirect(ALL, notice: "Deleted")
+  end
+
+  def blank -> TYPE
+    TYPE.new(BLANK)
+  end
+
+  # What the visitor sent, in a new one or in one that exists.
+  def save(ROW: TYPE) -> http.Response
+    form = mvc.form_for(c, ROW, only: [NAMES])
+    saved = form.save
+    return c.html(render("../views/ROWS/form", c: cVIEW, form: form), 422) if saved == nil
+    c.redirect(ONE(saved.id), notice: "Saved")
+  end
+end

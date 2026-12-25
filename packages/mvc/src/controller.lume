@@ -39,6 +39,12 @@ interface Controller
     c.not_found
   end
 
+  # What is inside of the pages of one, such as /posts/3/comments, or nil if there is nothing.
+  # `before` does not run for it: each controller has its own.
+  def inside(id: Int) -> http.Response?
+    nil
+  end
+
   # The response of the action that the request asks for, or nil if it is not of this resource.
   def resources(path: String) -> http.Response?
     r = c.router
@@ -46,9 +52,11 @@ interface Controller
     return self.before("create") || self.create if r.match!("POST #{path}")
     return self.before("new") || self.new if r.match!("GET #{path}/new")
     editing = r.match!("GET #{path}/:id/edit")
-    return nil if !editing && !r.match!("#{c.req.verb} #{path}/:id")
+    one = editing || r.match!("#{c.req.verb} #{path}/:id")
+    return nil if !one && !r.match!("#{c.req.verb} #{path}/:id/*rest")
     id = r.param("id").to_i
     return nil if id == nil
+    return self.inside(id) if !one
     return self.before("edit") || self.edit(id) if editing
     case c.req.verb
     when "GET", "HEAD" then self.before("show") || self.show(id)
@@ -80,11 +88,31 @@ interface Routes
       "#{resource_path(Rows.name)}/#{id}/edit"
     end
   end
+
+  # Only the functions with the addresses, for a controller that needs more than `c`.
+  macro paths(rows: Rows)
+    def self.rows_path(id: Int = 0) -> String
+      path(resource_path(Rows.name), id)
+    end
+
+    def self.new_rows_path -> String
+      "#{resource_path(Rows.name)}/new"
+    end
+
+    def self.edit_rows_path(id: Int) -> String
+      "#{resource_path(Rows.name)}/#{id}/edit"
+    end
+  end
 end
 
 # /posts for all of them, and /posts/3 for one.
 def path(rows: String, id: Int = 0) -> String
   if id == 0 then rows else "#{rows}/#{id}" end
+end
+
+# /posts/3 for /posts/3/comments
+def above(path: String) -> String
+  path.split("/")[0...-1].join("/")
 end
 
 # /blog_posts for BlogPostsController

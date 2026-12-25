@@ -76,6 +76,12 @@ struct PostsController
     c.redirect(Site.posts_path, notice: "Deleted")
   end
 
+  def inside(id: Int) -> http.Response?
+    post = Post.find(id)
+    return nil if post == nil
+    CommentsController.new(c, post).resources("#{Site.posts_path(id)}/comments")
+  end
+
   def save(post: Post) -> http.Response
     form = mvc.form_for(c, post, only: ["title"])
     saved = form.save
@@ -101,6 +107,18 @@ struct BlogPagesController
   c: mvc.Context
 end
 
+# It needs more than `c`, so the site makes it.
+struct NotesController
+  include mvc.Controller
+
+  c: mvc.Context
+  owner: String
+
+  def show(id: Int) -> http.Response
+    c.html("#{owner} #{id}")
+  end
+end
+
 struct Site
   include mvc.Routes
 
@@ -114,14 +132,13 @@ struct Site
   #=> def self.blog_pages_path(id: Int = 0) -> String
   #=> def self.new_blog_pages_path -> String
   #=> def self.edit_blog_pages_path(id: Int) -> String
+  paths notes: NotesController
+  #=> def self.notes_path(id: Int = 0) -> String
+  #=> def self.new_notes_path -> String
+  #=> def self.edit_notes_path(id: Int) -> String
 
   def draw(c: mvc.Context) -> http.Response
-    posts(c) || blog_pages(c) || comments(c) || c.not_found
-  end
-
-  def comments(c: mvc.Context) -> http.Response?
-    post = Post.find(c.base.parent(Site.posts_path, "comments"))
-    if post then CommentsController.new(c, post).resources("#{Site.posts_path(post.id)}/comments") else nil end
+    posts(c) || blog_pages(c) || NotesController.new(c, "me").resources(Site.notes_path) || c.not_found
   end
 end
 
@@ -196,6 +213,14 @@ test "a resource inside of another one" do
   post.comments.create(Comment.new(text: "first"))
   assert ask("GET", "/posts/#{post.id}/comments").body == "One: first"
   assert ask("GET", "/posts/999999/comments").status == 404
+  assert ask("GET", "/posts/#{post.id}/others").status == 404
+  assert ask("GET", "/posts/x/comments").status == 404
+end
+
+test "a controller with something more" do
+  assert ask("GET", Site.notes_path(4)).body == "me 4"
+  assert Site.edit_notes_path(4) == "/notes/4/edit"
+  assert mvc.above("/posts/3/comments") == "/posts/3"
 end
 
 test "the name of a controller" do

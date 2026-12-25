@@ -1,4 +1,4 @@
-<%# locals: (c: web.Context) %>
+<%# locals: (c: mvc.Context) %>
 <%= render "layout", c: c, title: "NAME" do %>
 <h1>NAME</h1>
 <p>This page is in <code>src/views/home.html.elume</code>, and its address in <code>src/routes.lume</code>.</p>

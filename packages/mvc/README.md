@@ -2,8 +2,60 @@
 
 The start of a framework for Lume in the style of Rails, on top of
 [`web`](https://github.com/ceritium/lume/tree/main/packages/web) and
-[`ar`](https://github.com/ceritium/lume/tree/main/packages/ar). For now it has models that
-check themselves before they are saved, their forms, routes and controllers.
+[`ar`](https://github.com/ceritium/lume/tree/main/packages/ar). It has models that check
+themselves before they are saved, their forms, routes and controllers, and a generator.
+
+## A new site
+
+```sh
+lume exec mvc new blog && cd blog
+lume run          # http://localhost:3000
+```
+
+In its folder, this adds a table with pages to list, show, create, edit and delete its rows, and a
+test:
+
+```sh
+lume exec mvc generate note title:String text:Text
+```
+
+The types are `String`, `Text` for a long one, `Int`, `Float` and `Bool`. It creates
+`src/models/note.lume`, `src/controllers/notes.lume`, `src/views/notes` and `tests/notes.lume`, and
+adds the table to `src/migrations.lume` and the resource to `src/routes.lume`. From then on it is
+your code.
+
+**Anybody can use those pages** until the site has accounts:
+
+```sh
+lume exec mvc generate accounts
+```
+
+It adds pages to create an account, log in and log out, and asks for one in every resource, also in
+those that come later. In `src/routes.lume`, what goes before these lines stays open to everybody:
+
+```ruby
+user = current_user(c)
+# From here on, only for those who logged in.
+return c.redirect("/account/login") if user == nil
+```
+
+With accounts, rows can belong to a user, who is the only one that sees them. And they can belong to
+another resource, whose page has a link to them:
+
+```sh
+lume exec mvc generate task name:String user:User
+lume exec mvc generate step name:String task:Task
+```
+
+The steps of a task are in `/tasks/3/steps`, and only who can see the task arrives to them. They can
+go on: `note text:Text step:Step`. Deleting a task deletes what belongs to it.
+
+Each address can try to log in 10 times every 3 minutes, and the same to create accounts. Sessions
+are rows of a table, so logging out ends them also for who copied the cookie. Not there yet: a page
+for a forgotten password. Anybody can create an account: without the two routes of `/account/new`,
+nobody can.
+
+## Models
 
 ```ruby
 import ar
@@ -92,7 +144,6 @@ end
 
 ```erb
 <%# locals: (form: mvc.Form[Post]) %>
-<% import mvc %>
 <form method="post" action="<%= Site.posts_path(form.record.id) %>">
   <%== form.method_field %>
   <%== form.field("title", "Title") %>
@@ -192,14 +243,20 @@ end
 </form>
 ```
 
-The controller of a resource inside of another one has its parent as one more field:
+The pages inside of those of one, such as `/posts/3/comments`, are in `inside` of its controller.
+There the other controller can have more fields, such as its parent:
 
 ```ruby
-def comments(c: mvc.Context) -> http.Response?
-  post = Post.find(c.base.parent(Site.posts_path, "comments"))
-  if post then CommentsController.new(c, post).resources("#{Site.posts_path(post.id)}/comments") else nil end
+def inside(id: Int) -> http.Response?
+  post = Post.find(id)
+  return nil if post == nil
+  CommentsController.new(c, post).resources("#{Site.posts_path(id)}/comments")
 end
 ```
+
+`before` does not run for `inside`: each controller has its own. With `paths posts: PostsController`
+in place of `resources`, `Site` only has the functions of the addresses, for a controller that needs
+more than `c`: `PostsController.new(c, user).resources(Site.posts_path)`.
 
 The program makes the `mvc.Context` of each request from that of `web`, which is `c.base`:
 

@@ -10,19 +10,32 @@ struct Parent
   above: String?
 end
 
-# As its routes say: def comment_routes(c: web.Context, user: User, note: Note, path: String)
+# As its controller says, in what it has besides `c`.
 def read_parent(row: String, type: String) -> Parent
-  file = "src/routes/#{plural(row)}.lume"
+  file = "src/controllers/#{plural(row)}.lume"
   raise "there is no #{file}: generate #{row} before what belongs to it" if !File.exists?(file)
-  start = "def #{row}_routes(c: web.Context"
-  line = File.read(file).split("\n").find { |l| l.starts_with?(start) } || raise("#{file} needs a line that starts with `#{start}`")
-  names = line.split("(")[1].split(")")[0].split(", ").map { |p| p.split(":")[0] }
+  lines = File.read(file).split("\n")
+  start = lines.index("struct #{controller(plural(row))}") || raise("#{file} has no struct #{controller(plural(row))}")
+  names: [String] = []
+  lines.drop(start + 1).each do |line|
+    break if line == "end" || line.starts_with?("  def ")
+    parts = line.strip.split(": ")
+    names.push!(parts[0]) if parts.size == 2 && !parts[0].include?(" ")
+  end
   Parent.new(row, plural(row), type, names.include?("user"), names.find { |n| !["c", "user", "path"].include?(n) })
 end
 
-# Where the pages of a resource are, in a string of Lume.
-def path_of(rows: String, above: String?) -> String
-  if above then "\#{path}/#{rows}" else "/#{rows}" end
+def controller(rows: String) -> String
+  "#{camel(rows)}Controller"
+end
+
+# The addresses of a resource: those of Site, or inside of `path` if they are in the pages of another one.
+def with_paths(text: String, rows: String, nested: Bool) -> String
+  if nested
+    text.replace("ALL", "path").replace("NEW", "\"\#{path}/new\"").replace("EDIT(ROW.id)", "\"\#{path}/\#{ROW.id}/edit\"").replace("ONE(", "mvc.path(path, ")
+  else
+    text.replace("ALL", "Site.#{rows}_path").replace("NEW", "Site.new_#{rows}_path").replace("EDIT(", "Site.edit_#{rows}_path(").replace("ONE(", "Site.#{rows}_path(")
+  end
 end
 
 # Where a request finds its rows: Note, user.notes or note.comments.
@@ -56,23 +69,47 @@ def above(r: Resource) -> String?
   if parent then parent.row else nil end
 end
 
-# What the routes of the parent need to reach those of the child.
-def child_routes(r: Resource, p: Parent) -> [String]
-  path = path_of(p.rows, p.above)
-  arguments = "c, #{if r.owned then "user, " else "" end}#{p.row}, \"#{path}/\#{#{p.row}.id}\""
-  asks = r.owned && !p.owned
-  lines = [
-    "  #{p.row} = #{find(p.rows, p.type, p.owned, p.above, "c.parent(\"#{path}\", \"#{r.rows}\")")}",
-    "  return #{r.row}_routes(#{arguments}) if #{p.row}#{if asks then " && user" else "" end}",
-  ]
-  if asks then ["  user = current_user(c)"] + lines else lines end
+# The controller of the parent has a method for what is inside of one, with a line for each child.
+def with_child(source: String, r: Resource, p: Parent, file: String) -> String
+  lines = with_require(source, "./#{r.rows}").split("\n")
+  heading = "  def inside(id: Int) -> http.Response?"
+  if !lines.include?(heading)
+    # Before the end of the struct, which is the last one of the file.
+    ending = lines.size - 1
+    while ending > 0 && lines[ending] != "end"
+      ending -= 1
+    end
+    raise "#{file} has no struct" if ending == 0
+    method = [
+      "",
+      "  # The pages inside of those of a #{p.row}.",
+      heading,
+      "    #{p.row} = #{find(p.rows, p.type, p.owned, p.above, "id")}",
+      "    return nil if #{p.row} == nil",
+      "    nil",
+      "  end",
+    ]
+    lines = [lines.take(ending), method, lines.drop(ending)].flatten
+  end
+  start = lines.index(heading) || 0
+  length = lines.drop(start).index("  end") || raise("#{file}: `inside` has no end")
+  at = start + length - 1
+  raise "#{file}: `inside` has to end with a line `    nil`, to add this one before it" if lines[at] != "    nil"
+  added: [String] = []
+  if r.owned && !p.owned && !lines.take(at).drop(start).include?("    user = current_user(c)")
+    added = ["    user = current_user(c)", "    return nil if user == nil"]
+  end
+  one = if p.above then "\#{path}/\#{id}" else "\#{Site.#{p.rows}_path(id)}" end
+  added.push!("    #{r.rows} = \"#{one}/#{r.rows}\"")
+  added.push!("    return #{controller(r.rows)}.new(c, #{if r.owned then "user, " else "" end}#{p.row}, #{r.rows}).resources(#{r.rows}) if c.base.under?(#{r.rows})")
+  [lines.take(at), added, lines.drop(at)].flatten.join("\n")
 end
 
 # The page of the parent has a link to them.
 def child_link(source: String, r: Resource, p: Parent) -> String
-  path = path_of(p.rows, p.above).replace("\#{path}", "<%= path %>")
-  form = "<form method=\"post\" action=\"#{path}/<%= #{p.row}.id %>/delete\">"
-  changed(source, form, "<p><a href=\"#{path}/<%= #{p.row}.id %>/#{r.rows}\">#{title(r.rows)}</a></p>\n#{form}", "src/views/#{p.rows}/show.html.elume")
+  one = with_paths("ONE(#{p.row}.id)", p.rows, p.above != nil)
+  form = "<form method=\"post\" action=\"<%= #{one} %>\">"
+  changed(source, form, "<p><a href=\"<%= #{one} %>/#{r.rows}\">#{title(r.rows)}</a></p>\n#{form}", "src/views/#{p.rows}/show.html.elume")
 end
 
 # ---- for the test ----
@@ -118,7 +155,7 @@ def with_many(source: String, type: String, r: Resource, file: String) -> String
   while method > 1 && (rest[method - 1] == "" || rest[method - 1].starts_with?("  # "))
     method -= 1
   end
-  added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> ar.Many[#{r.type}]"]
+  added = ["  has_many #{r.rows}: #{r.type}", "  #=> def #{r.rows} -> mvc.Many[#{r.type}]"]
   # The relations go together, after a blank line.
   last = rest[method - 1]
   added = [""] + added if !["  #=> ", "  has_many ", "  has_one ", "  belongs_to "].any? { |start| last.starts_with?(start) }

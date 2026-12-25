@@ -1,4 +1,4 @@
-<%# locals: (c: web.Context, form: web.Form, new: Bool) %>
+<%# locals: (c: mvc.Context, form: web.Form, new: Bool) %>
 <%= render "../layout", c: c, title: if new then "New account" else "Log in" end do %>
 <h1><%= if new then "New account" else "Log in" end %></h1>
 <form method="post">

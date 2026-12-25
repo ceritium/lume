@@ -1,4 +1,4 @@
-<%# locals: (c: web.Context, title: String) %>
+<%# locals: (c: mvc.Context, title: String) %>
 <!doctype html>
 <html lang="en">
 <head>

@@ -1,10 +1,10 @@
 import ar
 import crypto
+import mvc
 import time
-import web
 
 struct User
-  include ar.Model
+  include mvc.Model
 
   id: Int = 0
   email: String
@@ -49,11 +49,11 @@ def start_session(user: User) -> {String => String}
   {"token" => token}
 end
 
-def end_session(c: web.Context)
+def end_session(c: mvc.Context)
   ar.database.exec("delete from sessions where token = $1", crypto.sha256(c.session["token"] || ""))
 end
 
-def current_user(c: web.Context) -> User?
+def current_user(c: mvc.Context) -> User?
   token = c.session["token"]
   return nil if token == nil
   session = Session.first("token = $1 and expires > $2", crypto.sha256(token), time.now.unix)

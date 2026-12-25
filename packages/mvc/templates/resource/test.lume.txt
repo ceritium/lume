@@ -10,12 +10,14 @@ EMPTY
   assert ask(app, "POST", "PATH", form: good).status == 303
 WRONG
   assert ask(app, "GET", "PATH").body.include?("PATH/1")
+ABOVE
   assert ask(app, "GET", "PATH/1").status == 200
   assert ask(app, "GET", "PATH/1/edit").status == 200
 CHECKED
-  assert ask(app, "POST", "PATH/1", form: good).status == 303
-  assert ask(app, "POST", "PATH/9", form: good).status == 404
+  changed = good.merge({"_method" => "PATCH"})
+  assert ask(app, "POST", "PATH/1", form: changed).status == 303
+  assert ask(app, "POST", "PATH/9", form: changed).status == 404
 OTHERS
-  assert ask(app, "POST", "PATH/1/delete").status == 303
+  assert ask(app, "POST", "PATH/1", form: {"_method" => "DELETE"}).status == 303
   assert ask(app, "GET", "PATH/1").status == 404
 end
