@@ -13,7 +13,7 @@ CASES = {
     "recursion": 'puts "g" + "o"; fib(60)',
     "par_map": 'puts "g" + "o"; (1..100).par_map { |i| while true; end; i }',
     "server": 'puts "g" + "o"; http.serve(0) { |r| http.text(r.path) }',
-    "replaced value": 'puts "g" + "o"; while true; names[0] = "changed"; names = ["other #{1}"]; end',
+    "replaced value": 'puts "g" + "o"; while true; names[0] = "changed"; names = ["other #{1}", "m#{2}"]; end',
 }
 pid, tty = pty.fork()
 if pid == 0:
@@ -45,6 +45,6 @@ try:
         send("names.size")
         read_until(r"=> 2\r?\n[^\n]*lume> ", 5)
     send("names[1]")
-    read_until('=> "n2"', 5)
+    read_until('=> "m2"', 5)
 finally:
     os.kill(pid, signal.SIGKILL)

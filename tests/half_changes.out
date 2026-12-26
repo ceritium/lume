@@ -1,0 +1,12 @@
+a/1
+Cart(names: ["a", "b!"], note: nil, count: 2)
+a+b!/2
+too many
+Cart(names: ["a", "b!", "c!"], note: "last c", count: 3)
+a+b!+c!/3
+too many: 5, x!/1, ["y!/1", "p+q+z!/3"]
+Shop(carts: [Cart(names: ["y!"], note: nil, count: 1), Cart(names: ["p", "q", "z!"], note: "last z", count: 3)], main: Cart(names: ["x!"], note: nil, count: 1), open: 5)
+5
+too many last d11 d10!+d20!/2
+too many last d12 d10!+d20!/2
+Cart(names: ["d10!", "d20!"], note: "last d12", count: 2)
