@@ -315,9 +315,9 @@ fn describe(name: &str, sig: &Sig) -> String {
     format!("{name}({}) -> {}", params.join(", "), sig.ret)
 }
 
-const USAGE: &str = "usage: lume                       open the console
+const USAGE: &str = "usage: lume repl                  open the console
        lume --version             say which one this is
-       lume console FILE          open it after running a file, with its variables and functions
+       lume repl FILE             open it after running a file, with its variables and functions
        lume run FILE [ARGS...]    compile in memory and run
        lume dev FILE [ARGS...]    run it again each time that its files change
        lume build FILE [-o OUT]   create a standalone binary
@@ -330,7 +330,7 @@ in a project, which has a lume.toml:
        lume new NAME [--lib]      create one, for a program or a library
        lume run [ARGS...]         run src/main.lume
        lume dev [ARGS...]         run it again each time that its files change
-       lume console               open it after running src/console.lume, if there is one
+       lume repl                  open it after running src/console.lume, if there is one
        lume build                 create build/NAME
        lume test [FILE]           run the tests in the folder tests
        lume check                 look for errors without running
@@ -402,7 +402,9 @@ fn main() {
     };
     let done = |r: package::Res<()>| r.unwrap_or_else(|e| fail(format!("error: {e}")));
     match args[..] {
-        [] | ["console"] | ["console", _] => {
+        [] | ["help" | "--help" | "-h"] => println!("{USAGE}"),
+        // `console` is its name until 0.1.6.
+        ["repl" | "console"] | ["repl" | "console", _] => {
             let own = if args.len() == 1 { package::console() } else { None };
             let file = args.get(1).copied().or(own.as_ref().and_then(|f| f.to_str()));
             let files = Loader::new(packages(&file.map_or(Path::new("").into(), folder)));

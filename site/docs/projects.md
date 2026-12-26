@@ -6,7 +6,7 @@ lume run
 lume dev          # runs it again each time that you save a file
 lume test
 lume build        # creates build/shop
-lume console      # runs src/console.lume, if there is one, and opens a console
+lume repl         # runs src/console.lume, if there is one, and opens a console
 ```
 
 `lume.toml` says which packages a project uses, and `lume.lock` the exact commit of each one.

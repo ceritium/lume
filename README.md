@@ -32,7 +32,7 @@ puts "Total: #{areas.sum}"          # Total: 12.14
 - **Close to the speed of Go, with less memory.** Each task has its own memory, which goes
   away at once when it ends.
 - **A live console, also in production.** It uses the same compiler as the programs, and
-  opens with your own code loaded: `lume console FILE`.
+  opens with your own code loaded: `lume repl FILE`.
 - **Mistakes appear before it runs.** What can be `nil` has to be checked, a `case` has to
   cover every variant, and two tasks cannot modify the same variable.
 - **A web is a single binary.** HTTP, SQLite, PostgreSQL, JSON and templates that know HTML
@@ -63,8 +63,8 @@ also needs a C compiler.
 ```sh
 cargo build --release
 ln -s "$PWD/target/release/lume" ~/.local/bin/   # or any folder of your PATH
-target/release/lume                              # console (:help, Ctrl+C stops running code)
-target/release/lume console FILE                 # the console, with what a file defines
+target/release/lume repl                         # console (:help, Ctrl+C stops running code)
+target/release/lume repl FILE                    # the console, with what a file defines
 target/release/lume run examples/tour.lume       # compile in memory
 target/release/lume build examples/tour.lume -o tour   # standalone binary (needs cc)
 tests/run.sh                                     # tests (needs python3)
@@ -581,7 +581,7 @@ in the version that the project uses, or the newest one outside of a project tha
 `lume exec mvc new blog` creates a site that already works, and in it `lume exec mvc
 generate note title:String text:Text` adds a table with its pages and its test.
 
-`lume console` in a project starts with `src/console.lume`, if there is one.
+`lume repl` in a project starts with `src/console.lume`, if there is one.
 
 ## One style
 

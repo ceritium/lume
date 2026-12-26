@@ -76,7 +76,7 @@ check("twice", texts(main='require "./locales" as Texts\nstruct Texts\nend\n'), 
 
 check("fmt", run({}, "fmt", "-", stdin='require   "./locales"   as Texts\n'), 'require "./locales" as Texts\n', whole=True)
 files = {"locales/es.json": ES, "main.lume": 'require "./locales" as Texts\nt = Texts.new("es")\n'}
-check("console", run(files, "console", "main.lume", stdin="t.posts.count(1)\nt.posts.count(3)\n"), '=> "uno"\n=> "3"')
+check("console", run(files, "repl", "main.lume", stdin="t.posts.count(1)\nt.posts.count(3)\n"), '=> "uno"\n=> "3"')
 
 # A package with texts of its own, which do not mix with those of the program.
 got = run({

@@ -19,7 +19,7 @@ Pages change on their own when you save a file, and [show the error](/docs/proje
 | `src/application.lume` | What all the controllers have |
 | `src/migrations.lume` | The tables |
 | `src/app.lume` | The database and the settings |
-| `src/console.lume` | What `lume console` starts with |
+| `src/console.lume` | What `lume repl` starts with |
 | `public` | Styles and images |
 | `tests` | They ask for pages without a server |
 

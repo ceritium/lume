@@ -59,7 +59,7 @@ def start(**env):
     if pid == 0:
         os.environ.pop("NO_COLOR", None)
         os.environ.update(env)
-        os.execv(LUME, [LUME])
+        os.execv(LUME, [LUME, "repl"])
     return pid, tty
 
 

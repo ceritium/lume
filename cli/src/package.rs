@@ -635,7 +635,7 @@ pub fn new(name: &str, lib: bool) -> Res<()> {
     println!("Created {name}. Next: cd {name} && {}", if lib { "lume test" } else { "lume run" });
     Ok(())
 }
-/// What `lume console` opens in a project.
+/// What `lume repl` opens in a project.
 pub fn console() -> Option<PathBuf> {
     let m = project().ok()?;
     Some(m.dir.join("src/console.lume")).filter(|f| f.is_file())
