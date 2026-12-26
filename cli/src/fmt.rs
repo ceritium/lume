@@ -266,12 +266,9 @@ fn string(text: &str) -> String {
             out.extend(&c[i..(i + 2).min(c.len())]);
             i += 2;
         } else if c[i] == '#' && c.get(i + 1) == Some(&'{') {
-            let (start, mut depth) = (i + 2, 1);
-            i = start;
-            while depth > 0 {
-                depth += (c[i] == '{') as i32 - (c[i] == '}') as i32;
-                i += 1;
-            }
+            let start = i + 2;
+            // It has been read already, so it has an end.
+            i = after_code(&c, start).unwrap_or(c.len());
             let code: String = c[start..i - 1].iter().collect();
             let inside = if code.contains('\n') { None } else { items(&code).ok() };
             let code = inside.map_or(code, |items| write(&items, &[]).trim_end().to_string());

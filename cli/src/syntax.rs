@@ -55,11 +55,45 @@ const OPS: &[&str] = &[
     "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";", "?",
 ];
 
-/// `x += 1` is `Assign(x, Bin("+=", x, 1))`.
+/// `x += 1` is `Assign(x, Bin("+=", nil, 1))`.
 pub const UPDATES: [&str; 6] = ["||=", "+=", "-=", "*=", "/=", "%="];
 
+/// Each level is a call inside of another, here and in all that comes after.
+const DEEPEST: u32 = 1000;
+fn too_deep<T>(line: u32) -> Res<T> {
+    err(line, format!("this has more than {DEEPEST} levels, one inside of another"))
+}
+
+/// The position after the `}` of a `#{` whose code starts at `i`. The braces inside of its texts are not of it.
+pub fn after_code(c: &[char], mut i: usize) -> Option<usize> {
+    // What is open: the braces of the code of each text.
+    let mut open = vec![1];
+    let mut quoted = false;
+    while !open.is_empty() {
+        match (*c.get(i)?, quoted) {
+            ('\\', true) => i += 1,
+            ('#', true) if c.get(i + 1) == Some(&'{') => {
+                open.push(1);
+                quoted = false;
+                i += 1;
+            }
+            ('"', _) => quoted = !quoted,
+            ('{', false) => *open.last_mut()? += 1,
+            ('}', false) => {
+                *open.last_mut()? -= 1;
+                if open.last() == Some(&0) {
+                    open.pop();
+                    quoted = true;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(i)
+}
 /// Reads a string from `i` up to its closing quote, or up to the end.
-fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool) -> Res<(Vec<StrTok>, usize)> {
+fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool, depth: u32) -> Res<(Vec<StrTok>, usize)> {
     let at = |i: usize| c.get(i).copied().unwrap_or('\0');
     let mut parts = vec![];
     let mut lit = String::new();
@@ -87,20 +121,11 @@ fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool) -> Res<(Vec<StrT
             }
             '#' if at(i + 1) == '{' => {
                 let start = i + 2;
-                let mut depth = 1;
-                i = start;
-                while depth > 0 {
-                    match at(i) {
-                        '\0' => return err(*line, "unterminated #{...}"),
-                        '{' => depth += 1,
-                        '}' => depth -= 1,
-                        _ => {}
-                    }
-                    i += 1;
-                }
+                let Some(end) = after_code(c, start) else { return err(*line, "unterminated #{...}") };
+                i = end;
                 let code: String = c[start..i - 1].iter().collect();
                 parts.push(StrTok::Lit(std::mem::take(&mut lit)));
-                parts.push(StrTok::Code(lex(&code, *line)?));
+                parts.push(StrTok::Code(tokens(&code, *line, depth + 1)?));
                 *line += code.matches('\n').count() as u32;
             }
             other => {
@@ -136,7 +161,14 @@ fn heredoc(c: &[char], from: usize, name: &str, line: u32) -> Res<(Vec<char>, us
     Err(Error { line, msg: format!("this text needs a line with {name} at the end"), incomplete: true })
 }
 
-pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
+pub fn lex(src: &str, line: u32) -> Res<Vec<Token>> {
+    tokens(src, line, 0)
+}
+/// `depth` is how many texts are around.
+fn tokens(src: &str, mut line: u32, depth: u32) -> Res<Vec<Token>> {
+    if depth > DEEPEST {
+        return too_deep(line);
+    }
     let c: Vec<char> = src.chars().collect();
     let at = |i: usize| c.get(i).copied().unwrap_or('\0');
     let mut out: Vec<Token> = vec![];
@@ -167,7 +199,8 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             line += 1;
             i += 1;
             space = true;
-        } else if ch.is_whitespace() {
+        // Some editors start a file with an invisible character.
+        } else if ch.is_whitespace() || i == 0 && ch == '\u{feff}' {
             i += 1;
             space = true;
         } else if ch == '#' {
@@ -240,11 +273,11 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
             let next = (i..c.len()).find(|i| c[*i] == '\n').map_or(c.len(), |i| i + 1);
             let (body, end) = heredoc(&c, next, &name, line)?;
             after = Some((end, c[next - 1..end].iter().filter(|c| **c == '\n').count() as u32));
-            push(Tok::Str(text(&body, 0, &mut (line + 1), false)?.0), line, space, i);
+            push(Tok::Str(text(&body, 0, &mut (line + 1), false, depth)?.0), line, space, i);
             space = false;
         } else if ch == '"' {
             let start_line = line;
-            let (parts, end) = text(&c, i + 1, &mut line, true)?;
+            let (parts, end) = text(&c, i + 1, &mut line, true, depth)?;
             i = end + 1;
             push(Tok::Str(parts), start_line, space, i);
             space = false;
@@ -792,6 +825,7 @@ pub struct Parser {
     templates: Vec<(u32, String)>,
     /// That of the macro where it is, for `:field`.
     word: Option<String>,
+    depth: u32,
 }
 /// The name of the function that a template becomes. Nobody can write it.
 pub const RENDER: &str = "render ";
@@ -897,7 +931,18 @@ pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token
 
 impl Parser {
     fn new(toks: Vec<Token>, dir: &str) -> Parser {
-        Parser { toks, pos: 0, defaults: vec![], signatures: vec![], command: false, dir: dir.into(), templates: vec![], word: None }
+        Parser { toks, pos: 0, defaults: vec![], signatures: vec![], command: false, dir: dir.into(), templates: vec![], word: None, depth: 0 }
+    }
+    /// One more level from here. Those of a chain such as a + b + c are inside of `deeper`, which goes back.
+    fn level(&mut self) -> Res<()> {
+        self.depth += 1;
+        if self.depth > DEEPEST { too_deep(self.line()) } else { Ok(()) }
+    }
+    fn deeper<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let before = self.depth;
+        let done = self.level().and_then(|_| read(self));
+        self.depth = before;
+        done
     }
     /// The name of the function that `render "show"` calls, which is that of a file.
     fn render(&mut self, line: u32, name: String, args: &mut Vec<(Option<String>, Expr)>) -> Res<String> {
@@ -1432,7 +1477,7 @@ impl Parser {
         Ok((takes, Box::new(self.type_ast()?)))
     }
     fn type_ast(&mut self) -> Res<TypeAst> {
-        let t = self.plain_type()?;
+        let t = self.deeper(Self::plain_type)?;
         if self.is_op("|") && matches!(self.peek2(), Tok::Const(_)) {
             return err(self.line(), "a value has only one type: for one or another, use an enum");
         }
@@ -1536,6 +1581,10 @@ impl Parser {
             }
     }
     fn statement(&mut self) -> Res<Expr> {
+        self.deeper(Self::modified)
+    }
+    /// A statement with the conditions that go after it.
+    fn modified(&mut self) -> Res<Expr> {
         let mut s = self.simple_statement()?;
         loop {
             let line = self.line();
@@ -1547,6 +1596,7 @@ impl Parser {
                 return Ok(s);
             };
             s = Expr { line, kind };
+            self.level()?;
         }
     }
     /// The value after a `return` or a `next`, if there is one.
@@ -1624,7 +1674,7 @@ impl Parser {
         for op in UPDATES {
             if self.op(op) {
                 self.newlines();
-                let v = Expr { line, kind: Kind::Bin(op, Box::new(left.clone()), Box::new(self.expr()?)) };
+                let v = Expr { line, kind: Kind::Bin(op, Box::new(e(Kind::Nil)?), Box::new(self.expr()?)) };
                 return e(Kind::Assign(Box::new(left), Box::new(v)));
             }
         }
@@ -1635,7 +1685,7 @@ impl Parser {
         Ok(left)
     }
     pub fn expr(&mut self) -> Res<Expr> {
-        self.binary(0)
+        self.deeper(|p| p.binary(0))
     }
     fn binary(&mut self, level: usize) -> Res<Expr> {
         const LEVELS: &[&[&str]] = &[
@@ -1659,6 +1709,7 @@ impl Parser {
             };
             self.next();
             self.newlines();
+            self.level()?;
             let right = Box::new(self.binary(level + 1)?);
             let left_box = Box::new(left);
             let kind = match *op {
@@ -1674,7 +1725,7 @@ impl Parser {
     fn unary(&mut self) -> Res<Expr> {
         let line = self.line();
         if self.op("-") {
-            let e = self.unary()?;
+            let e = self.deeper(Self::unary)?;
             let kind = match e.kind {
                 Kind::Int(n) => Kind::Int(-n),
                 Kind::Float(n) => Kind::Float(-n),
@@ -1683,12 +1734,12 @@ impl Parser {
             return Ok(Expr { line, kind });
         }
         if self.op("!") || self.kw("not") {
-            return Ok(not(self.unary()?));
+            return Ok(not(self.deeper(Self::unary)?));
         }
         if self.kw("spawn") {
-            return Ok(Expr { line, kind: Kind::Spawn(Box::new(self.unary()?)) });
+            return Ok(Expr { line, kind: Kind::Spawn(Box::new(self.deeper(Self::unary)?)) });
         }
-        self.postfix()
+        self.deeper(Self::postfix)
     }
     fn args(&mut self, close: Option<&str>) -> Res<Vec<(Option<String>, Expr)>> {
         let outside = std::mem::replace(&mut self.command, close.is_none());
@@ -1827,6 +1878,7 @@ impl Parser {
             } else {
                 return Ok(e);
             }
+            self.level()?;
         }
     }
     #[allow(clippy::type_complexity)]
@@ -1875,6 +1927,7 @@ impl Parser {
                         StrTok::Code(toks) => {
                             let mut p = Parser::new(toks, &self.dir);
                             p.word = self.word.clone();
+                            p.depth = self.depth;
                             let e = p.expr()?;
                             p.end_of_statement()?;
                             self.templates.append(&mut p.templates);
@@ -2020,7 +2073,7 @@ impl Parser {
             self.next();
             let c = self.condition()?;
             self.kw("then");
-            Some(vec![self.if_rest(line, c)?])
+            Some(vec![self.deeper(|p| p.if_rest(line, c))?])
         } else {
             self.next();
             None

@@ -77,7 +77,8 @@ Comment.where("name = :q or text = :q", q: "Ana")
 
 `where`, `first` and `count` take them, also in `post.comments`. The names are columns if there is no
 text, and the values of the text if there is. A list goes with a name, `"id in (:ids)"`. An enum is
-the name of its variant, `where(status: "Draft")`. The values never become SQL. The names of the columns are
+`where(status: Status.Draft.to_json)`, whose name the compiler checks, or only the name, `"Draft"`: one
+that does not exist finds nothing. The values never become SQL. The names of the columns are
 checked when it runs, not by the compiler. `$1` works too, as in PostgreSQL.
 
 ## Queries in parts

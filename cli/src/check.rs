@@ -645,10 +645,11 @@ fn decided(cond: &Expr) -> Option<bool> {
     match &cond.kind {
         Kind::Name(n) => [(GIVEN, true), (MISSING, false)].iter().find(|(name, _)| n == name).map(|g| g.1),
         Kind::Not(e) => decided(e).map(|yes| !yes),
-        Kind::Bin("&&", a, b) if decided(a) == Some(true) => decided(b),
-        Kind::Bin("&&", a, _) if decided(a) == Some(false) => Some(false),
-        Kind::Bin("||", a, b) if decided(a) == Some(false) => decided(b),
-        Kind::Bin("||", a, _) if decided(a) == Some(true) => Some(true),
+        // Once each, or a long condition takes forever.
+        Kind::Bin(op @ ("&&" | "||"), a, b) => match decided(a)? {
+            yes if yes == (*op == "&&") => decided(b),
+            yes => Some(yes),
+        },
         _ => None,
     }
 }
@@ -1182,8 +1183,10 @@ impl<'a> Checker<'a> {
             if let Some(at) = d.at.as_ref().filter(|a| (a.lines.0..=a.lines.1).contains(&e.line)) {
                 e = Error { line: at.line, msg: format!("{} (in the code of {})", e.msg, at.name), ..e };
             }
-            let made = types.iter().filter(|(n, t)| **t != Ty::Var(n.to_string()));
-            made.for_each(|(n, t)| e.msg += &format!(" (where {n} is {t})"));
+            // Those of the functions that called this one say less.
+            let made = types.iter().filter(|(n, t)| **t != Ty::Var(n.to_string()) && !e.msg.contains(" (where "));
+            let made: Vec<_> = made.collect();
+            made.into_iter().for_each(|(n, t)| e.msg += &format!(" (where {n} is {t})"));
             e
         })
     }
@@ -2662,7 +2665,10 @@ impl<'a> Checker<'a> {
         }
         match variants.iter().position(|x| matches!(&x.1[..], [(_, ty)] if *ty == v.ty)) {
             Some(tag) => Ok(t(want.clone(), line, TKind::Variant(tag, vec![consume(v)]))),
-            None => err(line, format!("{want} cannot be made from {}", v.ty)),
+            None => {
+                let text = variants.iter().any(|x| matches!(&x.1[..], [(_, Ty::Str)])) && matches!(v.ty, Ty::Enum(..) | Ty::Struct(..));
+                err(line, format!("{want} cannot be made from {}{}", v.ty, if text { ": .to_json gives its text" } else { "" }))
+            }
         }
     }
     /// One of the values that a parameter such as `*names: String` takes.
