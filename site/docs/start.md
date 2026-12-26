@@ -34,7 +34,7 @@ And then:
 ```sh
 lume run hello.lume        # compiles in memory and runs
 lume build hello.lume      # creates hello, a program of its own
-lume                       # opens the console
+lume repl                  # opens the console
 ```
 
 ## A bigger one

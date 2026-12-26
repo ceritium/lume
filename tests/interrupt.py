@@ -18,7 +18,7 @@ CASES = {
 pid, tty = pty.fork()
 if pid == 0:
     os.environ["TERM"] = "dumb"
-    os.execv(LUME, [LUME])
+    os.execv(LUME, [LUME, "repl"])
 def read_until(pattern, seconds):
     seen, end = "", time.time() + seconds
     while time.time() < end:

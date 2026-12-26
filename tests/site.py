@@ -30,7 +30,7 @@ with open("../site/docs/console.md") as f:
     session = re.search(r"```console\n(.*?)```", f.read(), re.S)[1]
 typed = "".join(line[2:] for line in session.splitlines(True) if line[:2] in ("> ", ". "))
 shown = "".join(line for line in session.splitlines(True) if line[:2] not in ("> ", ". "))
-r = subprocess.run([lume], input=typed, capture_output=True, text=True, timeout=60)
+r = subprocess.run([lume, "repl"], input=typed, capture_output=True, text=True, timeout=60)
 if r.stdout.split("\n", 1)[1] != shown:
     sys.exit(f"console.md: the console gives:\n{r.stdout}")
 for path in glob.glob("../site/samples/*.lume"):
