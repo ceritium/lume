@@ -541,12 +541,12 @@ pub extern "C" fn rt_buf_print(ctx: &mut Ctx) {
     s.push('\n');
     let _ = std::io::stdout().write_all(s.as_bytes());
 }
-/// How the console colors the values that it shows.
-pub static PAINT: std::sync::OnceLock<fn(&str) -> String> = std::sync::OnceLock::new();
+/// How the console shows a value in a terminal: with colors, and in several lines.
+pub static SHOW: std::sync::OnceLock<fn(&str) -> String> = std::sync::OnceLock::new();
 #[no_mangle]
 pub extern "C" fn rt_buf_show(ctx: &mut Ctx) {
-    if let Some(paint) = PAINT.get() {
-        *ctx.buf() = paint(ctx.buf());
+    if let Some(show) = SHOW.get() {
+        *ctx.buf() = show(ctx.buf());
     }
     rt_buf_print(ctx);
 }

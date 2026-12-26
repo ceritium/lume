@@ -4,6 +4,7 @@ use crate::hints::{inside, methods, natives, on_type};
 use crate::natives::NATIVES;
 use crate::syntax::KEYWORDS;
 use crate::{check, fmt, Console};
+use lume_runtime::dev::libc;
 use rustyline::completion::{Completer, FilenameCompleter, Pair};
 use rustyline::highlight::{CmdKind, Highlighter};
 use std::borrow::Cow;
@@ -131,6 +132,86 @@ pub fn paint(src: &str) -> String {
     }
     out + &src[done..]
 }
+/// How the console shows a value in a terminal.
+pub fn show(text: &str) -> String {
+    let text = fold(text, width());
+    if has_color() { paint(&text) } else { text }
+}
+fn width() -> usize {
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut size) };
+    if size.ws_col == 0 { 80 } else { size.ws_col.into() }
+}
+/// Gives a line to each item of the lists, structs and so on that do not fit in one.
+fn fold(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    fold_at(text, 0, width, &mut out);
+    out
+}
+fn fold_at(text: &str, indent: usize, width: usize, out: &mut String) {
+    let last = if indent > 0 { "," } else { "" };
+    let fits = |text: &str| indent + text.chars().count() + last.len() <= width;
+    let Some((start, items)) = (if fits(text) { None } else { items(text) }) else { return *out += text };
+    *out += &text[..start];
+    let inner = indent + 2;
+    let plain = !items.iter().any(|i| i.contains(['"', '(', '[', '{', ':']));
+    let mut at = usize::MAX;
+    for item in &items {
+        let size = item.chars().count() + 1;
+        // Numbers share their line.
+        if plain && at.saturating_add(size + 1) <= width {
+            out.push(' ');
+            at += size + 1;
+        } else {
+            out.push('\n');
+            out.extend(std::iter::repeat_n(' ', inner));
+            at = inner + size;
+        }
+        fold_at(item, inner, width, out);
+        // This one says how many there are in all.
+        if !item.starts_with("... ") {
+            out.push(',');
+        }
+    }
+    out.push('\n');
+    out.extend(std::iter::repeat_n(' ', indent));
+    *out += &text[text.len() - 1..];
+}
+/// What is inside of the list, struct and so on that `text` ends with, and where it starts.
+fn items(text: &str) -> Option<(usize, Vec<&str>)> {
+    let (mut depth, mut start, mut from, mut items) = (0, 0, 0, vec![]);
+    let mut chars = text.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => loop {
+                match chars.next()?.1 {
+                    '"' => break,
+                    '\\' => _ = chars.next(),
+                    _ => {}
+                }
+            },
+            '(' | '[' | '{' => {
+                depth += 1;
+                if depth == 1 {
+                    (start, from) = (i + 1, i + 1);
+                }
+            }
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    items.push(&text[from..i]);
+                    return (i + 1 == text.len() && i > start).then_some((start, items));
+                }
+            }
+            ',' if depth == 1 => {
+                items.push(&text[from..i]);
+                from = i + 2;
+            }
+            _ => {}
+        }
+    }
+    None
+}
 pub fn paint_message(text: &str) -> String {
     match text.strip_prefix("error:") {
         Some(rest) => color(RED, "error:") + rest,
@@ -250,9 +331,29 @@ impl rustyline::hint::Hinter for Helper {
 impl rustyline::validate::Validator for Helper {}
 impl rustyline::Helper for Helper {}
 
+pub fn is_terminal() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdout())
+}
 /// Colors only go to a terminal, and never with <https://no-color.org>.
 pub fn has_color() -> bool {
-    use std::io::IsTerminal;
     let set = |name: &str| std::env::var(name).unwrap_or_default();
-    std::io::stdout().is_terminal() && set("NO_COLOR").is_empty() && set("TERM") != "dumb"
+    is_terminal() && set("NO_COLOR").is_empty() && set("TERM") != "dumb"
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fold() {
+        for same in ["=> [1, 2, 3]", "=> \"a text that is longer\"", "=> (Int, String) -> Int", "=> [\"without an end, (", "=> 123456789012345678901"] {
+            assert_eq!(super::fold(same, 20), same);
+        }
+        for (text, want) in [
+            ("=> [1000, 2000, 3000, 4000, 5000]", "=> [\n  1000, 2000, 3000,\n  4000, 5000,\n]"),
+            ("=> [A(b: \"], \\\", (\"), A(b: \"ñ\")]", "=> [\n  A(b: \"], \\\", (\"),\n  A(b: \"ñ\"),\n]"),
+            ("=> {\"a\" => [100, 200, 300], \"b\" => []}", "=> {\n  \"a\" => [\n    100, 200, 300,\n  ],\n  \"b\" => [],\n}"),
+            ("=> [\"one\", \"two\", ... 5000 items]", "=> [\n  \"one\",\n  \"two\",\n  ... 5000 items\n]"),
+        ] {
+            assert_eq!(super::fold(text, 20), want);
+        }
+    }
 }

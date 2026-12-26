@@ -74,7 +74,8 @@ python3 bench/leaks.py                           # memory limits of long loops
 
 The console colors the code and its results, and Tab completes names: those of the
 methods that a value has, also inside of a block or a function that is not finished.
-`NO_COLOR=1` turns the colors off, and there are none outside of a terminal.
+`NO_COLOR=1` turns the colors off, and there are none outside of a terminal. In one, a list
+that is too long for a line goes in several, one for each item.
 
 `LUME_THREADS=n` limits the number of cores, and `LUME_MEMORY=n` the memory of the arenas,
 in megabytes: by default, what the machine or the container has. `LUME_ARENA_DEBUG=1` overwrites
