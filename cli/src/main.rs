@@ -264,8 +264,8 @@ impl Console {
     }
     fn run(mut self, file: Option<&str>) {
         let color = editor::has_color();
-        if color {
-            let _ = rt::PAINT.set(editor::paint);
+        if editor::is_terminal() {
+            let _ = rt::SHOW.set(editor::show);
         }
         if let Some(file) = file {
             self.quiet = true;
@@ -309,7 +309,7 @@ impl Console {
     }
 }
 fn say(text: String) {
-    println!("{}", if rt::PAINT.get().is_some() { editor::paint_message(&text) } else { text });
+    println!("{}", if editor::has_color() { editor::paint_message(&text) } else { text });
 }
 fn describe(name: &str, sig: &Sig) -> String {
     let skip = usize::from(name.contains('#'));

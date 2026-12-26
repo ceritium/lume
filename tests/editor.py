@@ -1,5 +1,5 @@
 """Writes in a console that runs in a pseudo-terminal, to test its colors and completion."""
-import os, pty, re, select, signal, subprocess, sys, time
+import fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 LUME = "../target/release/lume"
 SETUP = """import http
 struct Order
@@ -113,6 +113,12 @@ try:
         assert piece in seen, (piece, seen)
     seen = ask(tty, "nope")
     assert "\x1b[31merror:\x1b[0m line 1: unknown name 'nope'" in seen, seen
+    order = "Order(id: 1, total: 2.5)"
+    seen = COLOR.sub("", ask(tty, "(1..4).map { |i| orders[0] }"))
+    assert "=> [\r\n" + ("  " + order + ",\r\n") * 4 + "]\r\n" in seen, seen
+    fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("4H", 40, 200, 0, 0))
+    seen = COLOR.sub("", ask(tty, "(1..4).map { |i| orders[0] }"))
+    assert "=> [" + ", ".join([order] * 4) + "]\r\n" in seen, seen
 finally:
     os.kill(pid, signal.SIGKILL)
 
@@ -120,7 +126,7 @@ for env in ({"TERM": "xterm", "NO_COLOR": "1"}, {"TERM": "dumb"}):
     pid, tty = start(**env)
     try:
         read(tty, prompt)
-        seen = ask(tty, '"a"') + ask(tty, "nope")
-        assert '=> "a"' in seen and "error: line 1" in seen and not re.search(r"\x1b\[[0-9;]+m", seen), seen
+        seen = ask(tty, '["a" * 80]') + ask(tty, "nope")
+        assert '=> [\r\n  "' + "a" * 80 + '",\r\n]' in seen and "error: line 1" in seen and not re.search(r"\x1b\[[0-9;]+m", seen), seen
     finally:
         os.kill(pid, signal.SIGKILL)

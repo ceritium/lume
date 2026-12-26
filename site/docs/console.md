@@ -15,6 +15,8 @@
 => 24
 ```
 
+In a terminal, a list or a struct that is too long for one line goes in several, one for each item. Of a long list you see the first 20 items, and how many there are.
+
 Errors never close it, and Ctrl+C stops the code that is running. `:help` lists its commands.
 
 ## With your program

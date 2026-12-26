@@ -6,3 +6,5 @@ examples/notes/build/
 examples/blog/build/
 examples/blog/blog.db*
 site/public/lume.wasm
+# `lume fmt` looks at the macros of the packages that they use.
+/packages/*/lume.lock
