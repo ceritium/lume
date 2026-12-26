@@ -107,9 +107,12 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
 follows the checks:
 
 ```ruby
-order = orders.find { |o| o.id == 7 }
-puts order.total if order
+if order = orders.find { |o| o.id == 7 }
+  puts order.total
+end
 name = user.nickname || "none"
+counts[word] ||= 0
+counts[word] += 1
 ```
 
 It follows variables, their fields and what is in a list or a hash. The result of a method has to be

@@ -20,9 +20,35 @@ MONCHO
 no nickname
 ```
 
-The compiler remembers what cannot change after the check: a variable, its fields, `if order.note`, and what is in a hash, `if ages["Ana"]`. It forgets them when something changes the variable. A method can give something else the second time, so put what it gives in a variable, as `name` above. Unless it is a [`memo` method](/docs/types), which keeps its result.
+The compiler remembers what cannot change after the check: a variable, its fields, `if order.note`, and what is in a hash, `if ages["Ana"]`. It also knows that there is a value after `name = "Ana"`. It forgets all of this when something changes the variable. A method can give something else the second time, so put what it gives in a variable, as `name` above. Unless it is a [`memo` method](/docs/types), which keeps its result.
 
 If you forget the check, the program does not compile. Take the `if name` out and look at the message.
+
+`if`, `elsif` and `while` can also keep what they ask for. The variable is only for what is inside. And `||=` gives a value to what is `nil`, and does nothing if there is one:
+
+```lume
+def nickname(user: String) -> String?
+  if user == "Ramón" then "Moncho" else nil end
+end
+
+if name = nickname("Ramón")
+  puts "#{name}, with #{name.size} letters"
+end
+
+counts: {String => Int} = {}
+"a b a".split.each do |letter|
+  counts[letter] ||= 0
+  counts[letter] += 1
+end
+puts counts
+```
+
+```output
+Moncho, with 6 letters
+{"a" => 2, "b" => 1}
+```
+
+They only take what can be `nil`, so `if x = 3` does not compile when you wanted to write `==`.
 
 `&.` calls a method only if there is a value. If not, the result is `nil`, and the arguments are not evaluated.
 

@@ -51,9 +51,12 @@ pub struct Token {
 }
 
 const OPS: &[&str] = &[
-    "...", "&&", "||", "=>", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "&", "+", "-", "*",
+    "...", "&&", "||=", "||", "=>", "==", "!=", "<=", ">=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "..", "&.", "&", "+", "-", "*",
     "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", "|", ",", ".", ":", "!", ";", "?",
 ];
+
+/// `x += 1` is `Assign(x, Bin("+=", x, 1))`.
+pub const UPDATES: [&str; 6] = ["||=", "+=", "-=", "*=", "/=", "%="];
 
 /// Reads a string from `i` up to its closing quote, or up to the end.
 fn text(c: &[char], mut i: usize, line: &mut u32, quoted: bool) -> Res<(Vec<StrTok>, usize)> {
@@ -1618,12 +1621,11 @@ impl Parser {
             let v = self.expr()?;
             return e(Kind::Assign(Box::new(left), Box::new(v)));
         }
-        for (op, bin) in [("+=", "+"), ("-=", "-"), ("*=", "*"), ("/=", "/"), ("%=", "%")] {
+        for op in UPDATES {
             if self.op(op) {
                 self.newlines();
-                let v = self.expr()?;
-                let sum = Expr { line, kind: Kind::Bin(bin, Box::new(left.clone()), Box::new(v)) };
-                return e(Kind::Assign(Box::new(left), Box::new(sum)));
+                let v = Expr { line, kind: Kind::Bin(op, Box::new(left.clone()), Box::new(self.expr()?)) };
+                return e(Kind::Assign(Box::new(left), Box::new(v)));
             }
         }
         if self.op("<<") {
@@ -1939,10 +1941,7 @@ impl Parser {
                 }
                 "if" | "unless" => {
                     self.next();
-                    let mut cond = self.expr()?;
-                    if w == "unless" {
-                        cond = not(cond);
-                    }
+                    let cond = if w == "unless" { not(self.expr()?) } else { self.condition()? };
                     self.kw("then");
                     self.if_rest(line, cond)
                 }
@@ -1965,9 +1964,16 @@ impl Parser {
                 }
                 "while" => {
                     self.next();
-                    let cond = self.expr()?;
-                    let body = self.body(&["end"])?;
+                    let mut cond = self.condition()?;
+                    let mut body = self.body(&["end"])?;
                     self.next();
+                    if let Kind::Assign(name, _) = &cond.kind {
+                        // It is stored in each turn, whose memory goes away at its end.
+                        let none = Expr { line, kind: Kind::Bin("==", name.clone(), Box::new(Expr { line, kind: Kind::Nil })) };
+                        let stop = Expr { line, kind: Kind::If(Box::new(none), vec![Expr { line, kind: Kind::Break }], None) };
+                        let store = std::mem::replace(&mut cond, Expr { line, kind: Kind::Bool(true) });
+                        body.splice(0..0, [store, stop]);
+                    }
                     e(Kind::While(Box::new(cond), body))
                 }
                 "parallel" => {
@@ -1992,6 +1998,17 @@ impl Parser {
             _ => self.unexpected("an expression"),
         }
     }
+    /// What goes after an `if` or a `while`, which can be `x = value`.
+    fn condition(&mut self) -> Res<Expr> {
+        let line = self.line();
+        let stores = matches!(self.peek(), Tok::Ident(n) if !KEYWORDS.contains(&n.as_str())) && self.peek2() == &Tok::Op("=");
+        let e = self.expr()?;
+        if !stores || !self.op("=") {
+            return Ok(e);
+        }
+        let v = self.expr()?;
+        Ok(Expr { line, kind: Kind::Assign(Box::new(e), Box::new(v)) })
+    }
     fn if_rest(&mut self, line: u32, cond: Expr) -> Res<Expr> {
         let then = self.body(&["end", "else", "elsif"])?;
         let other = if self.kw("else") {
@@ -2001,7 +2018,7 @@ impl Parser {
         } else if self.is_kw("elsif") {
             let line = self.line();
             self.next();
-            let c = self.expr()?;
+            let c = self.condition()?;
             self.kw("then");
             Some(vec![self.if_rest(line, c)?])
         } else {
@@ -2089,6 +2106,7 @@ pub fn assigned(e: &Expr, out: &mut Vec<String>) {
                 assigned(r, out);
             }
         }
+        Kind::Name(n) if n.ends_with('!') => out.push(".self".into()),
         Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Nil | Kind::Name(_) | Kind::Const(_) | Kind::Generic(..) | Kind::Return(None) | Kind::Next(None) | Kind::Break => {}
     }
 }

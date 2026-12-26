@@ -38,6 +38,7 @@ error: line 5: division by zero
 => "small"
 => {"ana" => 31}
 => {"ana" => 31, "bob" => 25}
+=> {"ana" => 31, "bob" => 25}
 => Int?
 => "<p>2</p>\n"
 => ["<p", "2</p", ""]
@@ -116,3 +117,7 @@ slow
 => Pair#rules(&found: String -> Nil) -> Nil
 a
 b
+=> nil
+=> 3
+=> 5
+error: line 1: unknown name 'other'
