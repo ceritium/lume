@@ -94,7 +94,7 @@ post.save        # nil, and nothing is saved
 
 - A field that can be nil is right without a value, except for `presence`.
 - The compiler knows the fields and their types: `validates titel` or the `length` of an `Int` do not compile.
-- `uniqueness` asks the database. Another request can take the same value a moment later, so the table needs a `unique` too. If it refuses the row then, `save` gives nil.
+- `uniqueness` asks the database. Another request can take the same value a moment later, so the table needs a `unique` too. If it refuses the row then, `save` gives nil. Inside of a transaction of PostgreSQL it is an error, because nothing more can be asked there.
 
 `with` takes any expression, such as a method of the model:
 

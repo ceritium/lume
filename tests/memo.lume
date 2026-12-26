@@ -232,3 +232,31 @@ end
 purse = Purse.new
 puts purse.coin_count
 puts purse.coin_count
+
+# The hidden number of a struct is not a field of its JSON.
+puts Item.from_json("{\"price\": 4, \"(memo)\": 0}").double
+
+# Another run would give another number.
+struct Page
+  n: Int
+
+  memo def text -> String
+    "#{random(1_000_000_000_000)}" + "t" * 2000
+  end
+end
+
+# A result stays while its struct does, also in a long map and inside of functions.
+pages = (1..2_000).map do |i|
+  page = Page.new(i)
+  {page, page.text}
+end
+puts pages.all? { |page, text| page.text == text }
+kept: [{(-> String), String}] = []
+i = 0
+while i < 2_000
+  page = Page.new(i)
+  text = page.text
+  kept.push!({-> { page.text }, text})
+  i += 1
+end
+puts kept.all? { |f, text| f.call == text }

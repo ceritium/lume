@@ -179,6 +179,10 @@ fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
     Ok(())
 }
 
+/// `lume dev` tries again when it appears or changes.
+pub fn wait_for(path: &Path) {
+    path.to_str().into_iter().for_each(lume_runtime::dev::watch);
+}
 /// Whether another use of a macro can add more to it: it gives nothing back.
 fn joins(d: &Def) -> bool {
     d.at.is_some() && d.owner.is_some() && !d.on_type && d.ret.as_ref().is_none_or(|r| *r == TypeAst::Name("Nil".into())) && !d.is_default() && !d.params.iter().any(|p| p.0.starts_with('*'))
@@ -261,7 +265,10 @@ impl Loader {
     /// The file at `path`, once.
     fn file(&mut self, path: &Path, line: u32, package: &str, prog: &mut Program) -> Res<()> {
         let read = |p: &Path| Ok::<_, std::io::Error>((p.canonicalize()?, std::fs::read_to_string(p)?));
-        let (real, src) = read(path).or_else(|e| err(line, format!("cannot read {}: {e}", path.display())))?;
+        let (real, src) = read(path).or_else(|e| {
+            wait_for(path);
+            err(line, format!("cannot read {}: {e}", path.display()))
+        })?;
         if self.ids.contains_key(&real) {
             return Ok(());
         }
@@ -281,6 +288,8 @@ impl Loader {
     /// The type `name`, with the texts of the JSON files of a folder, once.
     fn texts(&mut self, folder: &Path, line: u32, name: &str, package: &str, prog: &mut Program) -> Res<()> {
         let cannot = |e: std::io::Error| Error { line, msg: format!("cannot read {}: {e}", folder.display()), incomplete: false };
+        // Also if it fails, as the next one can be the right one.
+        wait_for(folder);
         let key = folder.canonicalize().map_err(cannot)?.join(format!("{package} as {name}"));
         if self.ids.contains_key(&key) {
             return Ok(());

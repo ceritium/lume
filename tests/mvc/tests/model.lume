@@ -9,6 +9,7 @@ struct Post
   title: String
   stars: Int = 0
   kind: String = "text"
+  tags: [String] = []
 
   has_many comments: Comment
   #=> def comments -> mvc.Many[Comment]
@@ -17,6 +18,8 @@ struct Post
   #=> def cover -> Cover?
 
   validates title, presence: true, length: 1..20, with: shouting
+  validates tags, presence: true, if: kind == "photo"
+  validates kind, with: if kind == "none" then "is not this" else nil end, message: "say which"
   validates stars, range: 0..5
   validates kind, inclusion: ["text", "photo"]
 
@@ -111,7 +114,7 @@ def spanish(problem: web.Problem) -> String
 end
 
 ar.migrate([
-  "create table posts (id #{ar.id}, title text not null, stars bigint not null, kind text not null)",
+  "create table posts (id #{ar.id}, title text not null, stars bigint not null, kind text not null, tags text not null)",
   "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
   "create table covers (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, image text not null)",
   "create table members (id #{ar.id}, email text not null unique, code text not null unique, name text not null, age bigint, nick text, guest boolean not null)",
@@ -129,6 +132,12 @@ end
 test "a problem of the program, and all those of a field" do
   assert Post.new(title: "HELLO").errors == {"title" => ["cannot shout"]}
   assert Post.new(title: "HELLO" * 5).errors == {"title" => ["can have 20 characters at most", "cannot shout"]}
+end
+
+test "an empty list is missing, and message is instead of any text" do
+  assert Post.new(title: "a", kind: "photo").errors == {"tags" => ["is missing"]}
+  assert Post.new(title: "a", kind: "photo", tags: ["[]"]).valid?
+  assert Post.new(title: "a", kind: "none").errors == {"kind" => ["say which", "is not one of the options"]}
 end
 
 test "in another language" do
@@ -172,6 +181,8 @@ test "what another row has" do
   same.email = "eva@example.com"
   same.code = "A1"
   assert failure { same.save }.include?("code")
+  # Also where nothing more can be asked after the error.
+  assert failure { Member.transaction { same.save } }.include?("code")
   # Two without a nick are not the same.
   same.code = "A3"
   assert same.save != nil

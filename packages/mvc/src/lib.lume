@@ -52,7 +52,7 @@ interface Model
         yield Wrong.new(:field, web.Problem.Taken, message) if !Rule.none?(field) && !Self.query.where(field: field).where("id <> ?", id).empty?
       end
       if given?(with)
-        yield Wrong.new(:field, nil, with)
+        yield Wrong.new(:field, nil, Rule.instead(with, message))
       end
     end
   end
@@ -91,8 +91,14 @@ interface Model
     begin
       self.write
     rescue => e
-      # Another request can take a name after this one asked for it.
-      raise e if self.valid?
+      # Another request can take a name after this one asked for it. In a transaction PostgreSQL
+      # does not answer after an error, and then only the first one says what happened.
+      taken = begin
+        !self.valid?
+      rescue
+        false
+      end
+      raise e if !taken
       nil
     end
   end

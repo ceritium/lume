@@ -132,3 +132,40 @@ test "the pieces of a condition" do
   # With $1, ? is an operator of PostgreSQL.
   assert ar.condition_of("T", [], "data ? $1", [sql.Value.Text("k")], {}).text == "data ? $1"
 end
+
+# Its names are those of the parameters of `where`.
+struct Phone
+  include ar.Model
+
+  id: Int = 0
+  condition: String
+  values: Int = 0
+end
+
+test "a column can be called as a parameter" do
+  ar.database.exec("create table phones (id #{ar.id}, condition text not null, \"values\" bigint not null)")
+  ["new", "used"].each { |c| Phone.new(condition: c).save }
+  assert Phone.where(condition: "new").size == 1
+  assert Phone.query.where(condition: "new", values: 0).count == 1
+  assert Phone.first(condition: "used")&.id == 2 && Phone.count(condition: "used") == 1
+  assert Phone.where(condition: "1 = 1").empty?
+end
+
+def failure(&block: -> Nil) -> String
+  begin
+    yield
+    ""
+  rescue => e
+    e
+  end
+end
+
+test "names and ? do not go together" do
+  assert failure { Comment.where("stars > ? and text = :text", text: "b") }.include?("use only names")
+  assert failure { Comment.where("stars > $1 and text = :text", text: "b") }.include?("use only names")
+end
+
+test "the first of none" do
+  assert Comment.query.limit(0).first == nil
+  assert Comment.query.limit(3).first != nil
+end

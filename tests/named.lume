@@ -36,7 +36,9 @@ puts show(named: 3, values: 4)
 puts outer(1, 2, a: "b")
 puts outer
 puts tags("a", href: "/", title: "Home")
-puts tags(title: "First", name: "p")
+puts tags("p", title: "First")
+# As in Ruby, a name is never that of another parameter.
+puts show(text: "x"), tags("p", name: "n")
 puts same(a: 1, b: 2)
 puts Tag.make(id: "x") + Tag.new("i").with(id: "y")
 puts tags("a", **{"class" => "big"})

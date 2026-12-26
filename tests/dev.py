@@ -17,22 +17,24 @@ http.serve({port}) do |req|
 end
 '''
 import socket
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-def get(path="/", cookie=""):
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+def free():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+port = free()
+def get(path="/", cookie="", host="127.0.0.1", timeout=10):
+    c = http.client.HTTPConnection(host, port, timeout=timeout)
     c.request("GET", path, headers={"cookie": cookie})
     r = c.getresponse()
     return r.status, r.read().decode(), r.getheader("set-cookie") or ""
 def expect(what, fine, got=""):
     if not fine:
         sys.exit(f"{what}: {got!r}\n{''.join(output)}")
-def until(what, check):
+def until(what, check, host="127.0.0.1"):
     end = time.time() + 10
     while time.time() < end:
         try:
-            got = get()
+            got = get(host=host)
             if check(got):
                 return got
         except OSError as e:
@@ -90,6 +92,29 @@ try:
     going = False
     visitor.join()
     expect("a closed port", refused == [], refused)
+    # What was missing can be a folder too.
+    write("src/main.lume", main("fifth").replace("../public", "../files"))
+    until("a folder that is missing", lambda g: "there is no folder" in g[1])
+    write("files/style.css", "a")
+    until("now it is there", lambda g: "fifth" in g[1])
+    # Another host of the same port, and then another port, which closes the first one.
+    write("src/main.lume", main("sixth").replace(f"({port})", f'({port}, host: "localhost")'))
+    until("another host", lambda g: "sixth" in g[1], host="localhost")
+    before, port = port, free()
+    write("src/main.lume", main("seventh"))
+    until("another port", lambda g: "seventh" in g[1])
+    now, port = port, before
+    end = time.time() + 10
+    while True:
+        try:
+            get(host="localhost", timeout=0.2)
+        except ConnectionRefusedError:
+            break
+        except OSError:
+            pass
+        expect("the port of before closes", time.time() < end)
+        time.sleep(0.05)
+    port = now
     # The program does not stay when lume dev ends in a bad way.
     dev.kill()
     dev.wait()
@@ -102,6 +127,24 @@ try:
             break
     else:
         expect("the program ends too", False)
+finally:
+    dev.kill()
+    dev.wait()
+# Without a project, a file that is missing is only known by what asks for it.
+alone = os.path.join(tmp.name, "alone")
+port = free()
+os.remove(os.path.join(tmp.name, "lume.toml"))
+write("alone/main.lume", f'require "./orders"\nimport http\nhttp.serve({port}) {{ |r| http.text(hello) }}\n')
+output = []
+dev = subprocess.Popen([LUME, "dev", "main.lume"], cwd=alone, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+threading.Thread(target=lambda: output.extend(dev.stdout), daemon=True).start()
+try:
+    end = time.time() + 10
+    while not any("waiting" in line for line in output):
+        expect("a file that is missing", time.time() < end)
+        time.sleep(0.02)
+    write("alone/orders.lume", 'def hello -> String\n  "hi"\nend\n')
+    until("the file is there", lambda g: g[1] == "hi")
 finally:
     dev.kill()
 print("lume dev ok")

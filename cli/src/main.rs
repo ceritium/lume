@@ -370,8 +370,8 @@ fn main() {
         files.testing = testing;
         rt::natives::TESTING.store(testing, std::sync::atomic::Ordering::Relaxed);
         let mut be = jit();
-        let compiled = compile_file(&mut be, Path::new(file), &read(file), &mut files);
         rt::dev::watch(file);
+        let compiled = compile_file(&mut be, Path::new(file), &read(file), &mut files);
         files.paths().filter_map(|p| p.to_str()).for_each(rt::dev::watch);
         let id = compiled
             .unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));

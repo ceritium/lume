@@ -65,6 +65,9 @@ def condition_of(record: String, columns: [String], text: String?, values: [sql.
   marks = marks(text)
   if !named.empty?
     raise "the values of '#{text}' go either with names or without them" if !values.empty?
+    # SQLite would give to these the values of the names.
+    other = marks.find { |mark| !mark.starts_with?(":") }
+    raise "'#{text}' has #{other}, and its values go with names: use only names" if other
     unused = named.keys.find { |name| !marks.include?(":#{name}") }
     raise "'#{text}' has no :#{unused}" if unused
     places: {String => String} = {}
@@ -202,7 +205,8 @@ struct Query[Record]
   end
 
   def first -> Record?
-    self.limit(1).to_a.first
+    top = most || 1
+    self.limit(if top < 1 then top else 1 end).to_a.first
   end
 
   def count -> Int

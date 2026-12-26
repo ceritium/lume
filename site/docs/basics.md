@@ -120,7 +120,7 @@ Good morning, Ana
 
 Parameters are read-only.
 
-With `*` the last parameter takes any number of values, as a list. With `**` it takes those with a name that is not of another parameter, as a hash:
+With `*` the last parameter takes any number of values, as a list. With `**` it takes those with a name, as a hash, and then the others go by position:
 
 ```lume
 def tag(name: String, *classes: String, **attributes: String) -> String

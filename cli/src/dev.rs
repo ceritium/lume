@@ -15,6 +15,8 @@ use std::time::{Duration, Instant, SystemTime};
 const TICK: Duration = Duration::from_millis(100);
 /// How long an old version has to finish its requests.
 const FINISH: Duration = Duration::from_secs(3);
+/// After this long without asking for more, a version already has all its ports.
+const SETTLED: Duration = Duration::from_secs(1);
 /// The end of what the program wrote, for the page with the error.
 const KEPT: usize = 16 * 1024;
 
@@ -31,6 +33,9 @@ struct Running {
     asked: Vec<u8>,
     said: Arc<Mutex<Vec<u8>>>,
     reader: std::thread::JoinHandle<()>,
+    /// The ports of this version, and when it asked for the last one.
+    open: BTreeSet<String>,
+    since: Instant,
 }
 
 pub fn run(args: &[&str]) -> Result<(), String> {
@@ -51,6 +56,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             match &ended {
                 None => {
                     listen(&mut now, &mut ports, &mut used, &mut seen);
+                    if !now.open.is_empty() && now.since.elapsed() > SETTLED {
+                        ports.retain(|address, _| now.open.contains(address));
+                    }
                     if let Some(status) = now.child.try_wait().map_err(|e| e.to_string())? {
                         while listen(&mut now, &mut ports, &mut used, &mut seen) {}
                         // Something that it started can still have its output open.
@@ -111,7 +119,7 @@ fn start(args: &[&str], version: u128, secret: &str) -> std::io::Result<Running>
             keep.drain(..extra);
         }
     });
-    Ok(Running { child, parent, asked: vec![], said, reader })
+    Ok(Running { child, parent, asked: vec![], said, reader, open: BTreeSet::new(), since: Instant::now() })
 }
 fn stop(child: &mut Child) {
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
@@ -145,10 +153,13 @@ fn listen(now: &mut Running, ports: &mut BTreeMap<String, TcpListener>, used: &m
         if let Some(path) = line.strip_prefix("watch ") {
             let path = Path::new(path).canonicalize().unwrap_or(path.into());
             if used.insert(path.clone()) {
-                all(&path, &|_| true, seen);
+                in_use(&path, seen);
             }
         } else if let Some(address) = line.strip_prefix("listen ") {
             let (port, host) = address.split_once(' ').unwrap_or((address, ""));
+            // Another host of the same port could not open next to the one of before.
+            ports.retain(|old, _| old == address || now.open.contains(old) || old.split(' ').next() != Some(port));
+            (now.since, _) = (Instant::now(), now.open.insert(address.into()));
             let open = match ports.get(address) {
                 Some(l) => Ok(l),
                 None => TcpListener::bind((host, port.parse().unwrap_or(0))).map(|l| &*ports.entry(address.into()).or_insert(l)),
@@ -230,8 +241,15 @@ fn files(place: &Path, used: &BTreeSet<PathBuf>) -> Files {
     if let Some(dir) = place.ancestors().find(|d| d.join("lume.toml").is_file()) {
         all(dir, &code, &mut out);
     }
-    used.iter().for_each(|p| all(p, &|_| true, &mut out));
+    used.iter().for_each(|p| in_use(p, &mut out));
     out
+}
+/// A file, or a folder with all that it has. It can be missing, and an empty one is not.
+fn in_use(path: &Path, out: &mut Files) {
+    if path.is_dir() {
+        out.insert(path.into(), (None, 0));
+    }
+    all(path, &|_| true, out);
 }
 fn all(dir: &Path, wanted: &dyn Fn(&Path) -> bool, out: &mut Files) {
     let add = |path: PathBuf, out: &mut Files| {

@@ -101,3 +101,28 @@ tally = Tally.new
 tally.count!(2)
 tally.count!(1)
 puts tally
+
+# Without the option, an `if` without `else` is nil as any other.
+macro capped(field, at)
+  def limit -> Int?
+    if given?(at)
+      at
+    end
+  end
+end
+
+struct Cup
+  size: Int = 1
+
+  capped size, at: 9
+  #=> def limit -> Int?
+end
+
+struct Glass
+  size: Int = 1
+
+  capped size
+  #=> def limit -> Int?
+end
+
+puts Cup.new.limit || 0, Glass.new.limit || 0
