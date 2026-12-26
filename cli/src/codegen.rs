@@ -304,7 +304,10 @@ impl<M: Module> Backend<M> {
     }
     /// What the program calls a folder: its path, or another name when it is inside.
     fn folder(&mut self, path: &str) -> String {
-        let Some(folders) = &mut self.folders else { return path.into() };
+        let Some(folders) = &mut self.folders else {
+            lume_runtime::dev::watch(path);
+            return path.into();
+        };
         let i = folders.iter().position(|f| f == path).unwrap_or_else(|| {
             folders.push(path.into());
             folders.len() - 1

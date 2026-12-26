@@ -9,7 +9,7 @@ def command(arguments: [String])
     raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name)
     raise "#{name} already exists" if File.exists?(name)
     write_files(name, new_site(name))
-    puts "Created #{name}. Next: cd #{name} && lume run"
+    puts "Created #{name}. Next: cd #{name} && lume dev"
   when "generate"
     raise "usage: lume exec mvc generate note title:String text:Text" if arguments.size < 3 && arguments.drop(1) != ["accounts"]
     raise "run it in the folder of a site, which has src/routes.lume" if !File.exists?("src/routes.lume")
@@ -58,7 +58,7 @@ def add_resource(r: Resource)
     changes["src/routes.lume"] = with_resource(File.read("src/routes.lume"), r)
   end
   add(new_resource(r), changes)
-  puts "Next: lume run, and #{if parent then "the page of a #{parent.row}" else "http://localhost:3000/#{r.rows}" end}"
+  puts "Next: lume dev, and #{if parent then "the page of a #{parent.row}" else "http://localhost:3000/#{r.rows}" end}"
   if r.owned
     puts "Each user only sees their own."
   elsif parent
@@ -78,7 +78,7 @@ def add_accounts
     "src/layout.html.elume" => accounts_layout(File.read("src/layout.html.elume")),
     "tests/support/ask.lume" => accounts_visitor(helper),
   })
-  puts "Next: lume run, and http://localhost:3000/account/new"
+  puts "Next: lume dev, and http://localhost:3000/account/new"
   puts "The resources now ask for an account, and anybody can create one."
 end
 

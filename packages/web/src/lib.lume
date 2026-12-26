@@ -37,6 +37,10 @@ struct App
     out = response
     seen = c.notice != nil && out.file == nil && !out.cookies.any? { |k| k.starts_with?("notice=") }
     out.delete_cookie!("notice") if seen && out.status != 303
+    dev = env("LUME_DEV")
+    if dev && out.file == nil && (out.headers["content-type"] || "").starts_with?("text/html")
+      out.body = "#{out.body}<script src=\"/lume-dev.js?#{dev}\"></script>\n"
+    end
     defaults = {
       "content-security-policy" => policy,
       "referrer-policy" => "strict-origin-when-cross-origin",
@@ -174,10 +178,11 @@ def web_page(text: String, status: Int) -> http.Response
   http.respond(status, "text/plain; charset=utf-8", text)
 end
 
-# Without a secret there is a new one each time, so sessions end with the program.
+# Without a secret there is a new one each time, so sessions end with the program. With
+# `lume dev`, when it does.
 def app(assets: http.Assets? = nil, secret: String? = nil, https: Bool = false, policy: String = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", words: (Problem -> String) = ->(p: Problem) { english(p) }) -> App
   if secret
     raise "the secret has to have 32 characters or more" if secret.size < 32
   end
-  App.new(assets, secret || crypto.token, https, policy, words)
+  App.new(assets, secret || env("LUME_DEV_SECRET") || crypto.token, https, policy, words)
 end

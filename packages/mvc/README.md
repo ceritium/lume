@@ -12,7 +12,7 @@ blog in two languages, with drafts and comments.
 
 ```sh
 lume exec mvc new blog && cd blog
-lume run          # http://localhost:3000
+lume dev          # http://localhost:3000, and again with each change
 ```
 
 In its folder, this adds a table with pages to list, show, create, edit and delete its rows, and a

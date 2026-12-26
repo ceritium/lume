@@ -4,7 +4,7 @@ use crate::natives::{url_decode, Call};
 use crate::multipart::{self, Form, Upload};
 use crate::{bytes_ref, new_bytes, new_str, rt_array_new, rt_hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{IpAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -421,6 +421,13 @@ fn converse(stream: TcpStream, job: Job) {
     while ready && !stopped() {
         match c.request(job.limits) {
             Ok(r) => {
+                if let Some((kind, text)) = crate::dev::answer(&r.target) {
+                    let headers = format!("content-type: {kind}; charset=utf-8\r\ncache-control: no-store\r\n");
+                    if send(&mut c.stream, 200, &headers, text.len() as u64, r.keep, Some(&mut text.as_bytes())) && r.keep {
+                        continue;
+                    }
+                    break;
+                }
                 let start = ctx.mark();
                 let keep = unsafe { answer(&mut ctx, job, &r, &mut c.stream) };
                 ctx.reset(start);
@@ -460,7 +467,7 @@ pub unsafe extern "C" fn rt_serve(
     let (Ok(body), Ok(upload)) = (usize::try_from(max_body), usize::try_from(max_upload)) else {
         return fail(ctx, "max_body and max_upload cannot be negative".into());
     };
-    let listener = match TcpListener::bind((host, number)).and_then(|l| l.set_nonblocking(true).map(|_| l)) {
+    let listener = match crate::dev::listen(host, number).and_then(|l| l.set_nonblocking(true).map(|_| l)) {
         Ok(l) => l,
         Err(e) => return fail(ctx, format!("cannot listen on {host}:{port}: {e}")),
     };

@@ -179,6 +179,11 @@ impl Loader {
         Loader { packages, ..Default::default() }
     }
     /// What the main file can import.
+    /// The files that it has read, also if there is an error in one.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        // The key of a folder of texts has more after it.
+        self.ids.keys().map(|p| if p.is_file() { p } else { p.parent().unwrap_or(p) })
+    }
     pub fn importable(&self) -> BTreeSet<String> {
         let own = self.packages.get("").into_iter().flat_map(|p| p.dependencies.keys().map(String::as_str));
         STANDARD.iter().map(|p| p.0).filter(|n| *n != CORE).chain(own).map(String::from).collect()

@@ -1,5 +1,6 @@
 mod check;
 mod codegen;
+mod dev;
 mod editor;
 mod fmt;
 mod html;
@@ -318,6 +319,7 @@ const USAGE: &str = "usage: lume                       open the console
        lume --version             say which one this is
        lume console FILE          open it after running a file, with its variables and functions
        lume run FILE [ARGS...]    compile in memory and run
+       lume dev FILE [ARGS...]    run it again each time that its files change
        lume build FILE [-o OUT]   create a standalone binary
        lume fmt [FILES...]        write them in the only style, or all those in this folder:
                                   [--check] only lists them, - goes from the input to the output
@@ -327,6 +329,7 @@ const USAGE: &str = "usage: lume                       open the console
 in a project, which has a lume.toml:
        lume new NAME [--lib]      create one, for a program or a library
        lume run [ARGS...]         run src/main.lume
+       lume dev [ARGS...]         run it again each time that its files change
        lume console               open it after running src/console.lume, if there is one
        lume build                 create build/NAME
        lume test [FILE]           run the tests in the folder tests
@@ -340,6 +343,11 @@ in a project, which has a lume.toml:
        lume publish               tag this version of a library";
 
 fn main() {
+    if let Some(fd) = std::env::var(dev::SOCKET).ok().and_then(|fd| fd.parse().ok()) {
+        // What this program starts is not part of it.
+        unsafe { std::env::remove_var(dev::SOCKET) };
+        rt::dev::join(fd, std::env::var(dev::VERSION).unwrap_or_default());
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let read = |p: &str| {
@@ -361,7 +369,10 @@ fn main() {
         files.testing = testing;
         rt::natives::TESTING.store(testing, std::sync::atomic::Ordering::Relaxed);
         let mut be = jit();
-        let id = compile_file(&mut be, Path::new(file), &read(file), &mut files)
+        let compiled = compile_file(&mut be, Path::new(file), &read(file), &mut files);
+        rt::dev::watch(file);
+        files.paths().filter_map(|p| p.to_str()).for_each(rt::dev::watch);
+        let id = compiled
             .unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
         rt::set_files(files.names);
         be.module.finalize_definitions().unwrap();
@@ -401,6 +412,7 @@ fn main() {
             });
         }
         ["run", file, ref rest @ ..] if file.ends_with(".lume") => run(file, rest, false),
+        ["dev", ref rest @ ..] => done(dev::run(rest)),
         ["test", file] => run(file, &[], true),
         ["test"] => {
             let (dir, files) = package::tests().unwrap_or_else(|e| fail(format!("error: {e}")));
