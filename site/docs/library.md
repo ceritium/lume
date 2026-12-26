@@ -106,4 +106,4 @@ net.open("example.com", 443, tls: true, timeout: 10.0) do |c|
 end
 ```
 
-There are also `write`, `read`, `read_bytes(size)` and `read_all`, with `Bytes`. `secure` goes on with TLS, for protocols that ask for it later. The package [mail](https://github.com/ceritium/lume/tree/main/packages/mail) is an example.
+There are also `write`, `read`, `read_bytes(size)` and `read_all`, with `Bytes`. `secure` goes on with TLS, for protocols that ask for it later, and `address` is that of the server that answered. The `timeout` is for each operation, and for each part of a long `write` or `read_all`. The package [mail](https://github.com/ceritium/lume/tree/main/packages/mail) is an example.

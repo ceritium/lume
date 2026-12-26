@@ -1,6 +1,7 @@
 # Connections of the network, for protocols that Lume does not have. In client/src/net.rs.
 
-# A copy uses the same connection. Each operation has `timeout` seconds.
+# A copy uses the same connection. Each operation has `timeout` seconds, and `write` and
+# `read_all` have them for each part that goes or arrives.
 struct Connection
   id: Int
   host: String
@@ -34,19 +35,17 @@ struct Connection
 
   # Everything up to the end of the connection.
   def read_all(max: Int = 100_000_000) -> Bytes
-    Runtime.net_read_until(id, "".bytes, max, timeout)
+    Runtime.net_read_all(id, max, timeout)
   end
 
-  # Without its end. Nothing if the connection has ended.
+  # Without its end, and with � for what is not UTF-8. Nothing if the connection has ended.
   def read_line(max: Int = 65536) -> String?
-    line = Runtime.net_read_until(id, "\n".bytes, max, timeout)
-    return nil if line.size == 0
-    raise "the connection closed before the end" if line[-1] != 10
-    line = line[0...-1]
-    line = line[0...-1] if line.size > 0 && line[-1] == 13
-    text = line.text
-    raise "this line is not text" unless text
-    text
+    Runtime.net_line(id, max, timeout)
+  end
+
+  # The one of the server that answered: a name can have several.
+  def address -> String
+    Runtime.net_address(id)
   end
 
   # Goes on with TLS, for protocols that ask for it after they start.

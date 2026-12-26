@@ -67,6 +67,8 @@ fn parse(url: &str) -> Result<Url, String> {
 struct Wire {
     stream: TcpStream,
     until: Instant,
+    /// With it, the deadline moves each time that something goes or arrives.
+    pause: Option<Duration>,
 }
 impl Wire {
     fn wait<T>(&mut self, mut f: impl FnMut(&mut TcpStream) -> std::io::Result<T>) -> std::io::Result<T> {
@@ -79,7 +81,11 @@ impl Wire {
             }
             match f(&mut self.stream) {
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
-                r => return r,
+                r => {
+                    let later = self.pause.filter(|_| r.is_ok()).and_then(|p| Instant::now().checked_add(p));
+                    self.until = later.unwrap_or(self.until);
+                    return r;
+                }
             }
         }
     }
@@ -244,7 +250,7 @@ fn dial(host: &str, port: u16, secure: bool, until: Instant) -> Result<Stream, S
         };
         let ready = stream.set_read_timeout(Some(TICK)).and_then(|_| stream.set_write_timeout(Some(TICK)));
         ready.and_then(|_| stream.set_nodelay(true)).map_err(why)?;
-        let wire = Wire { stream, until };
+        let wire = Wire { stream, until, pause: None };
         let Some(config) = config else { return Ok(Stream::Plain(wire)) };
         let name = ServerName::try_from(host.to_string()).map_err(|e| e.to_string())?;
         let tls = ClientConnection::new(config, name).map_err(|e| e.to_string())?;

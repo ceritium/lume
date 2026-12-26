@@ -21,6 +21,7 @@ server.deliver(mail.Message.new(
   and with `STARTTLS` in the others. `insecure: true` is for a server in the same machine.
 - `deliver` takes several messages and uses the same connection for all.
 - `cc`, `bcc`, `reply_to` and `headers` are fields too. Nobody sees those in `bcc`.
+- The user and the password go with `AUTH PLAIN`, the only way to say them that it has.
 - A text with several lines in an address, the subject or a header is an error, so a form
   cannot add people or headers.
 - If the server says no, it raises an error with the answer of the server.
