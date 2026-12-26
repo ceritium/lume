@@ -21,7 +21,7 @@ test "create an account and log in" do
   assert ask(app, "GET", "/account/login").status == 200
   assert send(app, "/account/login", ana).status == 422
   assert send(app, "/account/new", ana).status == 303
-  assert send(app, "/account/new", ana).body.include?("has an account")
+  assert send(app, "/account/new", ana).body.include?("is already taken")
   assert send(app, "/account/login", ana).status == 303
   assert send(app, "/account/login", {"email" => "ana@example.com", "password" => "87654321"}).status == 422
   assert send(app, "/account/new", {"email" => "eva", "password" => "1"}).status == 422
