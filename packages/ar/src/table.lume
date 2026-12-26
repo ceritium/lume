@@ -19,7 +19,9 @@ struct Table[Record]
   end
 
   def condition(text: String?, values: [sql.Value], fields: {String => Value}) -> Condition
-    condition_of(Record.name, Record.fields.keys, text, values, fields)
+    types: {String => String} = {}
+    Record.fields.each { |name, f| types[name] = f.type }
+    condition_of(Record.name, types, text, values, fields)
   end
 
   def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> [Record]

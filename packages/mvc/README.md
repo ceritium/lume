@@ -109,13 +109,13 @@ post.comments.create(Comment.new(text: "First"))
 | `post.save` | The post as it was saved | nil |
 | `post.save!` | The same, and the variable changes too | An error with what is wrong |
 | `post.comments.create(comment)` | The comment as it was saved | nil |
-| `Post.create_new(post)` | The post, or nil if a `unique` of the table refuses it | An error |
+| `Post.create_new(post)` | The post, or nil if there is one already | An error |
 
 - The compiler asks for a check before using what `save` gives. It says nothing if nobody uses it.
 - `save!` changes its variable, so it needs one: `Post.new(title: "a").save!` does not compile.
 - Saving a row that is not in the table any more is always an error.
 - `post.write` saves without asking whether it is valid.
-- `create_new` also gives nil when only the table knows that something is taken.
+- `create_new` gives nil when there is one already, for `uniqueness` or for a `unique` of the table.
 
 ## Rules
 

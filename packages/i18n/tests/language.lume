@@ -16,6 +16,8 @@ test "what the browser asks for" do
   assert ask("pt-PT") == "pt-BR"
   assert ask("es-mx, es", languages: ["en", "es", "es-MX"]) == "es-MX"
   assert ask("es, en") == "es"
+  assert ask("zh-Hant-TW", languages: ["en", "zh-Hans", "zh-Hant"]) == "zh-Hant"
+  assert ask("zh-TW", languages: ["en", "zh-Hans"]) == "zh-Hans"
 end
 
 test "the default for anything else" do
@@ -23,6 +25,8 @@ test "the default for anything else" do
   assert ask("") == "en"
   assert ask("fr") == "en"
   assert ask("*") == "en"
+  assert ask(",") == "en"
+  assert ask("es,") == "es"
   assert ask("es;q=0") == "en"
   assert ask("es;q=x, ;;, ,q=1,-") == "en"
 end

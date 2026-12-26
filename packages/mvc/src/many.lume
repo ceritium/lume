@@ -1,3 +1,4 @@
+require "./rules"
 import ar
 import sql
 
@@ -8,7 +9,11 @@ struct Many[Model]
 
   # Nil if it is not valid. Whatever it had before, now it belongs to this one.
   def create(record: Model) -> Model?
-    if record.valid? then rows.create(record) else nil end
+    # Before looking at it: a rule can ask for what it belongs to.
+    row = record.to_row
+    row[rows.key] = rows.id.to_s
+    owned = Model.from_row(row)
+    if_valid(owned) { rows.table.insert(owned) }
   end
 
   def all(order: String = "id") -> [Model]

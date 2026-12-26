@@ -108,8 +108,18 @@ try:
         for i, command in enumerate(commands):
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", f"test{i}"], check=True)
             check(command, f"postgres://lume@/test{i}?host={tmp}")
+        # Several programs that start at the same time with a database that has nothing.
+        with open(f"{tmp}/migrate.lume", "w") as f:
+            f.write('import sql\nsql.open(arguments[0]).migrate(["create table a (n int)", "create table b (n int)"])\nputs "done"\n')
+        subprocess.run([LUME, "build", f"{tmp}/migrate.lume", "-o", f"{tmp}/migrate"], check=True)
+        for i in range(5):
+            subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", f"new{i}"], check=True)
+            many = [subprocess.Popen([f"{tmp}/migrate", f"postgres://lume@/new{i}?host={tmp}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(12)]
+            said = [p.communicate()[0] for p in many]
+            if said != ["done\n"] * 12:
+                sys.exit(f"migrations at the same time: {said}")
         # The tables and models of packages/ar and packages/mvc, which their own tests try with SQLite.
-        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 9), ("packages/ar", "query", 12), ("tests/mvc", "model", 13), ("tests/mvc", "form", 7), ("tests/mvc", "routes", 7), ("examples/blog", "blog", 5)):
+        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 9), ("packages/ar", "query", 12), ("tests/mvc", "model", 16), ("tests/mvc", "form", 7), ("tests/mvc", "routes", 7), ("examples/blog", "blog", 5)):
             db = f"{os.path.basename(package)}_{name}"
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", db], check=True)
             address = f"postgres://lume@/{db}?host={tmp}"

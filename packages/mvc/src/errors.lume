@@ -7,6 +7,10 @@ struct Wrong
   problem: web.Problem?
   text: String? = nil
 
+  def taken? -> Bool
+    problem == web.Problem.Taken
+  end
+
   def words(words: (web.Problem -> String)) -> String?
     if text then text elsif problem then words.call(problem) else nil end
   end

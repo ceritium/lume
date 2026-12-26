@@ -79,6 +79,8 @@ test "enums" do
   painted = ar.Table[Painted].new(db, "painted")
   assert painted.insert(Painted.new(0, Color.Red)).color == Color.Red
   assert painted.insert(Painted.new(0, Color.Custom(3))).color == Color.Custom(3)
+  assert painted.where(color: "Red").map(&.color) == [Color.Red]
+  assert painted.where(color: ["Red", Color.Custom(3).to_json]).size == 2
 end
 
 test "without an id" do

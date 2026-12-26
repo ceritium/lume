@@ -20,15 +20,21 @@ def accepted(header: String) -> [String]
   wanted = header.downcase.split(",").take(20).map do |part|
     pieces = part.split(";").map(&.strip)
     weight = pieces.find { |p| p.starts_with?("q=") }
-    {name: pieces[0], weight: if weight then weight[2..-1].to_f || 0.0 else 1.0 end}
+    {name: pieces.first || "", weight: if weight then weight[2..-1].to_f || 0.0 else 1.0 end}
   end
   wanted.select { |w| w.weight > 0.0 && w.name != "" }.sort_by { |w| 0.0 - w.weight }.map(&.name)
 end
 
 # The same one, or another of the same language: es for es-MX, and pt-BR for pt.
 def nearest(name: String, languages: [String]) -> String?
-  same = languages.find { |l| l.downcase == name }
-  return same if same
-  base = name.split("-")[0]
-  languages.find { |l| l.downcase == base } || languages.find { |l| l.downcase.split("-")[0] == base }
+  parts = name.downcase.split("-")
+  # zh-Hant-TW looks for zh-Hant before zh.
+  size = parts.size
+  while size > 0
+    wanted = parts.take(size).join("-")
+    found = languages.find { |l| l.downcase == wanted }
+    return found if found
+    size -= 1
+  end
+  languages.find { |l| l.downcase.split("-").first == parts.first }
 end

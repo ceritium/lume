@@ -6,7 +6,8 @@ def routes(c: web.Context) -> http.Response
   return c.html("#{c.session["user"] || "nobody"} #{c.notice || "-"}") if r.match!("GET /")
   return c.redirect("/", notice: "Hi; ñ", session: {"user" => c.form.value("name")}) if r.match!("POST /login")
   return c.redirect("/", session: {}) if r.match!("POST /logout")
-  return http.text(c.asset("a.css")) if r.match!("GET /asset")
+  return http.text("#{c.asset("a.css")} #{c.asset("/a b/ñ.css")}") if r.match!("GET /asset")
+  return http.Response.new(200, {"Cache-Control" => "public"}, c.req.query.to_s, nil, []) if r.match!("GET /public")
   raise "broken" if r.match!("GET /broken")
   c.not_found
 end
@@ -60,6 +61,7 @@ test "requests from other sites" do
     {"origin", "http://test", 303},
     {"origin", "http://other", 403},
     {"origin", "null", 403},
+    {"origin", "", 403},
     {"accept", "*/*", 303},
   ]
   cases.each do |header, value, status|
@@ -72,9 +74,23 @@ test "requests from other sites" do
   assert ask(app, req).status == 200
 end
 
+test "what a response says stays, with any capitals" do
+  response = ask(app, app.request("GET", "/public?page=2&q=a+b%26c&x"))
+  assert response.body == "{\"page\" => \"2\", \"q\" => \"a b&c\", \"x\" => \"\"}"
+  assert response.headers.keys.map(&.downcase).select { |name| name == "cache-control" }.size == 1
+  assert response.headers["Cache-Control"] == "public"
+end
+
+test "a zero in what the visitor sent" do
+  assert ask(app, app.request("POST", "/login", form: {"name" => "a\0b"})).status == 400
+  assert ask(app, app.request("GET", "/?a=%00")).status == 400
+end
+
 test "files" do
-  address = ask(app, app.request("GET", "/asset")).body
+  both = ask(app, app.request("GET", "/asset")).body.split(" ")
+  address = both[0]
   assert address.starts_with?("/a.css?v=")
+  assert both[1].starts_with?("/a%20b/%C3%B1.css?v=")
   req = app.request("GET", "/a.css")
   assert ask(app, req).headers["cache-control"] == "no-cache"
   req.query["v"] = address.split("=")[1]

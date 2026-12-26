@@ -6,7 +6,8 @@ def command(arguments: [String])
   when "new"
     raise "usage: lume exec mvc new NAME" if arguments.size != 2
     name = arguments[1]
-    raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name)
+    check_word(name)
+    raise "#{name} is the name of a package that the site needs or that comes with Lume" if taken_name?(name)
     raise "#{name} already exists" if File.exists?(name)
     write_files(name, new_site(name))
     puts "Created #{name}. Next: cd #{name} && lume dev"
