@@ -26,9 +26,9 @@ struct Session
   #=> def user -> User?
 end
 
-# Nothing if somebody has that email.
-def sign_up(email: String, password: String) -> User?
-  User.create(email: email.downcase, password: crypto.hash_password(password))
+# Not saved yet, so that who saves it can say what is wrong.
+def new_user(email: String, password: String) -> User
+  User.new(email: email.downcase, password: crypto.hash_password(password))
 end
 
 def log_in(email: String, password: String) -> User?

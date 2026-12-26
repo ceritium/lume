@@ -43,9 +43,20 @@ struct AccountsController
     sent.wrong!("email", "is not an email") if !email.include?("@")
     password = sent.password!("password")
     return form(sent, new, 422) if !sent.ok?
-    user = if new then sign_up(email, password) else log_in(email, password) end
-    return redirect("/", notice: "Hello, #{user.email}", session: start_session(user)) if user
-    sent.wrong!("email", if new then "has an account" else "or password are wrong" end)
+    if new
+      made = new_user(email, password)
+      user = made.save
+      return welcome(user) if user
+      made.problems.texts(sent.words).each { |field, problems| sent.wrong!(field, problems.join(", ")) }
+    else
+      user = log_in(email, password)
+      return welcome(user) if user
+      sent.wrong!("email", "or password are wrong")
+    end
     form(sent, new, 422)
+  end
+
+  def welcome(user: User) -> http.Response
+    redirect("/", notice: "Hello, #{user.email}", session: start_session(user))
   end
 end
