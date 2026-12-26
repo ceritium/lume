@@ -3,12 +3,21 @@
 ```sh
 lume new shop && cd shop
 lume run
+lume dev          # runs it again each time that you save a file
 lume test
 lume build        # creates build/shop
 lume console      # runs src/console.lume, if there is one, and opens a console
 ```
 
 `lume.toml` says which packages a project uses, and `lume.lock` the exact commit of each one.
+
+## While you write
+
+`lume dev` runs the project and, when one of its files changes, stops it and runs the new version. That takes about as long as compiling it, a moment. It looks at the code, at the templates and texts, at the folders of `http.embed`, and at the packages that come from a path.
+
+If the new version does not compile, it shows the error and waits for the next change. It also keeps the port of a server open, so a browser that asks in the middle waits instead of failing, and gets a page with the error if there is one. With the package `web`, pages reload on their own, and sessions go on.
+
+What the program had in memory is lost with each change. `lume dev FILE` does the same with a single file.
 
 ## Several files
 

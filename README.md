@@ -548,6 +548,7 @@ lume add words                  # by its name in the index
 lume add greet --git https://github.com/you/greet
 lume exec mvc new blog          # runs the command that a package brings
 lume run
+lume dev                        # runs it again each time that a file changes
 lume test
 lume build                      # creates build/shop
 ```

@@ -2,7 +2,7 @@
 
 A site in [Lume](https://github.com/ceritium/lume), with its package [mvc](https://github.com/ceritium/lume/tree/main/packages/mvc).
 
-    lume run        # http://localhost:3000
+    lume dev        # http://localhost:3000, and again with each change
     lume test
     lume console    # with the code of the site and db
     lume build      # build/NAME, a single file with the pages and public inside

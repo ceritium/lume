@@ -4,8 +4,10 @@
 
 ```sh
 lume exec mvc new blog && cd blog
-lume run          # http://localhost:3000
+lume dev          # http://localhost:3000
 ```
+
+Pages change on their own when you save a file, and [show the error](/docs/projects) if it does not compile. `lume run` starts the site without that.
 
 [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc) is a package in the style of Rails, and `lume exec` runs the command that it brings. It creates a site that already works, with models, controllers and forms:
 
