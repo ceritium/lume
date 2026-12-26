@@ -1,7 +1,7 @@
 //! Converts values to and from JSON, and rows of a database to values.
 use crate::natives::Call;
 use crate::shape::{variant, Shape, Shapes, DEEPEST};
-use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, str_ref, Array, Ctx};
+use crate::{new_str, rt_array_new, hash_entry, rt_hash_new, str_ref, Array, Ctx};
 use std::fmt::Write;
 
 const TOO_DEEP: &str = "there are too many values inside of others";
@@ -397,7 +397,7 @@ impl<'a> Reader<'a> {
                     let key = if *text { r.text(&name) } else { name.parse::<i64>().map_err(|_| format!("the key '{name}' is not an Int"))? as u64 };
                     let mut value = vec![0; t.slots()];
                     inside(r.value(t, value.as_mut_ptr()), || format!(".{name}"))?;
-                    let entry = rt_hash_entry(r.ctx, &mut *hash, key, *text as i64, slots as i64);
+                    let entry = hash_entry(r.ctx, &mut *hash, key, *text as i64, slots as i64);
                     std::ptr::copy_nonoverlapping(value.as_ptr(), entry.add(1), value.len());
                     Ok(())
                 })?;
@@ -549,7 +549,7 @@ unsafe fn write_row(ctx: &mut Ctx, all: &Shapes, mut v: *const u64) -> Result<u6
                 }
             };
             let key = new_str(ctx, &[name]) as u64;
-            *rt_hash_entry(ctx, &mut *row, key, 1, 2).add(1) = value;
+            *hash_entry(ctx, &mut *row, key, 1, 2).add(1) = value;
         }
         v = v.add(shape.slots());
     }

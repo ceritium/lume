@@ -448,6 +448,12 @@ impl<M: Module> Gen<'_, '_, M> {
         all.extend(args);
         self.rt(name, &all)
     }
+    /// For what can make something large, which does not exist if there is no memory for it.
+    fn make(&mut self, name: &str, args: &[Value]) -> Value {
+        let v = self.rt_ctx(name, args);
+        self.check_limit(self.line);
+        v.unwrap_or(self.ctx)
+    }
     fn var(&mut self, v: Var) -> Vec<Variable> {
         if self.vars[v].is_none() {
             let vars = types_of(&self.infos[v].ty).into_iter().map(|t| self.b.declare_var(t)).collect();
@@ -565,7 +571,8 @@ impl<M: Module> Gen<'_, '_, M> {
             }
             _ => &f.body,
         };
-        let vals = self.expr(body);
+        let line = self.be.interrupt.is_some() && f.def.is_empty();
+        let vals = if line { self.console_line(body, f.globals) } else { self.expr(body) };
         if body.ty == Ty::Never {
             self.b.ins().trap(TrapCode::unwrap_user(1));
             return;
@@ -577,12 +584,32 @@ impl<M: Module> Gen<'_, '_, M> {
         }
         self.ret(&vals);
     }
+    /// The console goes on after an error, without what the line had allocated.
+    fn console_line(&mut self, body: &TExpr, globals: usize) -> Vals {
+        let (state, failed) = (self.open_loop(), self.b.create_block());
+        self.b.set_cold_block(failed);
+        let outer = std::mem::replace(&mut self.fail, failed);
+        let vals = self.expr(body);
+        self.fail = outer;
+        let ok = self.b.create_block();
+        self.b.ins().jump(ok, &[]);
+        self.b.switch_to_block(failed);
+        let keep: Vec<Var> = effects(body, globals).1.into_iter().collect();
+        self.end_turn(state, &keep, (&Ty::Nil, &[]));
+        self.b.ins().jump(outer, &[]);
+        self.b.switch_to_block(ok);
+        vals
+    }
     fn check_stack(&mut self, line: u32) {
+        self.check_limit(line);
+        self.check_interrupt(line);
+    }
+    /// That of the stack, which the runtime changes when there is no more memory.
+    fn check_limit(&mut self, line: u32) {
         let sp = self.b.ins().get_stack_pointer(PTR);
         let limit = self.load(PTR, self.ctx, 0);
         let bad = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, limit);
         self.check(bad, STACK, line, None, None);
-        self.check_interrupt(line);
     }
     fn open_region(&mut self) -> StackSlot {
         let s = self.new_slot(MARK_BYTES);
@@ -617,6 +644,7 @@ impl<M: Module> Gen<'_, '_, M> {
         let state = self.when_full(s, next);
         let layout = self.str_lit(&layout([ty]));
         self.rt_ctx("rt_harvest", &[state, results, layout]);
+        self.check_limit(self.line);
         self.b.ins().jump(next, &[]);
         self.b.switch_to_block(next);
     }
@@ -651,6 +679,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.write(loc, &vals);
             }
         }
+        self.check_limit(self.line);
         self.b.ins().jump(next, &[]);
         self.b.switch_to_block(next);
     }
@@ -783,6 +812,9 @@ impl<M: Module> Gen<'_, '_, M> {
                     let vals = g.expr(&task.body);
                     let at = g.offset(out, i, vals.len());
                     g.store_all(&vals, at, 0);
+                    if task.body.ty.heap() {
+                        g.check_limit(g.line);
+                    }
                 });
             }
             // Here the other parameters are the request and where the response goes.
@@ -868,7 +900,7 @@ impl<M: Module> Gen<'_, '_, M> {
         self.b.ins().brif(full, grow, &[], ok, &[]);
         self.b.switch_to_block(grow);
         let slots = self.int(vals.len() as i64);
-        self.rt_ctx("rt_array_grow", &[a, slots]);
+        self.make("rt_array_grow", &[a, slots]);
         self.b.ins().jump(ok, &[]);
         self.b.switch_to_block(ok);
         let data = self.data(a);
@@ -889,7 +921,7 @@ impl<M: Module> Gen<'_, '_, M> {
     }
     fn hash_set(&mut self, ty: &Ty, h: Value, k: Value, v: &[Value]) {
         let (is_str, slots) = self.hash_shape(ty);
-        let entry = self.rt_ctx("rt_hash_entry", &[h, k, is_str, slots]).unwrap();
+        let entry = self.make("rt_hash_entry", &[h, k, is_str, slots]);
         self.store_all(v, entry, 8);
     }
     /// The value of an entry as the optional `ty`.
@@ -978,7 +1010,7 @@ impl<M: Module> Gen<'_, '_, M> {
             Ty::Array(_) | Ty::Hash(..) if ty.recursive() => {
                 let (p, layout) = (self.slot(8), self.str_lit(&layout([ty])));
                 self.store_all(v, p, 0);
-                self.rt_ctx("rt_copy", &[p, layout]);
+                self.make("rt_copy", &[p, layout]);
                 self.load_all(ty, p, 0)
             }
             Ty::Rec(n) => self.copy(n.def(), v),
@@ -986,7 +1018,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 let elem = ty.elem().unwrap();
                 let slots = self.int(elem.slots() as i64);
                 let copy = if let Ty::Array(_) = ty { "rt_array_copy" } else { "rt_hash_copy" };
-                let c = self.rt_ctx(copy, &[v[0], slots]).unwrap();
+                let c = self.make(copy, &[v[0], slots]);
                 self.copy_elements(ty, c);
                 vec![c]
             }
@@ -1283,7 +1315,7 @@ impl<M: Module> Gen<'_, '_, M> {
             "<=" => IntCC::SignedLessThanOrEqual,
             ">" => IntCC::SignedGreaterThan,
             ">=" => IntCC::SignedGreaterThanOrEqual,
-            _ if matches!(a.ty, Ty::Str | Ty::Bytes) => return self.rt_ctx("rt_str_concat", &[x, y]).unwrap(),
+            _ if matches!(a.ty, Ty::Str | Ty::Bytes) => return self.make("rt_str_concat", &[x, y]),
             _ => return self.arith(op, a.ty == Ty::Float, x, y, line, safe_div),
         };
         let v = match a.ty {
@@ -1403,7 +1435,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 }
                 self.rt_ctx("rt_buf_start", &[]);
                 self.str_parts(parts);
-                vec![self.rt_ctx("rt_buf_finish", &[]).unwrap()]
+                vec![self.make("rt_buf_finish", &[])]
             }
             TKind::Folder(path) => {
                 let name = self.be.folder(path);
@@ -1499,7 +1531,7 @@ impl<M: Module> Gen<'_, '_, M> {
             TKind::NewArray(symbol, args) => {
                 let mut args = self.all(args);
                 args.push(self.int(e.ty.elem().unwrap().slots() as i64));
-                let a = self.rt_ctx(symbol, &args).unwrap();
+                let a = self.make(symbol, &args);
                 self.copy_elements(&e.ty, a);
                 vec![a]
             }
@@ -1674,7 +1706,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.new_block_here();
                 vec![]
             }
-            TKind::Rescue(body, vars, other) => {
+            TKind::Rescue(body, vars, other, keep) => {
+                let state = self.open_loop();
                 let depth = self.rt_ctx("rt_buf_depth", &[]).unwrap();
                 let (failed, end) = (self.b.create_block(), self.b.create_block());
                 self.b.set_cold_block(failed);
@@ -1686,6 +1719,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.fail = outer;
                 self.leave(body, v, end);
                 self.b.switch_to_block(failed);
+                self.end_turn(state, keep, (&Ty::Nil, &[]));
                 let line = self.rt_ctx("rt_error_line", &[]).unwrap();
                 self.set_var(vars[1], &[line]);
                 let text = self.rt_ctx("rt_rescue", &[depth]).unwrap();
@@ -1803,7 +1837,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 let v = self.expr(a);
                 self.rt_ctx("rt_buf_start", &[]);
                 self.show(&a.ty, &v, false, None);
-                vec![self.rt_ctx("rt_buf_finish", &[]).unwrap()]
+                vec![self.make("rt_buf_finish", &[])]
             }
             TKind::Iter { op, over, params, init, body, keep } => {
                 self.iterate(e, *op, over, params, init.as_deref(), body, keep.as_deref())
@@ -2024,6 +2058,8 @@ impl<M: Module> Gen<'_, '_, M> {
                 } else {
                     g.end_turn(s, keep, (&e.ty, &acc));
                 }
+            } else if op == IterOp::Map && body.ty.heap() {
+                g.check_limit(e.line);
             }
         });
         let out: Vals = acc.iter().map(|a| self.b.use_var(*a)).collect();

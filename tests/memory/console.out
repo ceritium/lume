@@ -1,0 +1,8 @@
+=> ["one"]
+=> deep(text: String, left: Int) -> String
+error: line 2: there is not enough memory
+=> 300000
+error: line 2: there is not enough memory
+error: line 2: there is not enough memory
+=> 600000
+=> ["one", "two"]

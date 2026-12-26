@@ -1,0 +1,82 @@
+# With LUME_MEMORY=100. Everything here ends on its own if that stops working.
+def deep(text: String, left: Int) -> String
+  if left == 0 then text else deep(text + "b", left - 1) + "c" end
+end
+
+def doubled(xs: [Int], times: Int) -> [Int]
+  if times == 0 then xs else doubled(xs + xs, times - 1) end
+end
+
+kept = ["one"]
+name = "old"
+begin
+  kept.push!("tw" + "o")
+  name = "new " + kept[1]
+  puts deep("a", 18_000).size
+rescue => e
+  puts "recursion: #{e}"
+end
+puts kept, name
+
+begin
+  text = "0123456789"
+  24.times { text = text + text }
+  puts text.size
+rescue => e
+  puts "text: #{e}"
+end
+begin
+  text = "0123456789"
+  24.times { text = "#{text}#{text}" }
+  puts text.size
+rescue => e
+  puts "interpolation: #{e}"
+end
+begin
+  puts doubled([1, 2, 3], 23).size
+rescue => e
+  puts "list: #{e}"
+end
+begin
+  a = "ab" * 6_000_000
+  b = a + a
+  c = b + b
+  d = c + c
+  puts d.size
+rescue => e
+  puts "without loops: #{e}"
+end
+begin
+  xs: [String] = []
+  (1..5_000_000).each { |i| xs.push!("value #{i}") }
+  puts xs.size
+rescue => e
+  puts "push: #{e}"
+end
+begin
+  puts (1..5_000_000).map { |i| "value #{i}" }.size
+rescue => e
+  puts "map: #{e}"
+end
+begin
+  places: {Int => String} = {}
+  (1..5_000_000).each { |i| places[i] = "x" }
+  puts places.size
+rescue => e
+  puts "hash: #{e}"
+end
+begin
+  puts (1..4).to_a.par_map { |i| deep("a", 18_000 + i).size }
+rescue => e
+  puts "tasks: #{e}"
+end
+
+# Much more than the limit, but not at the same time.
+total = 0
+(1..40).each do |i|
+  copies = (1..100_000).map { |n| "copy #{n} of #{i}" }
+  total += copies.size
+end
+puts total
+puts kept, name
+puts (1..100_000).map { |i| "a#{i}" }[-1]

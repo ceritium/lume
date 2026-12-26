@@ -1,0 +1,119 @@
+# What an error leaves behind is freed, but not what the program can still reach.
+struct Cart
+  names: [String]
+  prices: {String => [Int]}
+  note: String?
+
+  def add!(name: String, price: Int)
+    names.push!(name + "!")
+    prices[name + "?"] = [price, price + 1]
+    raise "too expensive: #{name}" if price > 10
+    self.note = "last #{name}"
+  end
+
+  memo def label -> String
+    names.join("+")
+  end
+end
+
+def noise(n: Int) -> [String]
+  (1..n).map { |i| "noise #{i} #{n}" }
+end
+
+def twice(&block: String -> Nil)
+  yield "a" + "b"
+  yield "c" + "d"
+  raise "after " + "two"
+end
+
+cart = Cart.new(["x" + "y"], {}, nil)
+(1..3).each do |i|
+  begin
+    noise(50)
+    cart.add!("item#{i}", i * 5)
+    noise(50)
+    raise "no " + "luck" if i == 2
+  rescue => e
+    puts "#{e}, #{cart.note || "-"}, #{cart.label}"
+  end
+end
+puts cart, cart.label
+
+# A block that changes what is around it.
+seen = ["first"]
+by = {"k" => ["v" + "w"]}
+begin
+  twice { |s| seen.push!(s + s); by[s] = [s, s + "2"] }
+rescue => e
+  seen.push!(e)
+end
+noise(100)
+puts seen, by
+
+# As a value, inside of others.
+words = ["1", "two", "3"].map do |w|
+  begin
+    "#{w.to_i || raise("not " + w)}."
+  rescue => e
+    "<" + e + ">"
+  end
+end
+puts words
+puts "a#{begin
+  noise(20)
+  raise "in" + "side"
+rescue => e
+  e + "!"
+end}b"
+total = (1..30).reduce([""]) do |all, i|
+  begin
+    noise(i)
+    raise "n#{i}" if i % 7 == 0
+    all
+  rescue => e
+    all + [e + "."]
+  end
+end
+puts total
+
+# One inside of another, and the error of the second goes on.
+def nested(level: Int) -> String
+  text = "level " + level.to_s
+  begin
+    noise(10)
+    text = text + "/" + nested(level - 1) if level > 0
+    raise text + " fails" if level < 2
+    text
+  rescue => e
+    noise(10)
+    raise "[#{e}]" if level == 0
+    "#{text} got #{e}"
+  end
+end
+
+puts nested(4)
+maybe: [String]? = nil
+begin
+  maybe = noise(3)
+  [1][5]
+rescue => e
+  puts e
+end
+noise(100)
+puts maybe
+change = ->(s: String) do
+  begin
+    raise s + "?"
+  rescue => e
+    [e, s]
+  end
+end
+puts change.call("lam" + "bda")
+puts (1..4).to_a.par_map do |i|
+  begin
+    noise(i)
+    raise "t#{i}"
+  rescue => e
+    e + "/" + noise(i)[-1]
+  end
+end

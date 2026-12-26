@@ -2,7 +2,7 @@
 //! arena, which is freed once the response is sent.
 use crate::natives::{url_decode, Call};
 use crate::multipart::{self, Form, Upload};
-use crate::{bytes_ref, new_bytes, new_str, rt_array_new, rt_hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
+use crate::{bytes_ref, new_bytes, new_str, rt_array_new, hash_entry, rt_hash_new, stopping, str_ref, Array, Ctx, Hash, INTERRUPTED};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpStream};
 use std::os::fd::AsRawFd;
@@ -214,7 +214,7 @@ unsafe fn hash(ctx: &mut Ctx, items: impl Iterator<Item = (String, String)>) -> 
     let h = rt_hash_new(ctx, 0, 2);
     for (k, v) in items {
         let (k, v) = (new_str(ctx, &[&k]) as u64, new_str(ctx, &[&v]) as u64);
-        *rt_hash_entry(ctx, &mut *h, k, 1, 2).add(1) = v;
+        *hash_entry(ctx, &mut *h, k, 1, 2).add(1) = v;
     }
     h as u64
 }

@@ -1,6 +1,6 @@
 //! Frees the garbage of long loops: between turns, moves the values that are
 //! still alive to new memory and drops everything else the loop allocated.
-use crate::{debug, max_chunk, poison, rt_array_copy, rt_hash_copy, str_ref, Array, Chunk, Ctx, Hash, Pad, FIRST_CHUNK, MAX_CHUNK, PAD};
+use crate::{array_copy, debug, hash_copy, max_chunk, poison, room, str_ref, Array, Chunk, Ctx, Hash, Pad, FIRST_CHUNK, MAX_CHUNK, PAD};
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -294,8 +294,8 @@ fn closing(layout: &[u8]) -> usize {
 #[no_mangle]
 pub unsafe extern "C" fn rt_copy(ctx: &mut Ctx, value: *mut u64, layout: *const usize) {
     Layout::visit(value, layout, |p, kind| match kind {
-        Pointer::List(l) if l.hash => (rt_hash_copy(ctx, &*(p as *const Hash), l.slots as i64) as usize, true),
-        Pointer::List(l) => (rt_array_copy(ctx, &*(p as *const Array), l.slots) as usize, true),
+        Pointer::List(l) if l.hash => (hash_copy(ctx, &*(p as *const Hash), l.slots as i64) as usize, true),
+        Pointer::List(l) => (array_copy(ctx, &*(p as *const Array), l.slots) as usize, true),
         // They never change.
         _ => (p, false),
     });
@@ -303,8 +303,8 @@ pub unsafe extern "C" fn rt_copy(ctx: &mut Ctx, value: *mut u64, layout: *const 
 /// Moves a copy of everything that a value has to `arena`.
 pub(crate) unsafe fn copy_to(arena: &mut Ctx, value: *mut u64, layout: *const usize) {
     Layout::visit(value, layout, |p, kind| match kind {
-        Pointer::List(l) if l.hash => (rt_hash_copy(arena, &*(p as *const Hash), l.slots as i64) as usize, true),
-        Pointer::List(l) => (rt_array_copy(arena, &*(p as *const Array), l.slots) as usize, true),
+        Pointer::List(l) if l.hash => (hash_copy(arena, &*(p as *const Hash), l.slots as i64) as usize, true),
+        Pointer::List(l) => (array_copy(arena, &*(p as *const Array), l.slots) as usize, true),
         Pointer::Memo => (p, false),
         _ => {
             let bytes = 8 + *(p as *const u64) as usize;
@@ -324,13 +324,17 @@ impl Ctx {
         self.spare.truncate(2);
         self.spare.iter().for_each(|c| poison(c.range()));
     }
+    /// The quota, or less if there is not enough memory for so much garbage.
+    fn fitting(&self) -> usize {
+        if self.quota <= 16 * MIN_QUOTA { self.quota } else { self.quota.min(room::left() / 2).max(MIN_QUOTA) }
+    }
     fn loop_limit(&self) -> usize {
-        if debug() { 0 } else { self.bytes + self.quota }
+        if debug() { 0 } else { self.bytes + self.fitting() }
     }
     /// When what comes next starts in a new chunk, which is full before the next pass.
     fn next_chunk_limit(&self) -> usize {
         let next = self.spare.last().map_or(self.next_size, |c| c.size);
-        if debug() { 0 } else { self.bytes + self.quota.max(next) + 1 }
+        if debug() { 0 } else { self.bytes + self.fitting().max(next) + 1 }
     }
 }
 #[no_mangle]
@@ -395,6 +399,7 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     ctx.recycle(tail, freed);
     ctx.quota = live.max(if debug() { FIRST_CHUNK } else { MIN_QUOTA });
     l.limit = if l.full > 0 { ctx.next_chunk_limit() } else { ctx.loop_limit() };
+    ctx.check_memory();
 }
 /// The results of a `map` live until it ends, so each one moves only once, out of
 /// the memory that every turn fills again.
@@ -431,4 +436,5 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
     (l.chunks, l.ptr, l.limit) = (ctx.chunks.len(), ctx.ptr, ctx.next_chunk_limit());
     // The next pass only looks at the values that come after these, which stay.
     (l.id, l.kept) = (ctx.ids.mark(), ctx.memo.order.len());
+    ctx.check_memory();
 }
