@@ -37,12 +37,11 @@ lume exec mvc generate accounts
 ```
 
 It adds pages to create an account, log in and log out, and asks for one in every resource, also in
-those that come later. In `src/routes.lume`, what goes before these lines stays open to everybody:
+those that come later. In `src/routes.lume`, only what goes after this line needs it:
 
 ```ruby
-user = current_user(c)
 # From here on, only for those who logged in.
-return c.redirect("/account/login") if user == nil
+before ask_account
 ```
 
 With accounts, rows can belong to a user, who is the only one that sees them. And they can belong to
@@ -58,7 +57,7 @@ go on: `note text:Text step:Step`. Deleting a task deletes what belongs to it.
 
 Each address can try to log in 10 times every 3 minutes, and the same to create accounts. Sessions
 are rows of a table, so logging out ends them also for who copied the cookie. Not there yet: a page
-for a forgotten password. Anybody can create an account: without the two routes of `/account/new`,
+for a forgotten password. Anybody can create an account: without `new` and `create` in `src/accounts/routes.lume`,
 nobody can.
 
 ## Models
@@ -255,22 +254,33 @@ struct PostsController
   end
 end
 
+struct HomeController
+  include Application
+
+  c: mvc.Context
+
+  def hello -> http.Response
+    c.html("Hello, #{c.param("name")}")
+  end
+end
+
 struct Site
   include mvc.Routes
 
+  root index: PostsController
+  #=> def self.root_path -> String
   resources posts: PostsController
   #=> def posts(c: Context) -> http.Response?
   #=> def self.posts_path(id: Int = 0) -> String
   #=> def self.new_posts_path -> String
   #=> def self.edit_posts_path(id: Int) -> String
-
-  def draw(c: mvc.Context) -> http.Response
-    r = c.router
-    return c.html("Hello") if r.match!("GET /")
-    posts(c) || c.not_found
-  end
+  get hello: HomeController, path: "/hello/:name"
+  #=> def self.hello_path(**parts: String) -> String
 end
 ```
+
+`Site.new.draw(c)` is the response to a request: that of the first line that matches, or a page that is
+not found. `resources` has these:
 
 | Request | Action |
 | --- | --- |
@@ -286,10 +296,12 @@ end
   `src/application.lume`: the pages do not know about the layout, and only it needs `c`.
 - An action that is not in the controller is not found.
 - `before` runs before each action, with its name. If it gives a response, the action does not run.
-- The path comes from the name of the controller: `BlogPostsController` is `/blog_posts`. A wrong
-  function, such as `Site.post_path`, does not compile.
-- With another address, `resources posts: PostsController, path: "/entradas"`.
-- `draw` has to name each resource too, and its order is that of the routes.
+- The address is the name of the resource. With another one, `resources posts: PostsController, path: "/entradas"`.
+- `get`, `post`, `patch` and `delete` are for the rest: the name of the action and its controller. Their
+  address is the name of the action, or `path`. What it has as `:name` is in `c.param("name")`, and
+  `*name` at the end is all the rest.
+- Each line gives the function of its address: `Site.posts_path(3)`, `Site.hello_path(name: "Ana")`. A
+  wrong one, such as `Site.post_path`, does not compile, and neither does a wrong action.
 - Browsers only send GET and POST, so a form says the rest in a hidden field, which only counts in a
   POST. For a button that deletes:
 
@@ -311,32 +323,49 @@ def inside(id: Int) -> http.Response?
 end
 ```
 
-`before` does not run for `inside`: each controller has its own. With `paths posts: PostsController`
-in place of `resources`, `Site` only has the functions of the addresses, for a controller that needs
-more than `c`: `PostsController.new(c, user).resources(Site.posts_path)`.
+`before` does not run for `inside`: each controller has its own.
 
-## A zone of the site
+## Routes in parts
 
-An address of its own puts several resources under the same one, and then a line in `draw` asks for an
-account in all of them, also in those that come later:
+Each part of a site can have its routes next to its controllers, and `src/routes.lume` mounts them:
 
 ```ruby
+# src/routes.lume
 struct Site
   include mvc.Routes
 
   resources posts: PostsController
-  resources admin_posts: AdminPostsController, path: "/admin/posts"
-  resources admin_users: AdminUsersController, path: "/admin/users"
+  mount account: AccountRoutes
+  mount admin: AdminRoutes
+end
 
-  def draw(c: mvc.Context) -> http.Response
-    return c.redirect("/account/login") if c.under?("/admin") && current_user(c) == nil
-    posts(c) || admin_posts(c) || admin_users(c) || c.not_found
+# src/admin/routes.lume
+struct AdminRoutes
+  include mvc.Routes
+
+  scope admin
+
+  # Nothing here can forget to ask for an account.
+  before ask_account
+
+  root index: AdminController
+  resources posts: AdminPostsController
+  resources users: AdminUsersController
+
+  def ask_account(c: mvc.Context) -> http.Response?
+    if current_user(c) then nil else c.redirect(AccountRoutes.login_path) end
   end
 end
 ```
 
-The functions have the name of the resource, `Site.admin_posts_path(3)`. What those controllers share,
-such as their own layout, goes in an interface with `include Application`.
+- `scope admin` puts all of them under `/admin`. With `path: "/en/admin"`, under that one, which is
+  the whole address also when it is mounted in another part.
+- The functions are those of each part: `AdminRoutes.posts_path(3)` is `/admin/posts/3`.
+- `before` calls a method of the routes, and if it gives a response, the lines after it do not run.
+  **Those above it stay open.** In a part with a `scope` it is only for the addresses under it.
+
+What the controllers of a part share, such as their own layout, goes in an interface with
+`include Application`.
 
 ## The context
 

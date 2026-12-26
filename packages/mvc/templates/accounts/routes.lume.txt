@@ -1,0 +1,21 @@
+require "./controller"
+import http
+import mvc
+
+struct AccountRoutes
+  include mvc.Routes
+
+  scope account
+  #=> def self.prefix -> String
+
+  get login: AccountsController
+  #=> def self.login_path(**parts: String) -> String
+  post enter: AccountsController, path: "/login"
+  #=> def self.enter_path(**parts: String) -> String
+  get new: AccountsController
+  #=> def self.new_path(**parts: String) -> String
+  post create: AccountsController, path: "/new"
+  #=> def self.create_path(**parts: String) -> String
+  post leave: AccountsController, path: "/logout"
+  #=> def self.leave_path(**parts: String) -> String
+end

@@ -75,6 +75,7 @@ def add_accounts
   raise "this site already has src/models/user.lume" if File.exists?("src/models/user.lume")
   add(new_accounts, {
     "src/routes.lume" => accounts_routes(File.read("src/routes.lume")),
+    "src/application.lume" => accounts_application(File.read("src/application.lume")),
     "src/migrations.lume" => with_migration(File.read("src/migrations.lume"), template("accounts/tables.txt")),
     "src/layout.html.elume" => accounts_layout(File.read("src/layout.html.elume")),
     "tests/support/ask.lume" => accounts_visitor(helper),

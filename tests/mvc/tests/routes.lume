@@ -104,34 +104,36 @@ struct BlogPagesController
   c: mvc.Context
 end
 
-# It needs more than `c`, so the site makes it.
-struct NotesController
+# Actions that are not those of a resource.
+struct PlacesController
   include mvc.Controller
 
   c: mvc.Context
-  owner: String
 
-  def show(id: Int) -> http.Response
-    c.html("#{owner} #{id}")
+  def home -> http.Response
+    c.html("home")
   end
-end
 
-# What all those of a zone share.
-interface Admin
-  include mvc.Controller
+  def city -> http.Response
+    c.html("#{c.param("country")} #{c.param("name")}")
+  end
 
-  def before(action: String) -> http.Response?
-    if c.session["user"] then nil else redirect("/login") end
+  def files -> http.Response
+    c.html(c.param("rest"))
+  end
+
+  def sent -> http.Response
+    c.html("#{c.req.verb} #{c.params}")
   end
 end
 
 struct AdminPostsController
-  include Admin
+  include mvc.Controller
 
   c: mvc.Context
 
   def index -> http.Response
-    c.html("admin #{Site.admin_posts_path(1)} #{Site.new_admin_posts_path} #{Site.edit_admin_posts_path(1)}")
+    c.html("admin #{AdminRoutes.posts_path(1)} #{AdminRoutes.new_posts_path} #{AdminRoutes.edit_posts_path(1)}")
   end
 
   def show(id: Int) -> http.Response
@@ -139,9 +141,55 @@ struct AdminPostsController
   end
 end
 
+struct AdminRoutes
+  include mvc.Routes
+
+  scope admin
+  #=> def self.prefix -> String
+
+  get city: PlacesController, path: "/open/:country/:name"
+  #=> def self.city_path(**parts: String) -> String
+  before ask_user
+  root home: PlacesController
+  #=> def self.root_path -> String
+  resources posts: AdminPostsController
+  #=> def posts(c: mvc.Context) -> http.Response?
+  #=> def self.posts_path(id: Int = 0) -> String
+  #=> def self.new_posts_path -> String
+  #=> def self.edit_posts_path(id: Int) -> String
+
+  def ask_user(c: mvc.Context) -> http.Response?
+    if c.session["user"] then nil else c.redirect("/login") end
+  end
+end
+
+# Without a scope, and with one that is not its name.
+struct MoreRoutes
+  include mvc.Routes
+
+  get files: PlacesController, path: "/files/*rest"
+  #=> def self.files_path(**parts: String) -> String
+  mount old: OldRoutes
+  #=> def old(c: mvc.Context) -> http.Response?
+end
+
+struct OldRoutes
+  include mvc.Routes
+
+  scope old, path: "/es/viejo"
+  #=> def self.prefix -> String
+  resources posts: AdminPostsController, path: "/entradas"
+  #=> def posts(c: mvc.Context) -> http.Response?
+  #=> def self.posts_path(id: Int = 0) -> String
+  #=> def self.new_posts_path -> String
+  #=> def self.edit_posts_path(id: Int) -> String
+end
+
 struct Site
   include mvc.Routes
 
+  root home: PlacesController
+  #=> def self.root_path -> String
   resources posts: PostsController
   #=> def posts(c: mvc.Context) -> http.Response?
   #=> def self.posts_path(id: Int = 0) -> String
@@ -152,29 +200,45 @@ struct Site
   #=> def self.blog_pages_path(id: Int = 0) -> String
   #=> def self.new_blog_pages_path -> String
   #=> def self.edit_blog_pages_path(id: Int) -> String
-  paths notes: NotesController
-  #=> def self.notes_path(id: Int = 0) -> String
-  #=> def self.new_notes_path -> String
-  #=> def self.edit_notes_path(id: Int) -> String
+  mount admin: AdminRoutes
+  #=> def admin(c: mvc.Context) -> http.Response?
+  mount more: MoreRoutes
+  #=> def more(c: mvc.Context) -> http.Response?
+  get city: PlacesController, path: "/cities/:country/:name"
+  #=> def self.city_path(**parts: String) -> String
+  post sent: PlacesController
+  #=> def self.sent_path(**parts: String) -> String
+  patch changed: ChangesController, path: "/sent"
+  #=> def self.changed_path(**parts: String) -> String
+  delete removed: ChangesController, path: "/sent"
+  #=> def self.removed_path(**parts: String) -> String
+  # Those above win.
+  get files: PlacesController, path: "/cities/*rest"
+  #=> def self.files_path(**parts: String) -> String
+end
 
-  resources admin_posts: AdminPostsController, path: "/admin/posts"
-  #=> def admin_posts(c: mvc.Context) -> http.Response?
-  #=> def self.admin_posts_path(id: Int = 0) -> String
-  #=> def self.new_admin_posts_path -> String
-  #=> def self.edit_admin_posts_path(id: Int) -> String
+struct ChangesController
+  include mvc.Controller
+
+  c: mvc.Context
+
+  def changed -> http.Response
+    c.html("changed")
+  end
+
+  def removed -> http.Response
+    c.html("removed")
+  end
+end
+
+struct WrongRoutes
+  include mvc.Routes
+
   resources wrong: BlogPagesController, path: "wrong/"
   #=> def wrong(c: mvc.Context) -> http.Response?
   #=> def self.wrong_path(id: Int = 0) -> String
   #=> def self.new_wrong_path -> String
   #=> def self.edit_wrong_path(id: Int) -> String
-  paths old_notes: NotesController, path: "/notas"
-  #=> def self.old_notes_path(id: Int = 0) -> String
-  #=> def self.new_old_notes_path -> String
-  #=> def self.edit_old_notes_path(id: Int) -> String
-
-  def draw(c: mvc.Context) -> http.Response
-    posts(c) || blog_pages(c) || admin_posts(c) || NotesController.new(c, "me").resources(Site.notes_path) || c.not_found
-  end
 end
 
 ar.migrate(["create table posts (id #{ar.id}, title text not null)", "create table comments (id #{ar.id}, post_id bigint not null, text text not null)"])
@@ -218,7 +282,7 @@ test "what is not a route" do
   post = Post.new(title: "One")
   post.save!
   path = Site.posts_path(post.id)
-  ["/", "/posts/", "/posts/x", "/posts/999999", "/posts/x/edit", "#{path}/other", "/postsnew", "/blog_pages", "/blog_pages/1", "/blog_pages/new"].each do |other|
+  ["/posts/", "/posts/x", "/posts/999999", "/posts/x/edit", "#{path}/other", "/postsnew", "/blog_pages", "/blog_pages/1", "/blog_pages/new"].each do |other|
     assert ask("GET", other).status == 404
   end
   assert ask("POST", path).status == 404
@@ -252,31 +316,51 @@ test "a resource inside of another one" do
   assert ask("GET", "/posts/x/comments").status == 404
 end
 
-test "a controller with something more" do
-  assert ask("GET", Site.notes_path(4)).body == "me 4"
-  assert Site.edit_notes_path(4) == "/notes/4/edit"
-  assert mvc.above("/posts/3/comments") == "/posts/3"
-end
-
-test "an address of its own" do
+test "routes in parts" do
+  assert ask("GET", "/admin").body == "home"
   assert ask("GET", "/admin/posts").body == "admin /admin/posts/1 /admin/posts/new /admin/posts/1/edit"
   assert ask("GET", "/admin/posts/2").body == "admin 2"
-  assert ask("GET", "/admin/posts", user: false).headers["location"] == "/login"
-  assert ask("GET", "/admin_posts").status == 404
-  assert Site.old_notes_path(2) == "/notas/2"
-  message = begin
-    Site.wrong_path
-  rescue => e
-    e
-  end
-  assert message == "the path wrong/ has to start with a /, and not end with it"
+  assert ask("GET", "/administrator").status == 404
+  assert ask("GET", "/admin/nothing").status == 404
+  assert ask("GET", "/files/a/b.txt").body == "a/b.txt"
+  assert ask("GET", "/es/viejo/entradas/3").body == "admin 3"
+  assert AdminRoutes.root_path == "/admin" && Site.root_path == "/"
+  assert OldRoutes.posts_path(3) == "/es/viejo/entradas/3"
 end
 
-test "the name of a controller" do
-  message = begin
-    mvc.resource_path("Posts")
+test "what comes before some routes" do
+  ["/admin", "/admin/posts", "/admin/posts/2", "/admin/nothing"].each do |path|
+    assert ask("GET", path, user: false).headers["location"] == "/login"
+  end
+  assert ask("GET", "/admin/open/es/a", user: false).body == "es a"
+  assert ask("GET", "/", user: false).body == "home"
+end
+
+test "routes that are not of a resource" do
+  assert ask("GET", "/cities/es/A Coruña").body == "es A Coruña"
+  assert ask("GET", "/cities/es").body == "es"
+  assert ask("POST", "/cities/es/a").status == 404
+  assert ask("POST", "/sent").body == "POST {}"
+  assert ask("POST", "/sent", {"_method" => "PATCH"}).body == "changed"
+  assert ask("DELETE", "/sent").body == "removed"
+  assert ask("GET", "/sent").status == 404
+  assert Site.city_path(country: "es", name: "A Coruña/1") == "/cities/es/A%20Coru%C3%B1a%2F1"
+  assert MoreRoutes.files_path(rest: "a/b.txt") == "/files/a/b.txt"
+end
+
+def problem(&block: -> String) -> String
+  begin
+    yield
   rescue => e
     e
   end
-  assert message == "the name of Posts has to end in Controller"
+end
+
+test "routes that are wrong" do
+  assert problem { WrongRoutes.wrong_path } == "the path wrong/ has to start with a /, and not end with it"
+  assert problem { Site.city_path(country: "es") } == "the route /cities/:country/:name needs name"
+  assert problem { Site.sent_path(id: "3") } == "the route /sent does not have all of these: id"
+  c = mvc.context(web.Context.new(web.app.request("GET", "/"), web.app, {}, nil))
+  assert problem { c.param("name") } == "the route has no :name"
+  assert mvc.above("/posts/3/comments") == "/posts/3"
 end

@@ -1,0 +1,16 @@
+require "../application"
+import http
+import mvc
+
+struct LanguageController
+  include Application
+
+  c: mvc.Context
+
+  # Keeps it in the session, with what it has.
+  def speak -> http.Response
+    name = c.param("name")
+    return not_found if !Texts.languages.include?(name)
+    redirect(Site.posts_path, session: c.session.merge({"language" => name}))
+  end
+end

@@ -119,7 +119,7 @@ try:
             if said != ["done\n"] * 12:
                 sys.exit(f"migrations at the same time: {said}")
         # The tables and models of packages/ar and packages/mvc, which their own tests try with SQLite.
-        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 9), ("packages/ar", "query", 12), ("tests/mvc", "model", 17), ("tests/mvc", "form", 7), ("tests/mvc", "routes", 8), ("examples/blog", "blog", 5)):
+        for package, name, passed in (("packages/ar", "table", 5), ("packages/ar", "names", 2), ("packages/ar", "model", 9), ("packages/ar", "query", 12), ("tests/mvc", "model", 17), ("tests/mvc", "form", 7), ("tests/mvc", "routes", 9), ("examples/blog", "blog", 5)):
             db = f"{os.path.basename(package)}_{name}"
             subprocess.run([f"{bin}/createdb", "-h", tmp, "-U", "lume", db], check=True)
             address = f"postgres://lume@/{db}?host={tmp}"

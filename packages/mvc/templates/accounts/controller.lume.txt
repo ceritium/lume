@@ -9,14 +9,25 @@ struct AccountsController
 
   c: mvc.Context
 
-  def routes -> http.Response
-    r = c.router
-    return form(c.form, false) if r.match!("GET /account/login")
-    return form(c.form, true) if r.match!("GET /account/new")
-    return enter(false) if r.match!("POST /account/login")
-    return enter(true) if r.match!("POST /account/new")
-    return leave if r.match!("POST /account/logout")
-    not_found
+  def login -> http.Response
+    form(c.form, false)
+  end
+
+  def enter -> http.Response
+    receive(false)
+  end
+
+  def new -> http.Response
+    form(c.form, true)
+  end
+
+  def create -> http.Response
+    receive(true)
+  end
+
+  def leave -> http.Response
+    end_session(c)
+    redirect("/", session: {})
   end
 
   def form(form: web.Form, new: Bool, status: Int = 200) -> http.Response
@@ -24,7 +35,7 @@ struct AccountsController
   end
 
   # With a new account or with one that exists.
-  def enter(new: Bool) -> http.Response
+  def receive(new: Bool) -> http.Response
     # Enough for anybody, and too few to guess a password.
     return redirect(c.req.path, notice: "Try again later.") if c.limited?(to: 10, within: 3 * 60)
     sent = c.form
@@ -36,10 +47,5 @@ struct AccountsController
     return redirect("/", notice: "Hello, #{user.email}", session: start_session(user)) if user
     sent.wrong!("email", if new then "has an account" else "or password are wrong" end)
     form(sent, new, 422)
-  end
-
-  def leave -> http.Response
-    end_session(c)
-    redirect("/", session: {})
   end
 end

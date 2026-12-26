@@ -1,0 +1,181 @@
+require "./context"
+import http
+
+# The routes of a site, or those of a part of it, which another one mounts. The first line that
+# matches gives the response.
+interface Routes
+  # What goes before all its addresses.
+  def self.prefix -> String
+    ""
+  end
+
+  # Those of all its lines, in their order. `found` takes a response, and says if there is one.
+  def routes(c: Context, &found: http.Response? -> Bool) -> Nil
+    nil
+  end
+
+  def draw(c: Context) -> http.Response
+    find(c) || c.not_found
+  end
+
+  def find(c: Context) -> http.Response?
+    out: http.Response? = nil
+    self.routes(c) do |response|
+      out = response if response
+      out != nil
+    end
+    out
+  end
+
+  # scope admin puts all of them under /admin, or under `path`.
+  macro scope(name, path: at)
+    def self.prefix -> String
+      address("", :name, if given?(at) then at else "" end)
+    end
+  end
+
+  # mount admin: AdminRoutes
+  macro mount(part: Part)
+    def part(c: Context) -> http.Response?
+      if c.under?(Part.prefix) then Part.new.find(c) else nil end
+    end
+
+    def routes(c: Context, &found: http.Response? -> Bool)
+      yield(part(c)) if !yield(nil)
+    end
+  end
+
+  # Only for the lines after it: `check` is a method of these routes, and its response, if there is
+  # one, takes the place of theirs.
+  macro before(check)
+    def routes(c: Context, &found: http.Response? -> Bool)
+      yield(check(c)) if !yield(nil)
+    end
+  end
+
+  macro root(action: Rows)
+    def routes(c: Context, &found: http.Response? -> Bool)
+      return if yield(nil)
+      here = matching(c, "GET #{Self.root_path}")
+      yield(Rows.new(here).action) if here
+    end
+
+    def self.root_path -> String
+      if Self.prefix.empty? then "/" else Self.prefix end
+    end
+  end
+
+  # get login: AccountsController
+  # The address is the name of the action, or `path`. What it has as :name is c.param("name").
+  macro get(action: Rows, path: at)
+    def routes(c: Context, &found: http.Response? -> Bool)
+      return if yield(nil)
+      here = matching(c, "GET #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      yield(Rows.new(here).action) if here
+    end
+
+    def self.action_path(**parts: String) -> String
+      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+    end
+  end
+
+  macro post(action: Rows, path: at)
+    def routes(c: Context, &found: http.Response? -> Bool)
+      return if yield(nil)
+      here = matching(c, "POST #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      yield(Rows.new(here).action) if here
+    end
+
+    def self.action_path(**parts: String) -> String
+      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+    end
+  end
+
+  macro patch(action: Rows, path: at)
+    def routes(c: Context, &found: http.Response? -> Bool)
+      return if yield(nil)
+      here = matching(c, "PATCH #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      yield(Rows.new(here).action) if here
+    end
+
+    def self.action_path(**parts: String) -> String
+      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+    end
+  end
+
+  macro delete(action: Rows, path: at)
+    def routes(c: Context, &found: http.Response? -> Bool)
+      return if yield(nil)
+      here = matching(c, "DELETE #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      yield(Rows.new(here).action) if here
+    end
+
+    def self.action_path(**parts: String) -> String
+      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+    end
+  end
+
+  # resources posts: PostsController
+  # The address is the name of the resource, or `path`.
+  macro resources(rows: Rows, path: at)
+    def rows(c: Context) -> http.Response?
+      Rows.new(c).resources(Self.rows_path)
+    end
+
+    def routes(c: Context, &found: http.Response? -> Bool)
+      yield(rows(c)) if !yield(nil)
+    end
+
+    def self.rows_path(id: Int = 0) -> String
+      path(address(Self.prefix, :rows, if given?(at) then at else "" end), id)
+    end
+
+    def self.new_rows_path -> String
+      "#{Self.rows_path}/new"
+    end
+
+    def self.edit_rows_path(id: Int) -> String
+      "#{Self.rows_path}/#{id}/edit"
+    end
+  end
+end
+
+# /posts for all of them, and /posts/3 for one.
+def path(rows: String, id: Int = 0) -> String
+  if id == 0 then rows else "#{rows}/#{id}" end
+end
+
+# /posts/3 for /posts/3/comments
+def above(path: String) -> String
+  path.split("/")[0...-1].join("/")
+end
+
+# /admin/posts for posts under /admin, if it has no `path` of its own.
+def address(prefix: String, name: String, path: String) -> String
+  return "#{prefix}/#{name}" if path.empty?
+  # Any other would never match a request.
+  raise "the path #{path} has to start with a /, and not end with it" if !path.starts_with?("/") || path.ends_with?("/")
+  prefix + path
+end
+
+# With what the route has as :name, or nil if the request is for another one.
+def matching(c: Context, route: String) -> Context?
+  r = c.router
+  return nil if !r.match!(route)
+  here = c
+  here.params = r.params
+  here
+end
+
+# /language/es for /language/:name and name: "es"
+def fill_path(path: String, parts: {String => String}) -> String
+  used = 0
+  filled = path.split("/").map do |part|
+    next part if !part.starts_with?(":") && !part.starts_with?("*")
+    used += 1
+    value = parts[part[1..-1]] || raise("the route #{path} needs #{part[1..-1]}")
+    if part.starts_with?("*") then value else value.url_encode.replace("+", "%20") end
+  end
+  raise "the route #{path} does not have all of these: #{parts.keys.join(", ")}" if used != parts.size
+  filled.join("/")
+end

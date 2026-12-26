@@ -8,6 +8,12 @@ struct Context
   words: (web.Problem -> String)
   # What the page before left to say, only once.
   notice: String?
+  # What the route has with a name, such as `id`.
+  params: {String => String} = {}
+
+  def param(name: String) -> String
+    params[name] || raise("the route has no :#{name}")
+  end
 
   def req -> http.Request
     base.req

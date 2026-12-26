@@ -13,7 +13,7 @@ struct CommentsController
 
   def before(action: String) -> http.Response?
     return nil if action != "destroy" || author?
-    redirect("/account/login")
+    redirect(AccountRoutes.login_path)
   end
 
   def create -> http.Response
