@@ -1,4 +1,5 @@
 //! Lexer, AST and parser.
+use crate::hints;
 
 pub type Res<T> = Result<T, Error>;
 #[derive(Debug, Clone)]
@@ -253,7 +254,7 @@ pub fn lex(src: &str, mut line: u32) -> Res<Vec<Token>> {
                     continue 'next;
                 }
             }
-            return err(line, format!("unexpected character '{ch}'"));
+            return err(line, format!("unexpected character '{ch}'{}", hints::character(ch)));
         }
     }
     out.push(Token { tok: Tok::Newline, line, space: true, start: i, end: i });
@@ -962,7 +963,13 @@ impl Parser {
             Tok::Str(_) => "a string".into(),
         };
         let rest_empty = self.toks[self.pos..].iter().all(|t| matches!(t.tok, Tok::Newline | Tok::Eof));
-        Err(Error { line: self.line(), msg: format!("expected {wanted}, found {found}"), incomplete: rest_empty })
+        let msg = format!("expected {wanted}, found {found}");
+        let (line, msg) = match hints::syntax(&self.toks, self.pos, wanted) {
+            Some((line, how)) if line == self.line() => (line, format!("{msg}: {how}")),
+            Some(other) => other,
+            None => (self.line(), msg),
+        };
+        Err(Error { line, msg, incomplete: rest_empty })
     }
     fn expect(&mut self, o: &str) -> Res<()> {
         if self.op(o) {

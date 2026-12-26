@@ -1,5 +1,6 @@
 //! Colors and completion for the console.
-use crate::check::{Cursor, Program, Ty};
+use crate::check::{Cursor, Ty};
+use crate::hints::{inside, methods, natives, on_type};
 use crate::natives::NATIVES;
 use crate::syntax::KEYWORDS;
 use crate::{check, fmt, Console};
@@ -154,60 +155,6 @@ fn finished(src: &str) -> Option<String> {
         });
     }
     Some(code)
-}
-
-/// The names of `prog` that start with `before`, without those inside of others.
-fn inside(prog: &Program, before: &str) -> BTreeSet<String> {
-    let names = prog.defs.keys().chain(prog.structs.keys()).chain(prog.interfaces.keys()).chain(prog.constants.keys());
-    let names = names.filter_map(|k| k.strip_prefix(before));
-    names.filter(|n| !n.contains(['.', '#', '(', ' '])).map(String::from).collect()
-}
-fn natives(on: &str) -> impl Iterator<Item = String> + '_ {
-    let named = |n: &str| n.starts_with(char::is_alphabetic) && !n.contains(' ');
-    NATIVES.iter().filter(move |n| n.on == on && named(n.name)).map(|n| n.name.to_string())
-}
-fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
-    if ty.no_value() || matches!(ty, Ty::Opt(_) | Ty::Null | Ty::Block(..)) {
-        return BTreeSet::new();
-    }
-    let mut out: BTreeSet<String> = check::own_methods(ty).iter().map(|s| s.to_string()).collect();
-    out.insert("to_s".into());
-    if check::no_json(prog, ty, &mut vec![]).is_none() {
-        out.insert("to_json".into());
-    }
-    out.extend(natives(&ty.to_string()));
-    if let Some(on) = check::core(ty) {
-        let name = format!("core.{on}_");
-        out.extend(prog.defs.keys().filter_map(|k| k.strip_prefix(&name)).filter(|n| !n.contains(['(', ' '])).map(String::from));
-    }
-    if !matches!(ty.elem(), Some(Ty::Array(_))) {
-        out.remove("flatten");
-    }
-    match ty {
-        Ty::Struct(n, fields) => {
-            if out.contains("to_json") {
-                out.insert("to_row".into());
-            }
-            out.extend(check::own_fields(fields).iter().filter_map(|f| f.0.clone()));
-            out.extend(inside(prog, &format!("{}#", n.base())));
-        }
-        Ty::Enum(n, _) => out.extend(inside(prog, &format!("{}#", n.base()))),
-        Ty::Var(n) => out.extend(inside(prog, &format!("{n}#"))),
-        Ty::Tuple(items) => out.extend(items.iter().filter_map(|i| i.0.clone())),
-        _ => {}
-    }
-    out
-}
-fn on_type(prog: &Program, name: &str) -> BTreeSet<String> {
-    let mut out = inside(prog, &format!("{name}."));
-    match prog.structs.get(name) {
-        Some(s) if s.variants.is_empty() => out.extend(["new", "from_json", "from_row", "fields", "name"].map(String::from)),
-        Some(s) => out.extend(s.variants.iter().map(|v| v.0.clone()).chain(["name".into()])),
-        // Those of a String are for its values.
-        None if !["Runtime", "String", "Float"].contains(&name) => out.extend(natives(name)),
-        None => {}
-    }
-    out
 }
 
 impl Console {

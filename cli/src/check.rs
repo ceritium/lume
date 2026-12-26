@@ -1,5 +1,6 @@
 //! Type checker: turns the AST into a typed tree and enforces value
 //! semantics, read-only parameters and data-race freedom.
+use crate::hints::{self, inside, methods, natives, near, on_type};
 use crate::natives;
 use crate::syntax::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -761,7 +762,7 @@ impl<'a> Checker<'a> {
             };
         for (name, s) in &prog.structs {
             if let Some(u) = s.uses.iter().find(|u| !u.ty.is_empty() && !prog.structs.contains_key(&prog.full(&u.ty, u.line))) {
-                return err(u.line, format!("unknown type {}", u.ty));
+                return err(u.line, format!("unknown type {}{}", u.ty, constant(prog, &u.ty, u.line)));
             }
             if let Some(p) = s.params.iter().find(|p| !c.is_var(p, s.line)) {
                 return err(s.line, format!("the types of {name} are capital letters, such as T, or interfaces, and {p} is neither"));
@@ -800,7 +801,7 @@ impl<'a> Checker<'a> {
     }
     /// Checks loose statements. `globals` are the console's variables.
     pub fn main(&mut self, body: &Body, globals: &[(String, Ty)], console: bool) -> Res<TFunc> {
-        self.f = Frame { scopes: vec![HashMap::new()], console, ..Default::default() };
+        self.f = Frame { scopes: vec![HashMap::new()], ret: Some(Ty::Nil), console, ..Default::default() };
         for (n, ty) in globals {
             self.new_var(n, ty.clone(), VarKind::Local);
         }
@@ -853,7 +854,7 @@ impl<'a> Checker<'a> {
         if self.prog.interfaces.contains_key(name) {
             return err(line, format!("{name} is an interface, so only the functions that have it in a parameter can use it as a type"));
         }
-        let Some(s) = self.prog.structs.get(name) else { return err(line, format!("unknown type {name}")) };
+        let Some(s) = self.prog.structs.get(name) else { return err(line, format!("unknown type {name}{}", constant(self.prog, name, line))) };
         let (takes, found) = (s.params.len(), id.args().len());
         if takes != found {
             let short = short(name);
@@ -1114,7 +1115,11 @@ impl<'a> Checker<'a> {
                 Err(e) => e.msg,
             };
             let missing = m.body.is_some() && self.type_name(ty, at).is_some() && self.method(ty, at, &m.name).is_none();
-            let hint = if missing { format!(" (write include {interface} in {ty} to have it)") } else { String::new() };
+            let hint = match field(ty, &m.name) {
+                Some(_) if m.body.is_some() => format!(" (its field hides the method of {interface}, so one of them needs another name)"),
+                None if missing => format!(" (write include {interface} in {ty} to have it)"),
+                _ => String::new(),
+            };
             return err(line, format!("{ty} cannot be {interface}: {why}{hint}"));
         }
         for (full, (_, m)) in chain.iter().flat_map(|i| prog.methods(i, ".").map(move |m| (i, m))) {
@@ -1267,7 +1272,7 @@ impl<'a> Checker<'a> {
         if on_core {
             params[0].1.learn(me, &mut types);
             if params[0].1.unknown(&types).is_some() || params[0].1.with(&types) != *me {
-                return err(line, format!("{me} has no method '{name}'"));
+                return self.no_method(line, me, name);
             }
         }
         let mut params = params.split_off(usize::from(on_core || d.owner.is_some() && !d.on_type));
@@ -1752,13 +1757,13 @@ impl<'a> Checker<'a> {
                         return Ok(Place { root: s, steps: vec![Step::Field(off)], ty, memos });
                     }
                 }
-                err(e.line, format!("unknown variable '{n}'"))
+                err(e.line, format!("unknown variable '{n}'{}", near(n, self.visible(e.line))))
             }
             Kind::Call { recv: Some(r), name, args, block: None } if args.is_empty() => {
                 let mut p = self.place(r)?;
                 self.not_nil(&p.ty, r, e.line)?;
                 let Some((off, ty)) = field(&p.ty, name) else {
-                    return err(e.line, format!("{} has no field '{name}'", p.ty));
+                    return err(e.line, format!("{} has no field '{name}'{}", p.ty, near(name, methods(self.prog, &p.ty))));
                 };
                 p.memos.extend(number(&p.ty).map(|at| (p.steps.len(), at)));
                 p.steps.push(Step::Field(off));
@@ -1884,7 +1889,7 @@ impl<'a> Checker<'a> {
                 let v = self.expr(&prog.constant(n, line).unwrap().value, expected)?;
                 Ok(TExpr { line, ..v })
             }
-            Kind::Const(n) if is_constant(short(n)) && n.len() > 1 && !self.prog.structs.contains_key(&self.full(n, line)) => err(line, format!("unknown constant {n}")),
+            Kind::Const(n) if is_constant(short(n)) && n.len() > 1 && !self.prog.structs.contains_key(&self.full(n, line)) => err(line, format!("unknown constant {n}{}", constant(self.prog, n, line))),
             Kind::Const(n) | Kind::Generic(n, _) => err(line, format!("{n} is a type; use {n}.new(...) to create a value")),
             Kind::Array(items) => {
                 let mut elem = match expected.map(without_nil) {
@@ -2111,6 +2116,10 @@ impl<'a> Checker<'a> {
                 }
                 let v = match (v, self.f.ret.clone()) {
                     (None, _) => t(Ty::Nil, line, TKind::Nil),
+                    (Some(v), Some(Ty::Nil)) => match self.expr(v, None)? {
+                        v if v.ty.no_value() => self.coerce(v, &Ty::Nil)?,
+                        _ => return err(line, "nothing takes the value of this return, so write it without one"),
+                    },
                     (Some(v), Some(ret)) => self.owned(v, Some(&ret))?,
                     (Some(v), None) => self.owned(v, None)?,
                 };
@@ -2518,7 +2527,7 @@ impl<'a> Checker<'a> {
                 _ => compares && basic(self.prog, &a.ty, "Comparable"),
             };
         if !fine {
-            return err(line, format!("cannot use '{op}' with {} and {}", a.ty, b.ty));
+            return err(line, format!("cannot use '{op}' with {} and {}{}", a.ty, b.ty, hints::operator(op, &a.ty, &b.ty)));
         }
         let ty = if compares { Ty::Bool } else { a.ty.clone() };
         Ok(t(ty, line, TKind::Bin(op, bx(a), bx(b))))
@@ -2650,6 +2659,18 @@ impl<'a> Checker<'a> {
         Ok(out.into_iter().flatten().collect())
     }
 
+    fn no_method<T>(&self, line: u32, ty: &Ty, name: &str) -> Res<T> {
+        err(line, format!("{ty} has no method '{name}'{}", hints::method(self.prog, ty, name)))
+    }
+    /// The names that can be used here without a value before.
+    fn visible(&mut self, line: u32) -> BTreeSet<String> {
+        let package = self.full("", line);
+        let mut out = inside(self.prog, &package);
+        out.extend(natives("").chain(["puts".into(), "assert".into(), "raise".into()]));
+        out.extend(self.f.scopes.iter().flat_map(|s| s.keys().cloned()));
+        out.extend(self.lookup("self").into_iter().flat_map(|s| methods(self.prog, &self.f.vars[s].ty)));
+        out
+    }
     fn call(&mut self, line: u32, recv: Option<&Expr>, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>, want: Option<&Ty>) -> Res<TExpr> {
         let ok = |ty, kind| Ok(t(ty, line, kind));
         let Some(recv) = recv else {
@@ -2692,7 +2713,7 @@ impl<'a> Checker<'a> {
                 };
             }
             if block.is_some() {
-                return err(line, format!("'{name}' does not take a block"));
+                return err(line, format!("'{name}' does not take a block{}", hints::function(name, self.visible(line))));
             }
             return match (name, args) {
                 ("puts", [_, ..]) if args.iter().all(|a| a.0.is_none()) => {
@@ -2724,11 +2745,12 @@ impl<'a> Checker<'a> {
                 (_, _) if natives::function(name).is_some() => self.native(line, natives::function(name).unwrap(), vec![], args),
                 ("puts", _) => err(line, "the values of puts have no names"),
                 ("clock", _) => err(line, "clock takes no values"),
-                ("assert" | "raise", _) => err(line, format!("{name} takes one value")),
+                ("raise", _) => err(line, format!("raise takes one value: {}", hints::RAISE)),
+                ("assert", _) => err(line, "assert takes one value"),
                 _ if crate::load::is_standard(name) || self.prog.files.values().any(|f| f.package == name) => {
                     err(line, format!("unknown name '{name}': for the package, write import {name} in this file, or <% import {name} %> in a template"))
                 }
-                _ => err(line, format!("unknown name '{name}'")),
+                _ => err(line, format!("unknown name '{name}'{}", hints::function(name, self.visible(line)))),
             };
         };
         let (prog, mut recv) = (self.prog, recv);
@@ -2750,7 +2772,7 @@ impl<'a> Checker<'a> {
                     return self.embed(line, args, block);
                 }
                 if !self.prog.defs.contains_key(&full) {
-                    return err(line, format!("the package {alias} has no function '{name}'"));
+                    return err(line, format!("the package {alias} has no function '{name}'{}", near(name, inside(self.prog, full.strip_suffix(name).unwrap()))));
                 }
                 return self.call_def(line, full, &Ty::Nil, args, block, None);
             }
@@ -2793,7 +2815,7 @@ impl<'a> Checker<'a> {
                     return self.native(line, native, vec![], args);
                 }
                 if natives::NATIVES.iter().any(|f| f.on == n && f.name.starts_with(char::is_alphabetic)) {
-                    return err(line, format!("{n} has no function '{name}'"));
+                    return err(line, format!("{n} has no function '{name}'{}", near(name, on_type(self.prog, n))));
                 }
             }
             let given = match &recv.kind {
@@ -2826,7 +2848,7 @@ impl<'a> Checker<'a> {
             };
             if let Ty::Enum(_, variants) = &ty {
                 let Some(tag) = variants.iter().position(|v| v.0 == name) else {
-                    return err(line, format!("{n} has no variant '{name}'"));
+                    return err(line, format!("{n} has no variant '{name}'{}", near(name, on_type(self.prog, n))));
                 };
                 let fields: Vec<_> = variants[tag].1.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
                 let key = format!("{n}.{name}");
@@ -2835,7 +2857,7 @@ impl<'a> Checker<'a> {
             }
             let Ty::Struct(_, fields) = &ty else { unreachable!() };
             if name != "new" {
-                return err(line, format!("{n} has no function '{name}'"));
+                return err(line, format!("{n} has no function '{name}'{}", near(name, on_type(self.prog, n))));
             }
             let memo = number(&ty).map(|_| t(Ty::Memo, line, TKind::NewMemo));
             let fields: Vec<_> = own_fields(fields).iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
@@ -2861,12 +2883,15 @@ impl<'a> Checker<'a> {
                     let (ret, key, args) = self.call_with(line, &key, name, ty, vec![], Some(p.root), args, block, None)?;
                     ok(ret, TKind::CallBang(key, p, args))
                 }
-                (ty, _, _) => err(line, format!("{ty} has no method '{name}'")),
+                (ty, _, _) => self.no_method(line, ty, name),
             };
         }
         let r = self.expr(recv, None)?;
         if name == CURSOR {
             return self.found(line, Cursor::Value(r.ty));
+        }
+        if let ("nil?", Ty::Opt(_)) = (name, &r.ty) {
+            return self.no_method(line, &r.ty, name);
         }
         self.not_nil(&r.ty, recv, line)?;
         if let (Some((off, ty)), true) = (field(&r.ty, name), args.is_empty()) {
@@ -2995,7 +3020,7 @@ impl<'a> Checker<'a> {
                 if block.is_none() { Ok(range) } else { self.iterate(line, range, "each", args, block) }
             }
             (Ty::Array(_) | Ty::Hash(..) | Ty::Range, _) => self.iterate(line, r, name, args, block),
-            (ty, _) => err(line, format!("{ty} has no method '{name}'")),
+            (ty, _) => self.no_method(line, ty, name),
         }
     }
 
@@ -3112,7 +3137,7 @@ impl<'a> Checker<'a> {
             "all?" => IterOp::All,
             "reduce" => IterOp::Reduce,
             "find" => IterOp::Find,
-            _ => return err(line, format!("{} has no method '{name}'", over.ty)),
+            _ => return self.no_method(line, &over.ty, name),
         };
         let init = match (op, args) {
             (IterOp::Reduce, [(None, e)]) => Some(self.owned(e, None)?),
@@ -3124,6 +3149,7 @@ impl<'a> Checker<'a> {
         let block = match block {
             Some(b) => b,
             None if op == IterOp::Sum => &short,
+            None if name == "any?" => return err(line, "any? needs a block: to know if there is something, write !x.empty?"),
             None => return err(line, format!("{name} needs a block")),
         };
         let parts = match &elem {
@@ -3239,7 +3265,6 @@ fn memo_key(method: &str) -> u64 {
     method.hash(&mut h);
     h.finish()
 }
-/// How the methods of a basic type start in `cli/std/core.lume`.
 /// The methods that `call` and `iterate` know by themselves.
 pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
     match ty {
@@ -3256,6 +3281,7 @@ pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
         _ => &[],
     }
 }
+/// How the methods of a basic type start in `cli/std/core.lume`.
 pub fn core(ty: &Ty) -> Option<&'static str> {
     match ty {
         Ty::Array(_) | Ty::Range => Some("array"),
@@ -3275,6 +3301,11 @@ fn basic(prog: &Program, ty: &Ty, interface: &str) -> bool {
         Ty::Var(n) => n == interface || interface == "Record" && prog.is_record(n),
         _ => false,
     }
+}
+/// The end of the error for a type or a constant that is not there.
+fn constant(prog: &Program, name: &str, line: u32) -> String {
+    let basic = ["Int", "Float", "Bool", "String", "Bytes", "Range", "File"].map(String::from);
+    hints::constant(name, inside(prog, &prog.full("", line)).into_iter().chain(basic).filter(|n| n.starts_with(char::is_uppercase)))
 }
 fn optional(ty: Ty) -> Ty {
     if let Ty::Opt(_) = ty { ty } else { Ty::Opt(Box::new(ty)) }
