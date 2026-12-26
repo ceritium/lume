@@ -15,6 +15,8 @@ pub(crate) enum Shape<'a> {
     Str,
     Range,
     Bytes,
+    /// The number of a struct with methods that keep their results, which nobody sees.
+    Memo,
     /// A function, with the name of its type.
     Fn(&'a str),
     Opt(Box<Shape<'a>>),
@@ -62,6 +64,7 @@ impl<'a> Shape<'a> {
                 Shape::Hash(text, Box::new(Shape::read(s)))
             }
             b'r' => Shape::Range,
+            b'm' => Shape::Memo,
             b'x' => Shape::Fn(until(s, ';')),
             b'@' => {
                 let at = until(s, ',').parse().unwrap();
@@ -169,7 +172,7 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
         Shape::Fields(name, fields) => {
             out.push_str(name);
             out.push(if name.is_empty() { '{' } else { '(' });
-            for (i, (n, t)) in fields.iter().enumerate() {
+            for (i, (n, t)) in fields.iter().filter(|f| !matches!(f.1, Shape::Memo)).enumerate() {
                 _ = write!(out, "{}{n}: ", if i > 0 { ", " } else { "" });
                 next(t, v, out);
                 v = v.add(t.slots());
@@ -196,7 +199,7 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
             }
             out.push_str(if fields.is_empty() { "" } else { ")" });
         }
-        Shape::Rec(..) => unreachable!(),
+        Shape::Rec(..) | Shape::Memo => unreachable!(),
     }
 }
 #[no_mangle]
@@ -210,6 +213,7 @@ unsafe fn equal<'s, 'a>(all: &'s Shapes<'a>, shape: &'s Shape<'a>, mut a: *const
     let shape = all.get(shape);
     match shape {
         Shape::Int | Shape::Bool | Shape::Fn(_) => *a == *b,
+        Shape::Memo => true,
         Shape::Float => f64::from_bits(*a) == f64::from_bits(*b),
         Shape::Str | Shape::Bytes => bytes_ref(*a as *const usize) == bytes_ref(*b as *const usize),
         Shape::Range => *a == *b && *a.add(1) == *b.add(1),

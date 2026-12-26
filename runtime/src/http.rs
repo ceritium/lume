@@ -431,6 +431,7 @@ fn converse(stream: TcpStream, job: Job) {
                 let start = ctx.mark();
                 let keep = unsafe { answer(&mut ctx, job, &r, &mut c.stream) };
                 ctx.reset(start);
+                ctx.forget();
                 if !keep {
                     break;
                 }

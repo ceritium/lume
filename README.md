@@ -93,6 +93,8 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
 - Arrays are copied when stored somewhere else, so two variables never alias.
   They are also copied when a block modifies the array it iterates over, or an
   argument modifies an earlier one.
+- What a `memo def` gives is kept in a copy, which is freed when its struct is, or when it
+  changes (`runtime/src/memo.rs`).
 - This is why there are no classes: an object that several parts of a program can change
   would need a garbage collector, and tasks could get in each other's way.
   [`site/docs/design.md`](site/docs/design.md) has the reasons of the rest of the design.
@@ -110,7 +112,9 @@ puts order.total if order
 name = user.nickname || "none"
 ```
 
-Only local variables are tracked, so a field has to be stored in one first.
+It follows variables, their fields and what is in a list or a hash. The result of a method has to be
+stored in a variable first, unless it is `memo def`: those run once for each value of their struct, and
+again when it changes ([`site/docs/types.md`](site/docs/types.md)).
 `order&.total` is `nil` when `order` is. `first`, `last` and `find` return optionals; `xs[i]` and `pop!` stop with an error.
 
 ## Enums
@@ -642,6 +646,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `cli/src/editor.rs`: colors and completion of the console
 - `runtime/src/lib.rs`: arenas, strings
 - `runtime/src/tasks.rs`: runs the tasks
+- `runtime/src/memo.rs`: the results of `memo def`
 - `cli/src/natives.rs`, `runtime/src/natives.rs`: functions for programs
 - `runtime/src/hash.rs`: hashes
 - `runtime/src/shape.rs`: descriptions of types for the runtime

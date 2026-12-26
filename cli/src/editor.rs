@@ -188,7 +188,7 @@ fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
             if out.contains("to_json") {
                 out.insert("to_row".into());
             }
-            out.extend(fields.iter().filter_map(|f| f.0.clone()));
+            out.extend(check::own_fields(fields).iter().filter_map(|f| f.0.clone()));
             out.extend(inside(prog, &format!("{}#", n.base())));
         }
         Ty::Enum(n, _) => out.extend(inside(prog, &format!("{}#", n.base()))),
@@ -243,7 +243,7 @@ impl Console {
         if let Some(Cursor::Name(visible, me)) = at {
             out.extend(visible.into_iter().filter(|n| n.starts_with(|c: char| c.is_alphabetic())));
             if let Some(Ty::Struct(n, fields)) = &me {
-                out.extend(fields.iter().filter_map(|f| f.0.clone()));
+                out.extend(check::own_fields(fields).iter().filter_map(|f| f.0.clone()));
                 out.extend(inside(&self.prog, &format!("{}#", n.base())));
             }
         }

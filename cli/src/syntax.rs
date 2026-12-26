@@ -360,6 +360,8 @@ pub struct Def {
     pub from: Option<String>,
     /// The macro that it comes from.
     pub at: Option<At>,
+    /// `memo def`: it runs once for each value of its struct.
+    pub memo: bool,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct At {
@@ -521,7 +523,8 @@ impl Macro {
             let one = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
             return self.signatures.iter().map(|(a, b)| {
                 let method = *a > 0 && self.toks[a - 1].tok == Tok::Ident("def".into());
-                one(piece(a - usize::from(method), *b))
+                let memo = method && *a > 1 && self.toks[a - 2].tok == Tok::Ident("memo".into());
+                one(piece(a - usize::from(method) - usize::from(memo), *b))
             }).collect();
         }
         let first = self.toks.iter().position(|t| t.tok != Tok::Newline).unwrap_or(0);
@@ -631,6 +634,20 @@ pub fn method_key(owner: Option<&str>, on_type: bool, name: &str) -> String {
     }
 }
 
+const ONLY_STRUCTS: &str = "only the methods of a struct, or of an interface for structs, can be memo";
+/// Checks a method that keeps its result, if it is one.
+fn can_keep(d: &Def) -> Res<()> {
+    let why = match d {
+        Def { memo: false, .. } => return Ok(()),
+        Def { on_type: true, .. } => "cannot be a method of the type, because it keeps its result with each value",
+        Def { params, .. } if !params.is_empty() => "cannot take parameters, because it keeps only one result",
+        Def { ret: None, .. } => "needs the type that it returns, for example memo def total -> Int",
+        d if d.name.ends_with('!') => "cannot change self, because it does not run every time",
+        _ => return Ok(()),
+    };
+    err(d.line, format!("'{}' is memo, so it {why}", d.name))
+}
+
 pub struct Parser {
     toks: Vec<Token>,
     pos: usize,
@@ -688,6 +705,8 @@ pub fn parse_tokens(toks: Vec<Token>, src: &str, dir: &str) -> Res<File> {
         } else if p.starts_macro() {
             let m = p.macro_def(None, src)?;
             file.macros.push(m);
+        } else if p.starts_memo() {
+            return err(line, ONLY_STRUCTS);
         } else if p.kw("def") {
             let d = p.def(None)?;
             file.defs.push(d);
@@ -740,7 +759,7 @@ pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token
     (p.toks, p.pos) = (body, 0);
     let body = Some(p.body(&["end"])?);
     let mut defs = p.defaults;
-    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body, from: None, at: None });
+    defs.push(Def { line, name, owner: None, on_type: false, params, ret: Some(TypeAst::Name("String".into())), body, from: None, at: None, memo: false });
     Ok(File { defs, templates: p.templates, ..Default::default() })
 }
 
@@ -865,6 +884,9 @@ impl Parser {
             if self.kw("end") {
                 break;
             }
+            if self.starts_memo() {
+                return err(self.line(), ONLY_STRUCTS);
+            }
             if self.kw("def") {
                 let d = self.def(Some(name.clone()))?;
                 file.defs.push(d);
@@ -988,11 +1010,14 @@ impl Parser {
             if self.kw("end") {
                 return Ok(out);
             }
-            if self.include(&mut out.includes)? || self.use_macro(&mut out)? {
+            if self.include(&mut out.includes)? || !self.starts_memo() && self.use_macro(&mut out)? {
                 continue;
             }
+            let memo = self.memo();
             if self.kw("def") {
-                let d = self.def(Some(name.into()))?;
+                let mut d = self.def(Some(name.into()))?;
+                d.memo = memo;
+                can_keep(&d)?;
                 file.defs.push(d);
             } else {
                 let start = self.pos;
@@ -1024,6 +1049,17 @@ impl Parser {
         to.uses.push(Use { line, name, word, ty, at: to.fields.len() });
         self.end_of_statement()?;
         Ok(true)
+    }
+    fn starts_memo(&self) -> bool {
+        self.is_kw("memo") && matches!(self.peek2(), Tok::Ident(n) if n == "def")
+    }
+    /// The word before a method that keeps its result.
+    fn memo(&mut self) -> bool {
+        let found = self.starts_memo();
+        if found {
+            self.next();
+        }
+        found
     }
     fn starts_macro(&self) -> bool {
         self.is_kw("macro") && matches!(self.peek2(), Tok::Ident(_))
@@ -1072,7 +1108,7 @@ impl Parser {
         if self.op("=") {
             self.newlines();
             let body = Some(vec![self.expr()?]);
-            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body, from: None, at: None });
+            self.defaults.push(Def { line, name: default_key(of, name), owner: None, on_type: false, params: vec![], ret: Some(ty.clone()), body, from: None, at: None, memo: false });
         }
         Ok(())
     }
@@ -1151,18 +1187,23 @@ impl Parser {
                 self.end_of_statement()?;
                 continue;
             }
+            let memo = self.memo();
             if !self.kw("def") {
                 return self.unexpected("the first line of a method, a macro or 'end'");
             }
             let known = self.defaults.len();
             let mut d = self.signature(Some(name.clone()))?;
+            d.memo = memo;
+            can_keep(&d)?;
             self.end_of_statement()?;
             self.newlines();
             // Without a body, what comes next is another method, a macro or the end of the interface.
-            if !self.is_kw("def") && !self.is_kw("end") && !self.starts_macro() {
+            if !self.is_kw("def") && !self.is_kw("end") && !self.starts_macro() && !self.starts_memo() {
                 d.body = Some(self.body(&["end"])?);
                 self.next();
                 self.end_of_statement()?;
+            } else if memo {
+                return err(d.line, "a memo method needs a body, because without one each type says how it does it");
             } else if let Some(d) = self.defaults.get(known) {
                 return err(d.line, "the methods of an interface without a body cannot have default values, because each type has its own");
             }
@@ -1202,7 +1243,7 @@ impl Parser {
         let of = method_key(owner.as_deref(), on_type, &name);
         let params = if self.op("(") { self.params(&of)? } else { vec![] };
         let ret = if self.op("->") { Some(self.type_ast()?) } else { None };
-        Ok(Def { line, name, owner, on_type, params, ret, body: None, from: None, at: None })
+        Ok(Def { line, name, owner, on_type, params, ret, body: None, from: None, at: None, memo: false })
     }
     /// `Int, String -> Bool`
     fn arrow(&mut self) -> Res<(Vec<TypeAst>, Box<TypeAst>)> {

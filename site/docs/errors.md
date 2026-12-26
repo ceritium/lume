@@ -20,7 +20,7 @@ MONCHO
 no nickname
 ```
 
-The compiler remembers what cannot change after the check: a variable, its fields, `if order.note`, and what is in a hash, `if ages["Ana"]`. It forgets them when something changes the variable. A method can give something else the second time, so put what it gives in a variable, as `name` above.
+The compiler remembers what cannot change after the check: a variable, its fields, `if order.note`, and what is in a hash, `if ages["Ana"]`. It forgets them when something changes the variable. A method can give something else the second time, so put what it gives in a variable, as `name` above. Unless it is a [`memo` method](/docs/types), which keeps its result.
 
 If you forget the check, the program does not compile. Take the `if name` out and look at the message.
 

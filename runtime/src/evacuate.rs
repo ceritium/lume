@@ -1,6 +1,7 @@
 //! Frees the garbage of long loops: between turns, moves the values that are
 //! still alive to new memory and drops everything else the loop allocated.
 use crate::{debug, max_chunk, poison, rt_array_copy, rt_hash_copy, str_ref, Array, Chunk, Ctx, Hash, Pad, FIRST_CHUNK, MAX_CHUNK, PAD};
+use std::collections::HashSet;
 use std::ops::Range;
 
 pub(crate) const MIN_QUOTA: usize = 1024 * 1024;
@@ -25,6 +26,10 @@ pub struct Loop {
     /// Bytes that moved in the last pass over everything, and since then.
     full: usize,
     moved: usize,
+    /// The structs and the results of their methods from after this are of the loop.
+    id: u64,
+    kept: usize,
+    _kept: Pad,
 }
 
 struct Evacuation<'a> {
@@ -35,6 +40,8 @@ struct Evacuation<'a> {
     tail: Range<usize>,
     live: usize,
     moved: usize,
+    /// The numbers of the structs that it finds, if any has results.
+    found: Option<HashSet<u64>>,
 }
 
 impl Evacuation<'_> {
@@ -80,8 +87,37 @@ impl Evacuation<'_> {
         match kind {
             Pointer::List(l) => (self.array(p, l), true),
             Pointer::Fn => self.function(p),
+            Pointer::Memo => {
+                self.found.iter_mut().for_each(|f| _ = f.insert(p as u64));
+                (p, false)
+            }
             _ => (self.string(p), false),
         }
+    }
+    /// Moves the results of the structs that are alive, which can have others inside. A struct from
+    /// before the loop is always alive.
+    unsafe fn results(&mut self, id: u64, count: usize) {
+        if self.found.is_none() {
+            return;
+        }
+        let mut left = self.ctx.memo.order.split_off(count.min(self.ctx.memo.order.len()));
+        loop {
+            let (alive, rest): (Vec<_>, _) = left.into_iter().partition(|k| k.0 < id || self.found.as_ref().unwrap().contains(&k.0));
+            left = rest;
+            if alive.is_empty() {
+                break;
+            }
+            for key in alive {
+                let mut k = self.ctx.memo.kept[&key];
+                if self.is_new(k.at as usize) {
+                    k.at = self.relocate(k.at as usize, crate::memo::size(k.slots)) as *mut u64;
+                }
+                Layout::visit(k.at, k.layout, |p, kind| self.move_to(p, kind));
+                self.ctx.memo.kept.insert(key, k);
+                self.ctx.memo.order.push(key);
+            }
+        }
+        left.iter().for_each(|k| _ = self.ctx.memo.kept.remove(k));
     }
     /// It never changes, so one that is older than the loop has nothing new inside.
     /// Returns its place, and whether what it keeps has to be visited.
@@ -119,7 +155,8 @@ impl Evacuation<'_> {
 /// hash defined in the line `n` after the first, which can contain itself. `&`
 /// are the variables of a block, whose layout is the next slot. `x` is a function
 /// that is a value: a size, as strings have, its code, and the layout of the
-/// variables that go after it.
+/// variables that go after it. `m` is the number of a struct with memo methods.
+pub(crate) type LayoutText = *const usize;
 struct Layout<'a> {
     main: &'a [u8],
     lines: Vec<&'a [u8]>,
@@ -135,6 +172,7 @@ enum Pointer<'a> {
     Str,
     Block,
     Fn,
+    Memo,
     List(List<'a>),
 }
 impl<'a> Layout<'a> {
@@ -172,6 +210,7 @@ impl<'a> Layout<'a> {
                 b's' => Pointer::Str,
                 b'&' => Pointer::Block,
                 b'x' => Pointer::Fn,
+                b'm' => Pointer::Memo,
                 b'@' => Pointer::List(self.list(self.lines[number(&text[1..text.len() - 1])])),
                 _ => Pointer::List(self.list(text)),
             }));
@@ -203,6 +242,9 @@ impl<'a> Layout<'a> {
                         continue;
                     }
                     let (to, inside) = f(*p as usize, kind);
+                    if let Pointer::Memo = kind {
+                        continue;
+                    }
                     *p = to as u64;
                     match kind {
                         Pointer::List(list) => {
@@ -247,6 +289,20 @@ pub unsafe extern "C" fn rt_copy(ctx: &mut Ctx, value: *mut u64, layout: *const 
         _ => (p, false),
     });
 }
+/// Moves a copy of everything that a value has to `arena`.
+pub(crate) unsafe fn copy_to(arena: &mut Ctx, value: *mut u64, layout: *const usize) {
+    Layout::visit(value, layout, |p, kind| match kind {
+        Pointer::List(l) if l.hash => (rt_hash_copy(arena, &*(p as *const Hash), l.slots as i64) as usize, true),
+        Pointer::List(l) => (rt_array_copy(arena, &*(p as *const Array), l.slots) as usize, true),
+        Pointer::Memo => (p, false),
+        _ => {
+            let bytes = 8 + *(p as *const u64) as usize;
+            let to = arena.alloc(bytes);
+            std::ptr::copy_nonoverlapping(p as *const u8, to, bytes);
+            (to as usize, true)
+        }
+    });
+}
 
 impl Ctx {
     fn recycle(&mut self, tail: Range<usize>, freed: Vec<(Chunk, bool)>) {
@@ -269,7 +325,7 @@ impl Ctx {
 #[no_mangle]
 pub unsafe extern "C" fn rt_loop(ctx: &mut Ctx, out: *mut Loop) {
     let (chunks, ptr) = ctx.mark();
-    out.write(Loop { chunks, _chunks: PAD, ptr, _ptr: PAD, limit: ctx.loop_limit(), _limit: PAD, done: 0, free: (0, 0), start: (chunks, ptr), full: 0, moved: 0 });
+    out.write(Loop { chunks, _chunks: PAD, ptr, _ptr: PAD, limit: ctx.loop_limit(), _limit: PAD, done: 0, free: (0, 0), start: (chunks, ptr), full: 0, moved: 0, id: ctx.ids.mark(), kept: ctx.memo.order.len(), _kept: PAD });
 }
 /// `roots` holds every value through which the program can still reach memory
 /// that the loop allocated. They are updated in place.
@@ -292,8 +348,10 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     (ctx.ptr, ctx.end) = l.free;
     ctx.next_size = ctx.quota.min(max_chunk());
 
-    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, moved: 0 };
+    let found = (ctx.memo.order.len() > l.kept).then(HashSet::new);
+    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, moved: 0, found };
     Layout::visit(roots, layout, |p, kind| e.move_to(p, kind));
+    e.results(l.id, l.kept);
     let Evacuation { ctx, from, live, moved, .. } = e;
 
     let (stay, freed): (Vec<_>, Vec<_>) = from.into_iter().partition(|(_, stays)| *stays);
@@ -343,8 +401,10 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
     let Some((_, Pointer::List(List { slots, .. }))) = one.pointers(one.main).0.pop() else { unreachable!("a map gives a list") };
     // Without a capacity, its elements stay where they are.
     let mut new = Array::of(results.len - l.done, 0, results.data.add(l.done * slots));
-    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, moved: 0 };
+    let found = (ctx.memo.order.len() > l.kept).then(HashSet::new);
+    let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, moved: 0, found };
     Layout::visit(&mut (&raw mut new as u64), layout, |p, kind| e.move_to(p, kind));
+    e.results(l.id, l.kept);
     let Evacuation { ctx, from, .. } = e;
 
     l.done = results.len;

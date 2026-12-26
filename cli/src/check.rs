@@ -21,6 +21,8 @@ pub enum Ty {
     /// The type of code that never finishes normally, such as `return`.
     Never,
     Range,
+    /// The number of a struct with memo methods, in a last field that nobody sees.
+    Memo,
     Array(Box<Ty>),
     /// In memory, an array of keys and values that also has an index.
     Hash(Box<Ty>, Box<Ty>),
@@ -279,9 +281,10 @@ impl Ty {
     pub fn no_value(&self) -> bool {
         matches!(self, Ty::Nil | Ty::Null | Ty::Never)
     }
-    /// Does the value point into an arena?
+    /// Does the value point into an arena? The results of memo methods, which are there, go with
+    /// their struct.
     pub fn heap(&self) -> bool {
-        self.any(&|t| matches!(t, Ty::Str | Ty::Bytes | Ty::Array(_) | Ty::Hash(..) | Ty::Fn(..)))
+        self.any(&|t| matches!(t, Ty::Str | Ty::Bytes | Ty::Array(_) | Ty::Hash(..) | Ty::Fn(..) | Ty::Memo))
     }
     /// Does it hold memory that can be modified, and so must not be shared?
     pub fn has_array(&self) -> bool {
@@ -364,6 +367,8 @@ pub struct Place {
     pub root: Var,
     pub steps: Vec<Step>,
     pub ty: Ty,
+    /// The structs with memo methods on the way: how many steps there are before each one, and where its number is.
+    pub memos: Vec<(usize, usize)>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -475,6 +480,10 @@ pub enum TKind {
     Yield(Var, Vec<TExpr>),
     Call(String, Vec<TExpr>),
     CallBang(String, Place, Vec<TExpr>),
+    /// A number for a struct with memo methods.
+    NewMemo,
+    /// A call to one, that only runs once for each number, and what says which method it is.
+    Memo(u64, Box<TExpr>),
     Push(Place, Box<TExpr>),
     Pop(Place),
     Size(Box<TExpr>),
@@ -595,6 +604,10 @@ impl Program {
     }
 }
 impl Program {
+    /// Whether some method of a struct keeps its result.
+    pub fn has_memo(&self, name: &str) -> bool {
+        self.methods(name, "#").any(|m| m.1.memo)
+    }
     pub fn macro_key(&self, m: &Macro) -> String {
         match &m.of {
             Some(i) => format!("{}.{}", self.full(i, m.line), m.name),
@@ -662,6 +675,9 @@ struct Frame {
     /// The same for others such as `page.notice`: the number that each one has in `known`, which is
     /// of no variable, and the variables in it.
     paths: BTreeMap<String, (Var, Vec<Var>)>,
+    /// What was in `known` before the task: another one computes its own memo methods, with
+    /// maybe another result.
+    before_task: BTreeSet<Var>,
     /// The message and the line of the error, inside of a rescue.
     rescued: Option<[Var; 2]>,
     /// The parameter with the block of the function.
@@ -879,6 +895,12 @@ impl<'a> Checker<'a> {
         let mut fields = vec![];
         for (n, ty) in &s.fields {
             fields.push((Some(n.clone()), self.ty(ty, s.line)?));
+        }
+        if let Some((_, m)) = self.prog.methods(&s.name, "#").find(|m| m.1.memo) {
+            if !s.variants.is_empty() {
+                return err(s.line, format!("{} is an enum, so it cannot have '{}', which is memo", s.name, m.name));
+            }
+            fields.push((Some("(memo)".into()), Ty::Memo));
         }
         let mut variants = vec![];
         for (v, has) in &s.variants {
@@ -1441,6 +1463,7 @@ impl<'a> Checker<'a> {
             let next = Var::MAX - self.f.paths.len();
             let id = self.f.paths.entry(path).or_insert((next, roots)).0;
             self.f.known.insert(id);
+            self.f.before_task.remove(&id);
         }
     }
     /// A text that is the same for the same variable, fields and indexes. It can be that of a method
@@ -1570,7 +1593,11 @@ impl<'a> Checker<'a> {
         if !matches!(ty, Ty::Opt(_)) {
             return Ok(());
         }
+        let asked = self.path(from, &mut vec![]).and_then(|p| self.f.paths.get(&p)).is_some_and(|p| self.f.before_task.contains(&p.0) && self.f.known.contains(&p.0));
         match &from.kind {
+            Kind::Name(n) | Kind::Call { name: n, .. } if asked && self.asked(from, None).is_ok_and(|v| has_memo(&v)) => {
+                err(line, format!("this {ty} may be nil: '{n}' runs again in each task, so check it with 'if' here too, or store it in a variable before"))
+            }
             Kind::Name(n) if self.lookup(n).is_some() => err(line, format!("this {ty} may be nil: use it inside of 'if {n}', or give another value with '{n} || ...'")),
             Kind::Name(n) | Kind::Call { name: n, .. } if self.path(from, &mut vec![]).is_some_and(|p| self.f.paths.contains_key(&p)) && self.is_method(from) => {
                 err(line, format!("this {ty} may be nil: '{n}' is a method, which can give something else the second time, so store it in a variable and check it with 'if'"))
@@ -1701,14 +1728,15 @@ impl<'a> Checker<'a> {
                 if let Some(root) = self.lookup(n) {
                     self.check_writable(root, e.line)?;
                     return Ok(match &self.f.vars[root].ty {
-                        Ty::Opt(t) if self.f.known.contains(&root) => Place { root, steps: vec![Step::Field(1)], ty: (**t).clone() },
-                        ty => Place { root, steps: vec![], ty: ty.clone() },
+                        Ty::Opt(t) if self.f.known.contains(&root) => Place { root, steps: vec![Step::Field(1)], ty: (**t).clone(), memos: vec![] },
+                        ty => Place { root, steps: vec![], ty: ty.clone(), memos: vec![] },
                     });
                 }
                 if let Some(s) = self.lookup("self") {
                     if let Some((off, ty)) = field(&self.f.vars[s].ty, n) {
                         self.check_writable(s, e.line)?;
-                        return Ok(Place { root: s, steps: vec![Step::Field(off)], ty });
+                        let memos = number(&self.f.vars[s].ty).map(|at| (0, at)).into_iter().collect();
+                        return Ok(Place { root: s, steps: vec![Step::Field(off)], ty, memos });
                     }
                 }
                 err(e.line, format!("unknown variable '{n}'"))
@@ -1719,6 +1747,7 @@ impl<'a> Checker<'a> {
                 let Some((off, ty)) = field(&p.ty, name) else {
                     return err(e.line, format!("{} has no field '{name}'", p.ty));
                 };
+                p.memos.extend(number(&p.ty).map(|at| (p.steps.len(), at)));
                 p.steps.push(Step::Field(off));
                 p.ty = ty;
                 Ok(p)
@@ -1772,7 +1801,7 @@ impl<'a> Checker<'a> {
         let mut p = self.place(target)?;
         if let Kind::Name(_) = &target.kind {
             if self.f.known.contains(&p.root) && p.steps == [Step::Field(1)] {
-                p = Place { root: p.root, steps: vec![], ty: self.f.vars[p.root].ty.clone() };
+                p = Place { root: p.root, steps: vec![], ty: self.f.vars[p.root].ty.clone(), memos: vec![] };
             }
         }
         let v = self.owned(value, Some(&p.ty))?;
@@ -1786,8 +1815,8 @@ impl<'a> Checker<'a> {
     fn expr(&mut self, e: &Expr, expected: Option<&Ty>) -> Res<TExpr> {
         let v = self.asked(e, expected)?;
         if matches!(v.ty, Ty::Opt(_)) && !self.f.paths.is_empty() {
-            let known = self.path(e, &mut vec![]).and_then(|p| self.f.paths.get(&p)).is_some_and(|p| self.f.known.contains(&p.0));
-            if known && stays(&v) {
+            let known = self.path(e, &mut vec![]).and_then(|p| self.f.paths.get(&p)).map(|p| p.0).filter(|id| self.f.known.contains(id));
+            if known.is_some_and(|id| stays(&v) && !(self.f.before_task.contains(&id) && has_memo(&v))) {
                 return Ok(unwrap(v));
             }
         }
@@ -2039,7 +2068,7 @@ impl<'a> Checker<'a> {
                     let kind = if let Some(root) = self.lookup(n) {
                         self.check_writable(root, line)?;
                         self.f.known.remove(&root);
-                        let place = Place { root, steps: vec![], ty: self.f.vars[root].ty.clone() };
+                        let place = Place { root, steps: vec![], ty: self.f.vars[root].ty.clone(), memos: vec![] };
                         TKind::Set(place.clone(), bx(self.coerce(part, &place.ty)?))
                     } else {
                         TKind::Let(self.new_var(n, ty, VarKind::Local), bx(part))
@@ -2366,9 +2395,11 @@ impl<'a> Checker<'a> {
         let base = self.f.vars.len();
         let saved = (self.f.task_base.replace(base), std::mem::take(&mut self.f.captures), self.f.spawns.take());
         let turns = std::mem::take(&mut self.f.turns);
+        let before = std::mem::replace(&mut self.f.before_task, self.f.known.clone());
         self.f.scopes.push(HashMap::new());
         let body = f(self);
         self.f.scopes.pop();
+        self.f.before_task = before;
         let captures = std::mem::replace(&mut self.f.captures, saved.1);
         self.f.task_base = saved.0;
         self.f.spawns = saved.2;
@@ -2775,8 +2806,10 @@ impl<'a> Checker<'a> {
             if name != "new" {
                 return err(line, format!("{n} has no function '{name}'"));
             }
-            let fields: Vec<_> = fields.iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-            let args = self.args(line, &format!("{n}.new"), n, &fields, args, true, &mut types)?;
+            let memo = number(&ty).map(|_| t(Ty::Memo, line, TKind::NewMemo));
+            let fields: Vec<_> = own_fields(fields).iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
+            let mut args = self.args(line, &format!("{n}.new"), n, &fields, args, true, &mut types)?;
+            args.extend(memo);
             return ok(made(self, types)?, TKind::Group(args));
         }
         if name.ends_with('!') {
@@ -2820,8 +2853,10 @@ impl<'a> Checker<'a> {
             return ok(gives, TKind::Invoke(bx(r), detach_all(values)));
         }
         if let Some(key) = self.method(&r.ty, line, name) {
+            let memo = self.prog.defs[&key].memo.then(|| memo_key(&key));
             let (ret, key, all) = self.call_with(line, &key, name, &r.ty.clone(), vec![r], None, args, block, None)?;
-            return ok(ret, TKind::Call(key, detach_all(all)));
+            let call = t(ret.clone(), line, TKind::Call(key, detach_all(all)));
+            return if let Some(memo) = memo { ok(ret, TKind::Memo(memo, bx(call))) } else { Ok(call) };
         }
         if name == "to_json" && args.is_empty() && block.is_none() {
             if let Some(bad) = no_json(self.prog, &r.ty, &mut vec![]) {
@@ -2962,7 +2997,7 @@ impl<'a> Checker<'a> {
     /// The type of each field, by its name.
     fn fields(&mut self, line: u32, of: &Ty) -> Res<TExpr> {
         let fields = match of {
-            Ty::Struct(_, fields) => &fields[..],
+            Ty::Struct(_, fields) => own_fields(fields),
             // Never runs: each type has a version of its own.
             Ty::Var(n) if self.prog.is_record(n) => &[],
             _ => return err(line, format!("{of} is not a struct, so it has no fields")),
@@ -3143,6 +3178,20 @@ fn field(ty: &Ty, name: &str) -> Option<(usize, Ty)> {
     }
     None
 }
+/// The fields that the program wrote.
+pub fn own_fields(fields: &[(Option<String>, Ty)]) -> &[(Option<String>, Ty)] {
+    if let Some((_, Ty::Memo)) = fields.last() { &fields[..fields.len() - 1] } else { fields }
+}
+/// The slot with the number of a struct that has memo methods.
+pub fn number(ty: &Ty) -> Option<usize> {
+    matches!(ty, Ty::Struct(_, f) if matches!(f.last(), Some((_, Ty::Memo)))).then(|| ty.slots() - 1)
+}
+fn memo_key(method: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    method.hash(&mut h);
+    h.finish()
+}
 /// How the methods of a basic type start in `cli/std/core.lume`.
 /// The methods that `call` and `iterate` know by themselves.
 pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
@@ -3202,14 +3251,24 @@ fn version(key: &str, types: &Types) -> String {
     let types: Vec<String> = types.values().map(Ty::key).collect();
     if types.is_empty() { key.into() } else { format!("{key}<{}>", types.join(", ")) }
 }
-/// Only valid where an optional is known to have a value.
 /// Whether an expression gives the same until one of its variables changes: a variable, a field of
-/// one or what is in a list or a hash, but not a method, which can give something else.
+/// one, what is in a list or a hash, or a memo method, but not any other.
 fn stays(e: &TExpr) -> bool {
-    let mut only = true;
-    scan(e, &mut |e| only &= matches!(e.kind, TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::HashGet(..) | TKind::Index(..) | TKind::Int(_) | TKind::Str(_)));
-    only
+    match &e.kind {
+        TKind::Local(_) | TKind::Int(_) => true,
+        TKind::Str(parts) => parts.iter().all(|p| matches!(p, TStr::Lit(_))),
+        TKind::Field(a, _) | TKind::Slots(a, _) => stays(a),
+        TKind::HashGet(a, b) | TKind::Index(a, b) => stays(a) && stays(b),
+        TKind::Memo(_, call) => matches!(&call.kind, TKind::Call(_, args) if args.iter().all(stays)),
+        _ => false,
+    }
 }
+fn has_memo(e: &TExpr) -> bool {
+    let mut found = false;
+    scan(e, &mut |e| found |= matches!(e.kind, TKind::Memo(..)));
+    found
+}
+/// Only valid where an optional is known to have a value.
 fn unwrap(e: TExpr) -> TExpr {
     match e.ty.clone() {
         Ty::Opt(inner) => t(*inner, e.line, TKind::Field(bx(e), 1)),
@@ -3238,7 +3297,7 @@ pub fn no_json(prog: &Program, ty: &Ty, seen: &mut Vec<String>) -> Option<Ty> {
         seen.push(name.into());
     }
     match ty {
-        Ty::Int | Ty::Float | Ty::Bool | Ty::Str => None,
+        Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Memo => None,
         Ty::Rec(n) => {
             seen.pop();
             no_json(prog, n.def(), seen)
@@ -3286,7 +3345,7 @@ fn consume(mut e: TExpr) -> TExpr {
         return e;
     }
     match e.kind {
-        TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::Index(..) | TKind::HashGet(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
+        TKind::Local(_) | TKind::Field(..) | TKind::Slots(..) | TKind::Index(..) | TKind::HashGet(..) | TKind::Memo(..) => t(e.ty.clone(), e.line, TKind::Copy(bx(e))),
         TKind::Some(a) => {
             e.kind = TKind::Some(bx(consume(*a)));
             e
@@ -3344,7 +3403,17 @@ fn survivors(parts: &[&TExpr], base: Var) -> Option<Vec<Var>> {
 /// to other memory?
 fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     let (mut allocs, mut escapes) = (false, BTreeSet::new());
+    // What changes inside of a struct with memo methods gives it another number.
+    scan(e, &mut |x| {
+        if let TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::CallBang(_, p, _) | TKind::HashSet(p, ..) | TKind::HashDelete(p, _) = &x.kind {
+            if !p.memos.is_empty() {
+                allocs = true;
+                escapes.insert(p.root);
+            }
+        }
+    });
     scan(e, &mut |x| match &x.kind {
+        TKind::NewMemo | TKind::Memo(..) => allocs = true,
         TKind::Array(_) | TKind::Copy(_) | TKind::ToStr(_) | TKind::ToArray(_) | TKind::ParMap(..) | TKind::Pop(_) => allocs = true,
         // The body may leave regions open, and the message is a new string.
         TKind::Rescue(..) | TKind::Block(_) | TKind::Lambda(_) => allocs = true,
@@ -3542,9 +3611,9 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(r, f);
         }
         TKind::Field(a, _) | TKind::Slots(a, _) | TKind::Some(a) | TKind::Copy(a) | TKind::Region(a) | TKind::Let(_, a) | TKind::Neg(a) | TKind::Not(a) => scan(a, f),
-        TKind::Raise(a) | TKind::Convert(_, a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Turn(a) | TKind::Next(a) | TKind::Size(a) => scan(a, f),
+        TKind::Raise(a) | TKind::Convert(_, a) | TKind::ToFloat(a) | TKind::ToInt(a) | TKind::Sqrt(a) | TKind::Abs(a) | TKind::Return(a) | TKind::Turn(a) | TKind::Next(a) | TKind::Size(a) | TKind::Memo(_, a) => scan(a, f),
         TKind::StrSize(a) | TKind::ToArray(a) | TKind::ToStr(a) | TKind::Puts(a) | TKind::Show(a) => scan(a, f),
-        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Folder(_) | TKind::Local(_) | TKind::Clock | TKind::Break => {}
+        TKind::Int(_) | TKind::Float(_) | TKind::Bool(_) | TKind::Nil | TKind::Empty | TKind::Folder(_) | TKind::Local(_) | TKind::Clock | TKind::Break | TKind::NewMemo => {}
     }
 }
 /// Only variables declared directly at the top level survive a console line.

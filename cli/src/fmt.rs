@@ -107,7 +107,7 @@ pub fn added(src: &str, file: &Path, whole: bool) -> Result<Vec<(String, Vec<Str
             // What the struct has of its own is not added.
             let own = |name: &str| s.fields.iter().any(|f| f.0 == name) || parsed.defs.iter().any(|d| d.owner.as_ref() == Some(&s.name) && d.name == name);
             let name = |l: &String| {
-                let l = l.trim_start_matches("def ").trim_start_matches("self.");
+                let l = l.trim_start_matches("memo ").trim_start_matches("def ").trim_start_matches("self.");
                 l[..l.find(|c: char| !(c.is_alphanumeric() || "_?!".contains(c))).unwrap_or(l.len())].to_string()
             };
             if whole {
@@ -340,7 +340,8 @@ fn has_body(items: &[Item], i: usize) -> bool {
     for (n, item) in rest.iter().enumerate() {
         if depth == 0 && item.breaks > 0 {
             let named = item.is("macro") && matches!(rest.get(n + 1).map(|i| &i.tok), Some(Tok::Ident(_)));
-            return !item.any(&["def", "end"]) && !named;
+            let memo = item.is("memo") && rest.get(n + 1).is_some_and(|i| i.is("def"));
+            return !item.any(&["def", "end"]) && !named && !memo;
         }
         depth += i32::from(item.any(&["(", "[", "{"])) - i32::from(item.any(&[")", "]", "}"]));
     }
@@ -459,7 +460,7 @@ fn separate(items: &mut [Item]) {
             continue;
         }
         // The comments right above it go with it.
-        let mut first = i;
+        let mut first = if i > 0 && items[i].is("def") && items[i].breaks == 0 && items[i - 1].is("memo") { i - 1 } else { i };
         while first > 0 && items[first].breaks == 1 && items[first - 1].comment && (first == 1 || items[first - 1].breaks > 0) {
             first -= 1;
         }

@@ -36,8 +36,12 @@ unsafe fn write_list<T>(ends: [char; 2], items: impl Iterator<Item = T>, out: &m
     Ok(())
 }
 /// The fields of a struct, without the braces.
+/// Without the number of the methods that keep their results, which is the last one.
+fn seen<'s, 'a>(fields: &'s [(&'a str, Shape<'a>)]) -> &'s [(&'a str, Shape<'a>)] {
+    if let Some((_, Shape::Memo)) = fields.last() { &fields[..fields.len() - 1] } else { fields }
+}
 unsafe fn write_fields(all: &Shapes, depth: usize, fields: &[(&str, Shape)], mut v: *const u64, mut first: bool, out: &mut String) -> Result<(), String> {
-    for (name, shape) in fields {
+    for (name, shape) in seen(fields) {
         if !std::mem::take(&mut first) {
             out.push(',');
         }
@@ -110,7 +114,7 @@ unsafe fn write_value(all: &Shapes, depth: usize, shape: &Shape, v: *const u64, 
                 }
             }
         }
-        Shape::Range | Shape::Bytes | Shape::Fn(_) | Shape::Rec(..) => unreachable!(),
+        Shape::Range | Shape::Bytes | Shape::Fn(_) | Shape::Rec(..) | Shape::Memo => unreachable!(),
     }
     Ok(())
 }
@@ -310,6 +314,7 @@ impl<'a> Reader<'a> {
             match shape {
                 _ if seen[i] => {}
                 Shape::Opt(_) => std::ptr::write_bytes(at, 0, shape.slots()),
+                Shape::Memo => *at = crate::rt_memo_id(self.ctx),
                 _ => return Err(format!("'{name}' is missing")),
             }
             at = at.add(shape.slots());
@@ -428,7 +433,7 @@ impl<'a> Reader<'a> {
                     places.iter().zip(values).for_each(|(i, v)| *out.add(*i) = v);
                 }
             }
-            Shape::Range | Shape::Bytes | Shape::Fn(_) | Shape::Rec(..) => unreachable!(),
+            Shape::Range | Shape::Bytes | Shape::Fn(_) | Shape::Rec(..) | Shape::Memo => unreachable!(),
             Shape::Enum(_, slots, variants) => {
                 std::ptr::write_bytes(out, 0, *slots);
                 let start = self.at;
@@ -476,7 +481,10 @@ unsafe fn read_row(ctx: &mut Ctx, all: &Shapes, shape: &Shape, row: u64, out: *m
     let Shape::Fields(_, fields) = all.get(shape) else { return Err("a row can only become a struct".into()) };
     let row = &*(row as *const Array);
     let mut at = out;
-    for (name, shape) in fields {
+    if let Some((_, Shape::Memo)) = fields.last() {
+        *out.add(all.get(shape).slots() - 1) = crate::rt_memo_id(ctx);
+    }
+    for (name, shape) in seen(fields) {
         let value = (0..row.len).map(|i| row.data.add(i * 2)).find(|e| str_ref(**e as *const usize) == *name).map(|e| *e.add(1));
         let (kind, to) = if let Shape::Opt(t) = shape { (&**t, at.add(1)) } else { (shape, at) };
         std::ptr::write_bytes(at, 0, shape.slots());
@@ -525,7 +533,7 @@ pub unsafe extern "C" fn rt_to_json(ctx: &mut Ctx, shape: *const usize, value: *
 unsafe fn write_row(ctx: &mut Ctx, all: &Shapes, mut v: *const u64) -> Result<u64, String> {
     let Shape::Fields(_, fields) = all.get(&all.main) else { return Err("only a struct can become a row".into()) };
     let row = rt_hash_new(ctx, fields.len(), 2);
-    for (name, shape) in fields {
+    for (name, shape) in seen(fields) {
         let (kind, at) = if let Shape::Opt(t) = shape { (&**t, v.add(1)) } else { (shape, v) };
         if !matches!(shape, Shape::Opt(_)) || *v != 0 {
             let value = match kind {

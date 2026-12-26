@@ -244,4 +244,20 @@ def shout -> String
 end
 end
 Post4.new.shout
+struct Lap
+  t: Int
+  memo def slow -> String
+    puts "slow"
+    "#{t} s"
+  end
+end
+lap = Lap.new(3)
+kept = [lap.slow, lap.slow]
+kept
+lap.slow
+lap.t = 4
+lap.slow
+struct Lap
+  t: Int
+end
 :quit
