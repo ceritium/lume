@@ -5,7 +5,6 @@ require "./errors"
 require "./form"
 require "./many"
 import ar
-import sql
 
 interface Model
   include ar.Stored
@@ -17,8 +16,8 @@ interface Model
       Many[Row].new(Row.many(ar.key_of(Model.name), id))
     end
 
-    def self.rows_of(records: [Model], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Row]}
-      Row.grouped_by(ar.key_of(Model.name), records.map(&.id), condition, *values)
+    def self.rows_of(records: [Model]) -> {Int => [Row]}
+      Row.grouped_by(ar.key_of(Model.name), records.map(&.id))
     end
   end
 

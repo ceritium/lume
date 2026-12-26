@@ -269,7 +269,7 @@ def accounts_visitor(source: String) -> String
   changed(source, "def visitor(app: web.App) -> {String => String}\n  {}\n", <<~CODE, "tests/support/ask.lume")
     def visitor(app: web.App) -> {String => String}
       email = "visitor@example.com"
-      user = User.first("email = $1", email) || User.new(email: email, password: "").save || raise("there is no user")
+      user = User.first(email: email) || User.new(email: email, password: "").save || raise("there is no user")
       start_session(user)
   CODE
 end

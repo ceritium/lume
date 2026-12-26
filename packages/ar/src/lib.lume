@@ -1,5 +1,6 @@
 # Stored of a table as values of a struct that know how to save themselves. See README.md.
 require "./many"
+require "./query"
 require "./table"
 import sql
 
@@ -16,8 +17,8 @@ interface Stored
     end
 
     # Those of many posts, by the id of each post, with one query: Post.comments_of(posts)
-    def self.rows_of(records: [Stored], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Row]}
-      Row.grouped_by(key_of(Stored.name), records.map(&.id), condition, *values)
+    def self.rows_of(records: [Stored]) -> {Int => [Row]}
+      Row.grouped_by(key_of(Stored.name), records.map(&.id))
     end
   end
 
@@ -56,21 +57,29 @@ interface Stored
     Stored.table.where("1 = 1 order by #{order}")
   end
 
-  # SQL with the values apart, which can end with an order: where("price > $1 order by id", 3)
-  def self.where(condition: String, *values: sql.Value) -> [Stored]
-    Stored.table.where(condition, *values)
+  # By their columns, where(open: true, stars: [4, 5]), or with SQL and the values apart, as ? or
+  # with names: where("price > :least order by price", least: 3)
+  def self.where(condition: String? = nil, *values: sql.Value, **fields: Value) -> [Stored]
+    c = Stored.table.condition(condition, values, fields)
+    Stored.table.where(by_id(condition, c), *c.values)
   end
 
-  def self.first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Stored?
-    Stored.table.first(condition, *values)
+  def self.first(condition: String? = nil, *values: sql.Value, **fields: Value) -> Stored?
+    c = Stored.table.condition(condition, values, fields)
+    Stored.table.first(one_by_id(condition, c), *c.values)
+  end
+
+  # In parts, and without asking yet: Post.query.where(open: true).order("title").limit(5)
+  def self.query -> Query[Stored]
+    Stored.table.query
   end
 
   def self.find(id: Int) -> Stored?
     Stored.table.find(id)
   end
 
-  def self.count(condition: String = "1 = 1", *values: sql.Value) -> Int
-    Stored.table.count(condition, *values)
+  def self.count(condition: String? = nil, *values: sql.Value, **fields: Value) -> Int
+    Stored.table.count(condition, *values, **fields)
   end
 
   # The rows whose column `key` is `id`, for a method such as `comments` of a post.
@@ -80,23 +89,9 @@ interface Stored
 
   # The rows of many at once, by the number in the column `key`, for a function such as
   # `comments_of` of the posts. The ids without rows are not in the result.
-  def self.grouped_by(key: String, ids: [Int], condition: String = "1 = 1", *values: sql.Value) -> {Int => [Stored]}
-    found: {Int => [Stored]} = {}
-    return found if ids.empty?
-    column = quoted(key)
-    group: [Stored] = []
-    last = 0
-    Stored.where("(#{condition}) and #{column} in (#{ids.map(&.to_s).join(", ")}) order by #{column}, id", *values).each do |row|
-      owner = (row.to_row[key] || "").to_i || 0
-      if owner != last
-        found[last] = group if !group.empty?
-        group = []
-        last = owner
-      end
-      group.push!(row)
-    end
-    found[last] = group if !group.empty?
-    found
+  def self.grouped_by(key: String, ids: [Int]) -> {Int => [Stored]}
+    rows: [Stored] = if ids.empty? then [] else Stored.where("#{quoted(key)} in (:ids) order by id", ids: ids) end
+    rows.group_by { |row| (row.to_row[key] || "").to_i || 0 }
   end
 
   # An error undoes what the block did, with this model or with others of its database.

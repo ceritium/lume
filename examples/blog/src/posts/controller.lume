@@ -16,7 +16,7 @@ struct PostsController
   end
 
   def index -> http.Response
-    posts = if author? then Post.all(order: "id desc") else Post.where("status = $1 order by id desc", Status.Public.to_json) end
+    posts = if author? then Post.all(order: "id desc") else Post.public end
     page(render("index", t: t, posts: posts, comments: Post.comments_of(posts), author: author?))
   end
 
