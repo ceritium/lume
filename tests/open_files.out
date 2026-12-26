@@ -1,0 +1,25 @@
+hello Lume!
+[0, 0, 0, 101, 110, 100]
+0
+0
+0
+5
+hello
+ell
+5
+PATH-no: not found
+PATH: it is only open to read: use File.open(path, write: true)
+PATH: it is only open to read: use File.open(path, write: true)
+PATH: -1 is not a position or a size
+PATH: -3 is not a position or a size
+PATH: -1 is not a position or a size
+stop
+PATH: this file is closed
+PATH: it is locked
+PATH: it is still locked after 0.02 s
+PATH: it is locked
+stop
+shared
+200
+200
+400

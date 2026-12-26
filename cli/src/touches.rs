@@ -43,7 +43,7 @@ pub fn of(funcs: &BTreeMap<String, TFunc>) -> BTreeMap<&str, Touches> {
                 TKind::Call(to, _) | TKind::CallBang(to, ..) => {
                     let name = funcs.get(to).map_or(to, |f| &f.def);
                     for k in all.get(to.as_str()).into_iter().flat_map(|t| t.keys()) {
-                        mine.entry(k).or_insert_with(|| name.replace('#', "."));
+                        mine.entry(k).or_insert_with(|| name.strip_prefix(check::CORE).unwrap_or(name).replace('#', "."));
                     }
                 }
                 _ => {}

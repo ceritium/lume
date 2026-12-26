@@ -82,6 +82,32 @@ puts File.exists?("notes.txt")
 false
 ```
 
+`File.open` is for a part of a large file, or for one that several change. It closes the file when the block ends:
+
+```lume
+File.open("scores.bin", write: true) do |f|
+  f.lock do
+    f.write_at(0, "Ana  10".bytes)
+    f.write_at(5, "12".bytes)
+    f.fsync
+  end
+  puts f.read_at(0, 3).text, f.size
+end
+puts File.read("scores.bin")
+File.delete("scores.bin")
+```
+
+```output
+Ana
+7
+Ana  12
+```
+
+- `read_at` and `write_at` say where, so tasks can use the same open file.
+- `lock` waits for the other tasks and programs that ask for the lock, 30 seconds unless it has a `timeout`. With `shared: true` several can read at once. It does not stop who does not ask.
+- `fsync` waits until the data is in the disk, where a power cut does not lose it.
+- `truncate(size)` cuts it, and without `write: true` it is only to read.
+
 ## Other programs
 
 ```lume
