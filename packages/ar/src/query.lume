@@ -219,6 +219,15 @@ struct Query[Record]
     self.count == 0
   end
 
+  # In the database, without reading them. Returns how many there were.
+  def delete_all -> Int
+    name = quoted(table.name)
+    top = most
+    # PostgreSQL has no limit in a delete.
+    rows = if top then "id in (select id from #{name} where #{self.condition} order by #{ordering || "id"} limit #{top})" else self.condition end
+    table.db.exec("delete from #{name} where #{rows}", *values)
+  end
+
   def each(&block: Record -> Nil)
     self.to_a.each { |r| yield r }
   end
