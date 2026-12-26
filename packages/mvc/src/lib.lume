@@ -101,18 +101,43 @@ interface Model
     saved
   end
 
-  # Post.create(Post.new(title: "a")) is `save` for a new row, and nil if it is not valid.
+  # Post.create(title: "a") is `save` for a new row, and nil if it is not valid.
   def self.create(record: Model) -> Model?
     if_valid(record) { Model.table.insert(record) }
   end
 
-  # Nil only if there is one already, for `uniqueness` or for a `unique` of the table. An error if
-  # something else is not valid.
-  def self.create_new(record: Model) -> Model?
+  # An error if it is not valid.
+  def self.create!(record: Model) -> Model
+    record.problems.check(Model.name)
+    Model.table.insert(record)
+  end
+
+  # As in Rails: the first with these values, or a new one with them. Nil if it is not valid.
+  def self.find_or_create_by(**fields: ar.Value) -> Model?
+    # So that a field that is missing is an error also when there is one.
+    Model.table.build(**fields)
+    Model.first(**fields) || Model.create_or_find_by(**fields)
+  end
+
+  def self.find_or_create_by!(**fields: ar.Value) -> Model
+    Model.table.build(**fields)
+    Model.first(**fields) || Model.create_or_find_by!(**fields)
+  end
+
+  # The other way around, for those that are almost always new. The table needs a `unique`.
+  def self.create_or_find_by(**fields: ar.Value) -> Model?
+    record = Model.table.build(**fields)
     wrong = record.problems
-    return nil if !wrong.empty? && wrong.all.all?(&.taken?)
-    wrong.check(Model.name)
-    Model.table.insert_new(record)
+    return nil if !wrong.all.all?(&.taken?)
+    saved = if wrong.empty? then Model.table.insert_new(record) else nil end
+    saved || Model.first(**fields)
+  end
+
+  def self.create_or_find_by!(**fields: ar.Value) -> Model
+    found = Model.create_or_find_by(**fields)
+    return found if found
+    Model.table.build(**fields).problems.check(Model.name)
+    raise "#{Model.name}: a row with other values does not let this one be"
   end
 
   # Without asking if it is valid. With an id of 0 it is a new row.

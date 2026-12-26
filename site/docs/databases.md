@@ -103,8 +103,8 @@ ar.migrate([
   "create table comments (id #{ar.id}, text text not null, post_id bigint not null references posts (id))",
 ])
 
-post = Post.new(title: "Hello").save
-post.comments.create(Comment.new(text: "First"))
+post = Post.create(title: "Hello")
+post.comments.create(text: "First")
 puts Post.all(order: "id desc")
 puts post.comments.count
 ```

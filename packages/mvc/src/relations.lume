@@ -118,7 +118,9 @@ end
 # Creates the rows that the first one of a child needs, all of them with the id 1.
 def samples(p: Parent) -> [String]
   above = p.above
-  rows = ["#{p.type}.new(#{model_values(p).join(", ")}).save"]
+  values = model_values(p)
+  # Without any value there is nothing that says that it is a new one.
+  rows = ["#{p.type}.create!(#{if values.empty? then "#{p.type}.new" else values.join(", ") end})"]
   if above then samples(read_parent(above, camel(above))) + rows else rows end
 end
 

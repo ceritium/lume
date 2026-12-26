@@ -49,7 +49,7 @@ The models know each other, and nothing asks for the database:
 ```ruby
 user.tasks.all
 task = Task.find(3)
-task.steps.create(Step.new(name: "First")) if task
+task.steps.create(name: "First") if task
 ```
 
 ## Models
@@ -75,6 +75,18 @@ post.valid?      # false
 post.errors      # {"title" => ["is missing"]}
 post.save        # nil, and nothing is saved
 ```
+
+With the same difference, as in Rails:
+
+```ruby
+Post.create(title: "Hello")                # the post, or nil if it is not valid
+Post.create!(title: "Hello")               # the post, or an error with what is wrong
+post.comments.create!(text: "First")
+Tag.find_or_create_by(name: "new")         # the first with that name, or a new one
+Tag.create_or_find_by(name: "new")         # for those that are almost always new
+```
+
+The last two need a `unique` in the table, so that two at once do not make two rows.
 
 ### Rules
 

@@ -159,7 +159,7 @@ ar.migrate([
   "create table members (id #{ar.id}, email text not null unique, code text not null unique, name text not null, age bigint, nick text, guest boolean not null)",
   "create table tags (id #{ar.id}, name text not null unique)",
   "create table notes (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null, open boolean not null)",
-  "create table labels (id #{ar.id}, name text not null)",
+  "create table labels (id #{ar.id}, name text not null unique)",
 ])
 
 test "what is wrong with each field" do
@@ -294,18 +294,19 @@ test "the rows of many at once" do
 end
 
 test "rows that cannot repeat" do
-  assert Tag.create_new(Tag.new(name: "new")) != nil
-  assert Tag.create_new(Tag.new(name: "new")) == nil
-  assert Label.create(Label.new(name: "first"))&.id == 1
-  assert Label.create(Label.new(name: "first")) == nil && Label.create(Label.new(name: "")) == nil
-  assert failure { Post.create_new(Post.new(title: "")) }.include?("title is missing")
+  assert Label.create(name: "first")&.id == 1
+  assert Label.create(name: "first") == nil && Label.create(name: "") == nil
+  assert failure { Label.create!(name: "first") } == "Label is not valid: name is already taken"
+  assert failure { Label.create!(name: "") } == "Label is not valid: name is missing"
+  assert Label.create!(name: "second").id == 2
 end
 
 test "a rule can ask for what the row belongs to" do
-  post = Post.create_new(Post.new(title: "owner")) || raise("there is no post")
+  post = Post.create!(title: "owner")
   assert post.notes.create(Note.new(text: "a", open: true)) != nil
   # It is the same text of the same post, whatever it had before.
-  assert post.notes.create(Note.new(text: "a", post_id: 0)) == nil
+  assert post.notes.create(text: "a", post_id: 0) == nil
+  assert failure { post.notes.create!(text: "a") } == "Note is not valid: text is repeated"
   assert post.notes.count == 1
   assert Note.new(text: "b").valid? == false
 end
@@ -319,10 +320,37 @@ test "unique only among some" do
   assert !Seat.new(room: nil, name: "a").valid?
 end
 
-test "a uniqueness that is taken is not an error for create_new" do
-  assert Label.create_new(Label.new(name: "one")) != nil
-  assert Label.create_new(Label.new(name: "one")) == nil
-  assert failure { Label.create_new(Label.new(name: " ")) }.include?("name is missing")
+test "find_or_create_by, as in Rails" do
+  # With `uniqueness` in the model, and with a `unique` that only the table has.
+  label = Label.find_or_create_by(name: "one") || raise("it is not valid")
+  assert Label.find_or_create_by(name: "one") == label && Label.create_or_find_by!(name: "one") == label
+  tag = Tag.find_or_create_by!(name: "one")
+  assert Tag.find_or_create_by(name: "one") == tag && Tag.create_or_find_by(name: "one") == tag
+  assert Label.find_or_create_by(name: " ") == nil && Label.create_or_find_by(name: " ") == nil
+  assert failure { Label.find_or_create_by!(name: " ") } == "Label is not valid: name is missing"
+  assert failure { Label.create_or_find_by!(name: " ") } == "Label is not valid: name is missing"
+  # Another row has the name, so it is neither this one nor a new one.
+  assert Label.find_or_create_by(name: "one", id: 9999) == nil && Tag.create_or_find_by(name: "one", id: 9999) == nil
+  assert failure { Tag.create_or_find_by!(name: "one", id: 9999) }.include?("a row with other values")
+end
+
+test "find_or_create_by among the rows of another" do
+  post = Post.create!(title: "rows of its own")
+  note = post.notes.find_or_create_by!(text: "b")
+  assert note.post_id == post.id && post.notes.create_or_find_by(text: "c") != nil
+  assert post.notes.find_or_create_by(text: "b") == note && post.notes.count == 2
+  assert post.comments.find_or_create_by(text: "b") == nil
+  assert failure { post.comments.create_or_find_by!(text: "b") }.include?("Comment is not valid: text")
+end
+
+test "many at once make one row" do
+  # Each task has a SQLite of its own in memory.
+  if ar.database.postgres
+    assert (1..20).par_map { |i| Tag.find_or_create_by!(name: "race").id }.uniq.size == 1
+    assert (1..20).par_map { |i| Label.create_or_find_by!(name: "race").id }.uniq.size == 1
+    # Only one of them signs up.
+    assert (1..20).par_map { |i| Label.create(name: "one of them") }.count { |label| label != nil } == 1
+  end
 end
 
 test "inclusion of what is true or false" do

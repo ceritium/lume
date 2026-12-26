@@ -12,6 +12,18 @@ enum Value
   Texts(values: [String])
 end
 
+# As in a row, or nil.
+def text_of(value: Value) -> String?
+  case value
+  when Null then nil
+  when Integer(v) then v.to_s
+  when Real(v) then v.to_s
+  when Truth(v) then if v then "1" else "0" end
+  when Text(v) then v
+  when Integers(_), Texts(_) then raise "a list is for `where`: a new row needs one value for each column"
+  end
+end
+
 # SQL with $1, $2... and what goes in each one.
 struct Condition
   text: String

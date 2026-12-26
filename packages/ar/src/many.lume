@@ -43,6 +43,20 @@ struct Many[Record]
     table.insert(Record.from_row(row))
   end
 
+  def find_or_create_by(**fields: Value) -> Record
+    table.find_or_create_by(**self.own(fields))
+  end
+
+  def create_or_find_by(**fields: Value) -> Record
+    table.create_or_find_by(**self.own(fields))
+  end
+
+  def own(fields: {String => Value}) -> {String => Value}
+    all = fields
+    all[key] = Value.Integer(id)
+    all
+  end
+
   # Returns how many there were.
   def delete_all -> Int
     self.query.delete_all

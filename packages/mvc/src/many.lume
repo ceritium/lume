@@ -9,11 +9,35 @@ struct Many[Model]
 
   # Nil if it is not valid. Whatever it had before, now it belongs to this one.
   def create(record: Model) -> Model?
-    # Before looking at it: a rule can ask for what it belongs to.
+    Model.create(self.owned(record))
+  end
+
+  # An error if it is not valid.
+  def create!(record: Model) -> Model
+    Model.create!(self.owned(record))
+  end
+
+  # Before looking at it: a rule can ask for what it belongs to.
+  def owned(record: Model) -> Model
     row = record.to_row
     row[rows.key] = rows.id.to_s
-    owned = Model.from_row(row)
-    if_valid(owned) { rows.table.insert(owned) }
+    Model.from_row(row)
+  end
+
+  def find_or_create_by(**fields: ar.Value) -> Model?
+    Model.find_or_create_by(**rows.own(fields))
+  end
+
+  def find_or_create_by!(**fields: ar.Value) -> Model
+    Model.find_or_create_by!(**rows.own(fields))
+  end
+
+  def create_or_find_by(**fields: ar.Value) -> Model?
+    Model.create_or_find_by(**rows.own(fields))
+  end
+
+  def create_or_find_by!(**fields: ar.Value) -> Model
+    Model.create_or_find_by!(**rows.own(fields))
   end
 
   def all(order: String = "id") -> [Model]
