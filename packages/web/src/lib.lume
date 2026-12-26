@@ -27,6 +27,8 @@ struct App
   end
 
   def answer(c: Context, &block: Context -> http.Response) -> http.Response
+    # No page needs it, and PostgreSQL gives an error with it.
+    return web_page("This request is not valid\n", 400) if [[c.req.path], c.req.query.values, c.req.form.values].flatten.any? { |text| text.include?("\0") }
     return web_page("This request comes from another site\n", 403) if !c.own?
     file = c.file
     if file then file else yield c end
@@ -46,7 +48,8 @@ struct App
       "referrer-policy" => "strict-origin-when-cross-origin",
       "cache-control" => "private, no-store",
     }
-    defaults.each { |name, value| out.headers[name] = value if out.headers[name] == nil }
+    written = out.headers.keys.map(&.downcase)
+    defaults.each { |name, value| out.headers[name] = value if !written.include?(name) }
     out
   end
 
@@ -70,7 +73,8 @@ struct App
   def request(verb: String, path: String, form: {String => String} = {}, session: {String => String} = {}, remote_ip: String = "127.0.0.1") -> http.Request
     headers: {String => String} = {"host" => "test"}
     headers["cookie"] = self.cookie("session", session, 1).split(";")[0] if !session.empty?
-    http.Request.new(verb, path, {}, headers, "", form, [], remote_ip)
+    at = path.index("?") || path.size
+    http.Request.new(verb, path[0...at], read_query(path[at + 1..-1]), headers, "", form, [], remote_ip)
   end
 end
 
@@ -130,7 +134,7 @@ struct Context
     return site == "same-origin" || site == "none" if site
     origin = req.headers["origin"]
     return true if origin == nil
-    origin.split("://")[-1] == (req.headers["host"] || "")
+    origin.split("://").last == req.headers["host"]
   end
 
   # With `asset`, browsers keep a file for a year, because its address changes with it.
@@ -147,7 +151,8 @@ struct Context
   def asset(name: String) -> String
     files = app.assets
     version = if files then version(files, name) else nil end
-    "/#{name}?v=#{version || raise("there is no file #{name} in the assets")}"
+    raise "there is no file #{name} in the assets" if version == nil
+    "/#{name.split("/").reject(&.empty?).map { |part| part.url_encode.replace("+", "%20") }.join("/")}?v=#{version}"
   end
 
   # `session` takes the place of the one that there was, and an empty one ends it.
@@ -167,6 +172,15 @@ struct Context
   def not_found -> http.Response
     http.not_found
   end
+end
+
+def read_query(text: String) -> {String => String}
+  out: {String => String} = {}
+  text.split("&").each do |pair|
+    at = pair.index("=") || pair.size
+    out[pair[0...at].url_decode] = pair[at + 1..-1].url_decode
+  end
+  out
 end
 
 def version(assets: http.Assets, name: String) -> String?

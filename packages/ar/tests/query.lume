@@ -127,10 +127,10 @@ test "queries together" do
 end
 
 test "the pieces of a condition" do
-  c = ar.condition_of("T", [], "a::date > ? and b = 'it''s ?' and \"c?\" = ?", [sql.Value.Integer(1), sql.Value.Integer(2)], {})
+  c = ar.condition_of("T", {}, "a::date > ? and b = 'it''s ?' and \"c?\" = ?", [sql.Value.Integer(1), sql.Value.Integer(2)], {})
   assert c.text == "a::date > $1 and b = 'it''s ?' and \"c?\" = $2"
   # With $1, ? is an operator of PostgreSQL.
-  assert ar.condition_of("T", [], "data ? $1", [sql.Value.Text("k")], {}).text == "data ? $1"
+  assert ar.condition_of("T", {}, "data ? $1", [sql.Value.Text("k")], {}).text == "data ? $1"
 end
 
 # Its names are those of the parameters of `where`.

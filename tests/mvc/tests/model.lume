@@ -14,6 +14,9 @@ struct Post
   has_many comments: Comment
   #=> def comments -> mvc.Many[Comment]
   #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
+  has_many notes: Note
+  #=> def notes -> mvc.Many[Note]
+  #=> def self.notes_of(records: [Post]) -> {Int => [Note]}
   has_one cover: Cover
   #=> def cover -> Cover?
 
@@ -43,6 +46,36 @@ struct Comment
     e.required!("text", text, min: 2)
     e
   end
+end
+
+struct Note
+  include mvc.Model
+
+  id: Int = 0
+  text: String
+  open: Bool = true
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+
+  validates post_id, with: if post == nil then "is not there" else nil end
+  validates open, inclusion: [true]
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.wrong!("text", "is repeated") if !Note.query.where(post_id: post_id, text: text).where("id <> ?", id).empty?
+    e
+  end
+end
+
+struct Label
+  include mvc.Model
+
+  id: Int = 0
+  name: String
+
+  validates name, presence: true, uniqueness: true
 end
 
 # Without rules, everything is valid.
@@ -119,6 +152,8 @@ ar.migrate([
   "create table covers (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, image text not null)",
   "create table members (id #{ar.id}, email text not null unique, code text not null unique, name text not null, age bigint, nick text, guest boolean not null)",
   "create table tags (id #{ar.id}, name text not null unique)",
+  "create table notes (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null, open boolean not null)",
+  "create table labels (id #{ar.id}, name text not null)",
 ])
 
 test "what is wrong with each field" do
@@ -256,6 +291,26 @@ test "rows that cannot repeat" do
   assert Tag.create_new(Tag.new(name: "new")) != nil
   assert Tag.create_new(Tag.new(name: "new")) == nil
   assert failure { Post.create_new(Post.new(title: "")) }.include?("title is missing")
+end
+
+test "a rule can ask for what the row belongs to" do
+  post = Post.create_new(Post.new(title: "owner")) || raise("there is no post")
+  assert post.notes.create(Note.new(text: "a", open: true)) != nil
+  # It is the same text of the same post, whatever it had before.
+  assert post.notes.create(Note.new(text: "a", post_id: 0)) == nil
+  assert post.notes.count == 1
+  assert Note.new(text: "b").valid? == false
+end
+
+test "a uniqueness that is taken is not an error for create_new" do
+  assert Label.create_new(Label.new(name: "one")) != nil
+  assert Label.create_new(Label.new(name: "one")) == nil
+  assert failure { Label.create_new(Label.new(name: " ")) }.include?("name is missing")
+end
+
+test "inclusion of what is true or false" do
+  assert Note.new(text: "c", post_id: 1, open: true).valid?
+  assert !Note.new(text: "c", post_id: 1, open: false).valid?
 end
 
 test "a transaction undoes what save! did" do

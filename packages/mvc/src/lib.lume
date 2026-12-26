@@ -87,20 +87,7 @@ interface Model
 
   # Gives it back as it was saved, with its id, or nil if it is not valid.
   def save -> Model?
-    return nil if !self.valid?
-    begin
-      self.write
-    rescue => e
-      # Another request can take a name after this one asked for it. In a transaction PostgreSQL
-      # does not answer after an error, and then only the first one says what happened.
-      taken = begin
-        !self.valid?
-      rescue
-        false
-      end
-      raise e if !taken
-      nil
-    end
+    if_valid(self) { self.write }
   end
 
   # An error if it is not valid. The variable has the new id after it.
@@ -111,9 +98,12 @@ interface Model
     saved
   end
 
-  # Nil only if a `unique` of the table does not allow it. An error if it is not valid.
+  # Nil only if there is one already, for `uniqueness` or for a `unique` of the table. An error if
+  # something else is not valid.
   def self.create_new(record: Model) -> Model?
-    record.problems.check(Model.name)
+    wrong = record.problems
+    return nil if !wrong.empty? && wrong.all.all?(&.taken?)
+    wrong.check(Model.name)
     Model.table.insert_new(record)
   end
 
@@ -127,5 +117,23 @@ interface Model
     return Model.table.insert(self) if id == 0
     raise "#{Model.table_name}: there is no row #{id}" if !Model.table.update(self)
     self
+  end
+end
+
+# Nil if the record is not valid, and if not what the block gives, which saves it.
+def if_valid(record: Model, &block: -> Model) -> Model?
+  return nil if !record.valid?
+  begin
+    yield
+  rescue => e
+    # Another request can take a name after this one asked for it. In a transaction PostgreSQL
+    # does not answer after an error, and then only the first one says what happened.
+    taken = begin
+      !record.valid?
+    rescue
+      false
+    end
+    raise e if !taken
+    nil
   end
 end

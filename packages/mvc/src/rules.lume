@@ -33,7 +33,7 @@ struct Rule
   end
 
   def self.option?(value: T?, options: [T]) -> Bool
-    if value then options.include?(value) else true end
+    if value == nil then true else options.include?(value) end
   end
 
   # Whether it looks like one. Only a message that arrives can tell more.

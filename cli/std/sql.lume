@@ -82,12 +82,15 @@ struct Db
   def migrate(steps: [String])
     c = connection
     begin
-      c.script("create table if not exists lume_migrations (step integer primary key)")
+      # In PostgreSQL, two programs that create the same table at once fail also with `if not exists`.
       if postgres
-        c.script("begin; lock table lume_migrations")
+        c.script("begin; select pg_advisory_xact_lock(1819633005)")
       else
         c.script("begin immediate")
       end
+      c.script("create table if not exists lume_migrations (step integer primary key)")
+      # For those of before, which only have this lock.
+      c.script("lock table lume_migrations") if postgres
       row = c.first("select count(*) as n from lume_migrations")
       done = if row then (row["n"] || "0").to_i || 0 else 0 end
       i = done

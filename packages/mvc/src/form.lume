@@ -25,7 +25,8 @@ struct Form[Model]
     self.errors[name] = (errors[name] || []) + [text]
   end
 
-  # The record as it was saved, or nil if the form has errors.
+  # The record as it was saved, or nil if the form has errors or if another request has just taken
+  # what cannot repeat.
   def save -> Model?
     if self.ok? then record.save else nil end
   end

@@ -68,8 +68,10 @@ end
 
 def parse_resource(name: String, fields: [String]) -> Resource
   check_word(name)
-  # The code that is generated uses these names.
-  raise "#{name} cannot be the name of a resource" if ["answer", "app", "application", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "not_found", "path", "r", "range", "render", "resource", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
+  # Its table and its address come from the name of a struct, where note_2 and note2 are both Note2.
+  raise "#{name} cannot be the name of a resource: a _ cannot go before a digit" if name.split("_").drop(1).any? { |word| "0123456789".include?(word[0...1]) }
+  # The code that is generated uses these names, and all the models have `errors`, `problems` and `rules`.
+  raise "#{name} cannot be the name of a resource" if ["answer", "app", "application", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "error", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "not_found", "path", "problem", "r", "range", "render", "resource", "rule", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
   owned = false
   parent: Parent? = nil
   found: [Field] = []
@@ -84,13 +86,13 @@ def parse_resource(name: String, fields: [String]) -> Resource
     elsif parts[1] != camel(parts[0])
       raise "#{parts[1]} is not String, Text, Int, Float or Bool, nor another resource, such as note:Note"
     elsif parts[1] == "User"
-      raise "there are no users yet: lume exec mvc generate accounts" if !File.exists?("src/models/user.lume")
+      raise "there are no users yet: lume exec mvc generate accounts" if !File.exists?("src/accounts/controller.lume")
       owned = true
     else
       raise "a resource can belong to one other, not to several" if parent != nil
       raise "#{name} cannot belong to itself" if parts[0] == name
       # Its controller would have it as a field, which hides the method.
-      raise "nothing can belong to a page, because the controllers have a method with that name" if parts[0] == "page"
+      raise "nothing can belong to #{parts[0]}, because the controllers have a method with that name" if ["form_for", "page", "raise", "redirect", "resources"].include?(parts[0])
       parent = read_parent(parts[0], parts[1])
     end
   end
@@ -108,6 +110,10 @@ def check_word(name: String)
   raise "'#{name}' is not a name: use lower case letters, digits and _" if !name?(name) || name.ends_with?("_") || name.include?("__")
   words = "def end struct if elsif else unless while do return true false spawn parallel and or not then nil enum case when begin rescue break next self yield import require"
   raise "'#{name}' is a word of the language" if words.split(" ").include?(name)
+end
+
+def taken_name?(name: String) -> Bool
+  "ar mvc web base64 cache core crypto http json markdown net png process sql test time xml zlib".split(" ").include?(name)
 end
 
 def plural(name: String) -> String

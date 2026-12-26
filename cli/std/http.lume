@@ -203,7 +203,7 @@ end
 def gzip?(accepts: String) -> Bool
   accepts.downcase.split(",").any? do |a|
     parts = a.replace(" ", "").split(";")
-    parts[0] == "gzip" && !(parts[1..-1].any? { |p| p.starts_with?("q=") && (p[2..-1].to_f || 0.0) == 0.0 })
+    parts.first == "gzip" && !(parts.drop(1).any? { |p| p.starts_with?("q=") && (p[2..-1].to_f || 0.0) == 0.0 })
   end
 end
 

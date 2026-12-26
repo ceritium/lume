@@ -49,15 +49,26 @@ struct Condition
   end
 end
 
+# An enum is in its column as JSON, and here its name is enough: where(cover: "Hard")
+def as_column(type: String, value: Value) -> Value
+  return value if ["Int", "Float", "Bool", "String"].include?(type)
+  json = ->(text: String) { if ["\"", "[", "{"].any? { |start| text.starts_with?(start) } then text else text.to_json end }
+  case value
+  when Text(text) then Value.Text(json.call(text))
+  when Texts(all) then Value.Texts(all.map { |text| json.call(text) })
+  else value
+  end
+end
+
 # The names are columns if there is no text, and the :names of the text if there is. Its values can
-# also go as ? or, as in PostgreSQL, $1.
-def condition_of(record: String, columns: [String], text: String?, values: [sql.Value], named: {String => Value}) -> Condition
+# also go as ? or, as in PostgreSQL, $1. `columns` has the type of each one.
+def condition_of(record: String, columns: {String => String}, text: String?, values: [sql.Value], named: {String => Value}) -> Condition
   out = Condition.new("", values)
   if text == nil
     parts: [String] = []
     named.each do |name, value|
-      raise "#{record} has no field #{name}" if !columns.include?(name)
-      parts.push!(out.column!(name, value))
+      type = columns[name] || raise("#{record} has no field #{name}")
+      parts.push!(out.column!(name, as_column(type, value)))
     end
     out.text = if parts.empty? then "1 = 1" else parts.join(" and ") end
     return out

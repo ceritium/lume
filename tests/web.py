@@ -109,7 +109,7 @@ def check(port):
     expect("form", get(port, "/echo", "X-Test: t\r\nContent-Type: application/x-www-form-urlencoded\r\n", "POST", b"a=1&b=%C3%B1&a=2")[2],
            'POST {"a" => "2", "b" => "ñ"} 16 t'.encode())
     long = "ñandú ".encode() * 1000
-    for accepts, packed in [("deflate, GZIP;q=0.5, br", True), ("br", False), ("gzip;q=0", False)]:
+    for accepts, packed in [("deflate, GZIP;q=0.5, br", True), ("br", False), ("br,", False), ("gzip;q=0", False)]:
         _, head, body = get(port, "/long", f"Accept-Encoding: {accepts}\r\n")
         expect("gzip " + accepts, ("content-encoding: gzip" in head, "vary: accept-encoding" in head), (packed, True))
         expect("text with " + accepts, gzip.decompress(body) if packed else body, long)
