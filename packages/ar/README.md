@@ -3,6 +3,10 @@
 Active Record for Lume: structs that know how to find and save their rows, in SQLite and
 PostgreSQL. It does not need a web.
 
+```sh
+lume add ar
+```
+
 ```ruby
 import ar
 
@@ -36,8 +40,8 @@ ar.migrate([
 post = Post.new(title: "Hello").save              # with its new id
 post.comments.create(Comment.new(text: "First"))  # puts post_id itself
 post.comments.count
-Post.where(title: "Hello")                        # [Post]
-Post.where("title like ? order by title", "H%")
+Post.where(title: "Hello").to_a                   # [Post]
+Post.where("title like ?", "H%").order("title").each { |p| puts p.title }
 post.delete
 ```
 
@@ -72,35 +76,39 @@ Comment.where("name = :q or text = :q", q: "Ana")
 ```
 
 `where`, `first` and `count` take them, also in `post.comments`. The names are columns if there is no
-text, and the values of the text if there is. Then it can end with an order, `"stars > ? order by id"`.
-A list goes with a name, `"id in (:ids)"`. The values never become SQL. The names of the columns are
+text, and the values of the text if there is. A list goes with a name, `"id in (:ids)"`. An enum is
+the name of its variant, `where(status: "Draft")`. The values never become SQL. The names of the columns are
 checked when it runs, not by the compiler. `$1` works too, as in PostgreSQL.
 
 ## Queries in parts
 
-`query` does not ask the database until something needs the rows: `to_a`, `each`, `map`, `first`,
-`count`, `empty?` or `group_by`. So a model can give names to its conditions:
+`where` gives an `ar.Query`, also in `post.comments`. It is not a list, and does not ask the database
+until something needs the rows: `to_a`, `each`, `map`, `first`, `find`, `count`, `empty?` or
+`group_by`. Without `order`, they go by id. So a model can give names to its conditions:
 
 ```ruby
 struct Comment
   include ar.Model
   # ...
   def self.approved -> ar.Query[Comment]
-    Comment.query.where(approved: true)
+    Comment.where(approved: true)
   end
 end
 
 Comment.approved.where("stars > ?", 3).order("id desc").limit(5).each { |c| puts c.text }
 Comment.approved.where(post_id: posts.map(&.id)).group_by(&.post_id)    # {Int => [Comment]}
+Comment.approved.count(post_id: 3)
 post.comments.query.merge(Comment.approved)                             # the approved of a post
 ```
 
-Each step gives another query, and the one before does not change. It is not a list: `to_a` gives one.
+Each step gives another query, and the one before does not change. `query` has all the rows, to go on
+without a condition: `Post.query.order("title").limit(10)`. The order goes in `order`, and not in the
+text of a condition, which goes between parentheses.
 
 `delete_all` deletes its rows in the database, without reading them, and returns how many there were:
 
 ```ruby
-Session.query.where("expires < ?", now).delete_all
+Session.where("expires < ?", now).delete_all
 ```
 
 ## Models of your own

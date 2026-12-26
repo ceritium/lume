@@ -2,10 +2,14 @@
 
 A client of FTP with TLS (FTPS), for Lume.
 
+```sh
+lume add ftp
+```
+
 ```ruby
 import ftp
 
-ftp.open("ftp.example.com", "user", "password") do |f|
+ftp.open("ftp.example.com", user: "me", password: env("FTP_PASSWORD") || "") do |f|
   f.enter("reports")
   f.list.each { |e| puts "#{e.name} #{e.size}" }
   File.write_bytes("today.csv", f.read("today.csv"))
@@ -14,7 +18,7 @@ end
 ```
 
 Also `append`, `size`, `rename`, `delete`, `make_folder`, `delete_folder`, `folder`, `names`, and
-`ask("NOOP", 200)` for any other command.
+`command("NOOP", 200)` for any other one.
 
 - The password and the files go with TLS, or it is an error. For a server that does not have
   it, `insecure: true` says that anybody in the middle can read them.

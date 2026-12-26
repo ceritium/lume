@@ -54,22 +54,21 @@ interface Stored
 
   # `order` is SQL from the program: Post.all(order: "id desc")
   def self.all(order: String = "id") -> [Stored]
-    Stored.table.where("1 = 1 order by #{order}")
+    Stored.query.order(order).to_a
   end
 
   # By their columns, where(open: true, stars: [4, 5]), or with SQL and the values apart, as ? or
-  # with names: where("price > :least order by price", least: 3)
-  def self.where(condition: String? = nil, *values: sql.Value, **fields: Value) -> [Stored]
-    c = Stored.table.condition(condition, values, fields)
-    Stored.table.where(by_id(condition, c), *c.values)
+  # with names: where("price > :least", least: 3). It does not ask the database yet, so it can go on:
+  # Post.where(open: true).order("title").limit(5)
+  def self.where(condition: String? = nil, *values: sql.Value, **fields: Value) -> Query[Stored]
+    Stored.table.where(condition, *values, **fields)
   end
 
   def self.first(condition: String? = nil, *values: sql.Value, **fields: Value) -> Stored?
-    c = Stored.table.condition(condition, values, fields)
-    Stored.table.first(one_by_id(condition, c), *c.values)
+    Stored.table.first(condition, *values, **fields)
   end
 
-  # In parts, and without asking yet: Post.query.where(open: true).order("title").limit(5)
+  # All of them, to go on: Post.query.order("title").limit(5)
   def self.query -> Query[Stored]
     Stored.table.query
   end
@@ -90,8 +89,8 @@ interface Stored
   # The rows of many at once, by the number in the column `key`, for a function such as
   # `comments_of` of the posts. The ids without rows are not in the result.
   def self.grouped_by(key: String, ids: [Int]) -> {Int => [Stored]}
-    rows: [Stored] = if ids.empty? then [] else Stored.where("#{quoted(key)} in (:ids) order by id", ids: ids) end
-    rows.group_by { |row| (row.to_row[key] || "").to_i || 0 }
+    return {} if ids.empty?
+    Stored.where("#{quoted(key)} in (:ids)", ids: ids).group_by { |row| (row.to_row[key] || "").to_i || 0 }
   end
 
   # An error undoes what the block did, with this model or with others of its database.

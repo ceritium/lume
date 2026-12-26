@@ -43,14 +43,14 @@ end
 # What the browser of a user has to keep, for 30 days.
 def start_session(user: User) -> {String => String}
   now = time.now.unix
-  ar.database.exec("delete from sessions where expires < $1", now)
+  Session.where("expires < ?", now).delete_all
   token = crypto.token
   Session.new(user_id: user.id, token: crypto.sha256(token), expires: now + 30 * 86_400).save
   {"token" => token}
 end
 
 def end_session(c: mvc.Context)
-  ar.database.exec("delete from sessions where token = $1", crypto.sha256(c.session["token"] || ""))
+  Session.where(token: crypto.sha256(c.session["token"] || "")).delete_all
 end
 
 def current_user(c: mvc.Context) -> User?

@@ -2,6 +2,10 @@
 
 Reads and writes zip files, for Lume.
 
+```sh
+lume add zip
+```
+
 ```ruby
 import zip
 

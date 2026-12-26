@@ -55,7 +55,7 @@ end
 test "conditions" do
   ["b", "a", "c"].each { |t| notes.insert(Note.new(0, t, done: t != "a")) }
   assert notes.all.size == 3
-  assert notes.where("done = $1 order by text", true).map(&.text) == ["b", "c"]
+  assert notes.where("done = ?", true).order("text").map(&.text) == ["b", "c"]
   assert notes.count("text > $1", "a") == 2
   first = notes.first("text = $1", "a")
   assert first != nil
@@ -80,7 +80,7 @@ test "enums" do
   assert painted.insert(Painted.new(0, Color.Red)).color == Color.Red
   assert painted.insert(Painted.new(0, Color.Custom(3))).color == Color.Custom(3)
   assert painted.where(color: "Red").map(&.color) == [Color.Red]
-  assert painted.where(color: ["Red", Color.Custom(3).to_json]).size == 2
+  assert painted.where(color: ["Red", Color.Custom(3).to_json]).count == 2
 end
 
 test "without an id" do

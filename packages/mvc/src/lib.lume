@@ -49,7 +49,7 @@ interface Model
         yield Wrong.new(:field, web.Problem.NotEmail, message) if !Rule.email?(field)
       end
       if given?(uniqueness)
-        yield Wrong.new(:field, web.Problem.Taken, message) if !Rule.none?(field) && !Self.query.where(field: field).where("id <> ?", id).empty?
+        yield Wrong.new(:field, web.Problem.Taken, message) if !Rule.none?(field) && !Self.where(field: field).where("id <> ?", id).empty?
       end
       if given?(with)
         yield Wrong.new(:field, nil, Rule.instead(with, message))
@@ -98,6 +98,11 @@ interface Model
     saved
   end
 
+  # Post.create(Post.new(title: "a")) is `save` for a new row, and nil if it is not valid.
+  def self.create(record: Model) -> Model?
+    if_valid(record) { Model.table.insert(record) }
+  end
+
   # Nil only if there is one already, for `uniqueness` or for a `unique` of the table. An error if
   # something else is not valid.
   def self.create_new(record: Model) -> Model?
@@ -105,11 +110,6 @@ interface Model
     return nil if !wrong.empty? && wrong.all.all?(&.taken?)
     wrong.check(Model.name)
     Model.table.insert_new(record)
-  end
-
-  # As `grouped_by`, with its name from before.
-  def self.by(key: String, ids: [Int]) -> {Int => [Model]}
-    Model.grouped_by(key, ids)
   end
 
   # Without asking if it is valid. With an id of 0 it is a new row.

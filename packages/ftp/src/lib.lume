@@ -20,7 +20,7 @@ struct Client
   tls: Bool
 
   def folder -> String
-    line = ask("PWD", 257)[0]
+    line = command("PWD", 257)[0]
     # The path is between quotes, and the quotes of its name are double.
     path = line[(line.index("\"") || -1) + 1..-1]
     out = ""
@@ -37,13 +37,13 @@ struct Client
   end
 
   def enter(folder: String)
-    ask("CWD #{folder}", 250)
+    command("CWD #{folder}", 250)
   end
 
   # What there is in a folder, in the order of the server.
   def list(folder: String = "") -> [Entry]
     out: [Entry] = []
-    lines(receive(command("MLSD", folder), 100_000_000)).each do |line|
+    lines(receive(with_path("MLSD", folder), 100_000_000)).each do |line|
       at = line.index(" ")
       next unless at
       kind = ""
@@ -67,7 +67,7 @@ struct Client
 
   # Only the names, for servers that do not have the rest.
   def names(folder: String = "") -> [String]
-    lines(receive(command("NLST", folder), 100_000_000))
+    lines(receive(with_path("NLST", folder), 100_000_000))
   end
 
   def read(path: String, max: Int = 1_000_000_000) -> Bytes
@@ -83,28 +83,28 @@ struct Client
   end
 
   def size(path: String) -> Int
-    ask("SIZE #{path}", 213)[0].strip.to_i || 0
+    command("SIZE #{path}", 213)[0].strip.to_i || 0
   end
 
   def delete(path: String)
-    ask("DELE #{path}", 250)
+    command("DELE #{path}", 250)
   end
 
   def rename(from: String, to: String)
-    ask("RNFR #{from}", 350)
-    ask("RNTO #{to}", 250)
+    command("RNFR #{from}", 350)
+    command("RNTO #{to}", 250)
   end
 
   def make_folder(path: String)
-    ask("MKD #{path}", 257)
+    command("MKD #{path}", 257)
   end
 
   def delete_folder(path: String)
-    ask("RMD #{path}", 250)
+    command("RMD #{path}", 250)
   end
 
   # Any other command, with the code that it has to answer.
-  def ask(line: String, want: Int) -> [String]
+  def command(line: String, want: Int) -> [String]
     say(line)
     reply(want)
   end
@@ -161,7 +161,7 @@ struct Client
       port = a.lines[0].split("|")[3].to_i || 0 if a.lines[0].split("|").size > 4
     else
       # (127,0,0,1,25,46)
-      numbers = ask("PASV", 227)[0].split(",")
+      numbers = command("PASV", 227)[0].split(",")
       if numbers.size == 6
         last = numbers[5].split(")")[0].replace(".", "").strip
         port = (numbers[4].to_i || 0) * 256 + (last.to_i || 0)
@@ -222,30 +222,30 @@ end
 
 # Closes it at the end, also after an error. A connection is secure, or it is an error: only
 # `insecure` sends the password and the files as they are.
-def open(host: String, user: String = "anonymous", password: String = "anonymous@", port: Int = 21, insecure: Bool = false, timeout: Float = 30.0, &block: Client -> T) -> T
+def open(host: String, port: Int = 21, user: String = "anonymous", password: String = "anonymous@", insecure: Bool = false, timeout: Float = 30.0, &block: Client -> T) -> T
   # In this port, TLS is there from the start.
   net.open(host, port, tls: port == 990, timeout: timeout) do |c|
     f = Client.new(c, !insecure || port == 990)
     f.reply(220)
     if f.tls
       begin
-        f.ask("AUTH TLS", 234) if port != 990
+        f.command("AUTH TLS", 234) if port != 990
       rescue => e
         raise "#{host} does not offer TLS (#{e})"
       end
       c.secure if port != 990
-      f.ask("PBSZ 0", 200)
-      f.ask("PROT P", 200)
+      f.command("PBSZ 0", 200)
+      f.command("PROT P", 200)
     end
     f.say("USER #{user}")
     a = f.answer
     if a.code == 331
-      f.ask("PASS #{password}", 230)
+      f.command("PASS #{password}", 230)
     elsif a.code != 230
       raise "the FTP server said: #{a.code} #{a.lines[0]}"
     end
     # Files as they are, without changing the ends of their lines.
-    f.ask("TYPE I", 200)
+    f.command("TYPE I", 200)
     result = yield f
     begin
       f.say("QUIT")
@@ -257,7 +257,7 @@ def open(host: String, user: String = "anonymous", password: String = "anonymous
   end
 end
 
-def command(name: String, path: String) -> String
+def with_path(name: String, path: String) -> String
   if path.empty? then name else "#{name} #{path}" end
 end
 

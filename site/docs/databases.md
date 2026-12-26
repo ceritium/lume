@@ -116,12 +116,12 @@ puts post.comments.count
 `where`, `first` and `count` take conditions by the names of the columns, or in SQL with the values apart:
 
 ```ruby
-Comment.where(post_id: [1, 2], text: "First")
-Comment.where("text like ?", "F%")
-Comment.where("text = :q or post_id = :post", q: "First", post: 1)
+Comment.where(post_id: [1, 2], text: "First").to_a
+Comment.where("text like ?", "F%").count
+Comment.where("text = :q or post_id = :post", q: "First", post: 1).each { |c| puts c.text }
 ```
 
-`query` makes them in parts, and does not ask the database until something needs the rows. A model can give names to its own:
+`where` gives a query, which goes on with `order` and `limit`, and does not ask the database until something needs the rows. `query` is that of all of them. A model can give names to its own:
 
 ```ruby
 struct Comment
@@ -133,7 +133,7 @@ struct Comment
 end
 
 Comment.recent.where(post_id: 1).limit(5).each { |c| puts c.text }
-Comment.query.where("text = ?", "").delete_all    # how many there were
+Comment.where("text = ?", "").delete_all    # how many there were
 ```
 
 What all your models share goes in an interface of yours that includes `ar.Model`:

@@ -110,7 +110,7 @@ test "a model, without giving it a database" do
   assert Post.find(post.id) == post
   post.title = "b"
   assert post.save == post
-  assert Post.where("title = $1", "b") == [post]
+  assert Post.where("title = $1", "b").to_a == [post]
   assert Post.first == post
   assert Post.count == 1
   assert Post.new(title: "c").save.id > post.id
@@ -130,7 +130,7 @@ test "what belongs to another row" do
   assert comment.post == post
   assert post.comments.map(&.text) == ["one", "two"]
   assert post.comments.count == 2
-  assert post.comments.where("text = $1 or 1 = 1 order by id desc", "x").map(&.text) == ["two", "one"]
+  assert post.comments.where("text = $1 or 1 = 1", "x").order("id desc").map(&.text) == ["two", "one"]
   assert post.comments.first == comment
   assert post.comments.find(theirs.id) == nil
   assert post.comments.delete_all == 2

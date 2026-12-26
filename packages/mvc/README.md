@@ -108,7 +108,7 @@ post.comments.create(Comment.new(text: "First"))
 | --- | --- | --- |
 | `post.save` | The post as it was saved | nil |
 | `post.save!` | The same, and the variable changes too | An error with what is wrong |
-| `post.comments.create(comment)` | The comment as it was saved | nil |
+| `Post.create(post)`, `post.comments.create(comment)` | The row as it was saved | nil |
 | `Post.create_new(post)` | The post, or nil if there is one already | An error |
 
 - The compiler asks for a check before using what `save` gives. It says nothing if nobody uses it.
@@ -160,7 +160,7 @@ def validate -> mvc.Errors
 end
 ```
 
-Its `e` also has `required!`, `size!`, `between!`, `option!` and `problem!`.
+Or `e.problem!("ends", web.Problem.Missing)`, for one with a text that the site translates.
 
 `post.errors` has the texts of each field in English. Except for those of `with`, `message` and
 `wrong!`, they come from values of `web.Problem`, so the function that `web.app` takes also

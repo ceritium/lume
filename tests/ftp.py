@@ -125,7 +125,7 @@ def show(e: ftp.Entry) -> String
 end
 def session(port: Int, insecure: Bool)
   all = (0...200_000).map { |i| i % 251 }.to_bytes
-  ftp.open("localhost", "me", "sécret", port: port, insecure: insecure) do |f|
+  ftp.open("localhost", port, "me", "sécret", insecure: insecure) do |f|
     puts f.folder
     f.enter("/files")
     f.write("año.bin", all)
@@ -155,8 +155,8 @@ end
 ports = arguments.map { |a| a.to_i || 0 }
 session(ports[0], false)
 session(ports[1], true)
-fails { ftp.open("localhost", "me", "sécret", port: ports[1]) { |f| f.folder } }
-fails { ftp.open("localhost", "me", "no", port: ports[0]) { |f| f.folder } }
+fails { ftp.open("localhost", ports[1], "me", "sécret") { |f| f.folder } }
+fails { ftp.open("localhost", ports[0], "me", "no") { |f| f.folder } }
 ftp.open("localhost", port: ports[0]) do |f|
   fails { f.read("nothing") }
   fails { f.delete("a\\r\\nDELE b") }
@@ -173,7 +173,7 @@ ftp.open("localhost", port: ports[1], insecure: true) do |f|
   puts f.list.map(&.name).join("|")
   puts f.names.join("|")
 end
-fails { ftp.open("localhost", "me", "sé\ncret", port: ports[0]) { |f| f.folder } }
+fails { ftp.open("localhost", ports[0], "me", "sé\ncret") { |f| f.folder } }
 ''')
 r = subprocess.run([lume, "run", str(serve(True, True)), str(serve(False, False))], capture_output=True, text=True, env={**os.environ, "SSL_CERT_FILE": tmp.name + "/ca.pem"}, timeout=60)
 session = """/a "b" ñ

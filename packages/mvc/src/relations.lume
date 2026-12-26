@@ -52,7 +52,7 @@ end
 def list(r: Resource) -> String
   above = above(r)
   from = source(r.rows, r.type, r.owned, above)
-  if r.owned && above != nil then "#{from}.query.where(user_id: user.id).order(\"id desc\").to_a" else "#{from}.all(order: \"id desc\")" end
+  if r.owned && above != nil then "#{from}.where(user_id: user.id).order(\"id desc\").to_a" else "#{from}.all(order: \"id desc\")" end
 end
 
 # The names of what it belongs to.
@@ -101,7 +101,7 @@ def with_child(source: String, r: Resource, p: Parent, file: String) -> String
   end
   one = if p.above then "\#{path}/\#{id}" else "\#{Site.#{p.rows}_path(id)}" end
   added.push!("    #{r.rows} = \"#{one}/#{r.rows}\"")
-  added.push!("    return #{controller(r.rows)}.new(c, #{if r.owned then "user, " else "" end}#{p.row}, #{r.rows}).resources(#{r.rows}) if c.base.under?(#{r.rows})")
+  added.push!("    return #{controller(r.rows)}.new(c, #{if r.owned then "user, " else "" end}#{p.row}, #{r.rows}).resources(#{r.rows}) if c.under?(#{r.rows})")
   [lines.take(at), added, lines.drop(at)].flatten.join("\n")
 end
 
