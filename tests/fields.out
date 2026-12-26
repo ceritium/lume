@@ -27,3 +27,6 @@ changed
 añ"o
 6000
 [{"one" => "x1"}, {"one" => "x2"}, {"one" => "x3"}]
+{"id" => "0", "rate" => "0.5", "open" => "1", "other" => "x", "color" => "{\"type\":\"Custom\",\"code\":3}", "place" => "{\"city\":\"Oleiros\"}"}
+Post(id: 0, title: "b", rate: 0.5, open: false, note: nil, other: "x", color: Custom(code: 3), place: Place(city: "Oleiros"))
+[{"items" => "[]", "size" => "20"}, {}, {}]

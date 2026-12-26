@@ -419,3 +419,4 @@ struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf(t
 struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf(size: 2)~line 8: P.new is missing 'title: String'
 struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf(P.new("a"), title: "b")~line 8: f has no parameter 'title'
 struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf~line 8: f is missing 'p: P'
+Int.defaults~line 1: Int is not a struct, so it has no fields
