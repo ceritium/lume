@@ -260,4 +260,16 @@ lap.slow
 struct Lap
   t: Int
 end
+macro most(field, than)
+  def rules(&found: String -> Nil)
+    yield :field if field > than
+  end
+end
+struct Pair
+  a: Int
+  b: Int
+  most a, than: 1
+  most b, than: 1 + 1
+end
+Pair.new(2, 3).rules { |name| puts name }
 :quit

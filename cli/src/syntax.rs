@@ -401,10 +401,42 @@ pub struct Use {
     pub line: u32,
     pub name: String,
     pub word: String,
+    /// Empty in `validates title`, which is only a name.
     pub ty: String,
+    pub options: Vec<Opt>,
     /// How many fields are written before it.
     pub at: usize,
 }
+impl Use {
+    /// As it is written, without its options.
+    pub fn show(&self) -> String {
+        if self.ty.is_empty() { format!("{} {}", self.name, self.word) } else { format!("{} {}: {}", self.name, self.word, self.ty) }
+    }
+}
+/// `length: 3..80` after `validates title,`
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opt {
+    pub line: u32,
+    pub name: String,
+    pub value: Expr,
+    toks: Written,
+}
+/// The tokens of `value`, which already says what they mean.
+#[derive(Clone)]
+struct Written(Vec<Token>);
+impl PartialEq for Written {
+    fn eq(&self, _: &Written) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for Written {
+    fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result {
+        Ok(())
+    }
+}
+/// What `given?(option)` becomes. Nobody can write them.
+pub const GIVEN: &str = "(given)";
+pub const MISSING: &str = "(missing)";
 /// Fields and methods for the structs that use it, with two words to fill in, and `Self`.
 #[derive(Debug, Clone)]
 pub struct Macro {
@@ -415,12 +447,23 @@ pub struct Macro {
     pub name: String,
     pub word: String,
     pub ty: String,
+    /// The name of each option for who uses it, and in the code.
+    pub options: Vec<(String, String)>,
     toks: Vec<Token>,
     /// Where each field starts and ends in `toks`, and each method without its body.
     signatures: Vec<(usize, usize)>,
     src: String,
     /// What it has, to compare it with another.
     pub members: String,
+}
+fn is_label(toks: &[Token], i: usize) -> bool {
+    toks.get(i + 1).is_some_and(|n| n.tok == Tok::Op(":") && !n.space)
+}
+/// An option as it is in `user`, the source of who uses the macro.
+fn written(o: Option<&Opt>, user: &[char]) -> String {
+    let Some([first, .., last] | [first @ last]) = o.map(|o| &o.toks.0[..]) else { return "nil".into() };
+    let text: String = user[first.start..last.end].iter().collect();
+    if first.start == last.start { text } else { format!("({text})") }
 }
 /// Names that start with this are complete: the file where they are does not change them.
 pub const WHOLE: char = ':';
@@ -434,7 +477,7 @@ impl Macro {
     }
     /// What follows the name of its type in `text`: `Row`, or `Row?`.
     fn mark<'a>(&self, text: &'a str) -> Option<&'a str> {
-        text.strip_prefix(&self.ty).filter(|rest| ["", "?"].contains(rest))
+        text.strip_prefix(&self.ty).filter(|_| !self.ty.is_empty()).filter(|rest| ["", "?"].contains(rest))
     }
     /// What follows `Self` in `text`, or the name of the interface.
     fn own<'a>(&self, text: &'a str) -> Option<&'a str> {
@@ -443,7 +486,8 @@ impl Macro {
     }
     /// The fields and the methods that `u` adds to `owner`, whose types are in `params`.
     pub fn expand(&self, u: &Use, ty: &str, owner: &str, params: &[String]) -> Res<(Vec<(String, TypeAst)>, Vec<Def>)> {
-        let mut p = Parser::new(self.fill(&self.toks, &u.word, ty, owner, params), "");
+        self.allows(u)?;
+        let mut p = Parser::new(self.fill(&self.toks, u, ty, owner, params), "");
         let mut file = File::default();
         let members = p.members(owner, &mut file)?;
         file.defs.append(&mut p.defaults);
@@ -451,9 +495,74 @@ impl Macro {
         file.defs.iter_mut().for_each(|d| d.at = Some(at.clone()));
         Ok((members.fields, file.defs))
     }
-    fn fill(&self, toks: &[Token], word: &str, ty: &str, owner: &str, params: &[String]) -> Vec<Token> {
-        let mut out = vec![];
-        for t in toks {
+    fn allows(&self, u: &Use) -> Res<()> {
+        if self.ty.is_empty() != u.ty.is_empty() {
+            let (wants, example) = if self.ty.is_empty() { ("only takes a name", "") } else { ("needs the name of a struct", ": Comment") };
+            return err(u.line, format!("{} {wants}, as in {} {}{example}", u.name, u.name, u.word));
+        }
+        for (i, o) in u.options.iter().enumerate() {
+            if !self.options.iter().any(|(name, _)| *name == o.name) {
+                let all: Vec<&str> = self.options.iter().map(|o| o.0.as_str()).collect();
+                return err(o.line, format!("{} has no option '{}': {}", u.name, o.name, if all.is_empty() { "it has none".into() } else { format!("it has {}", all.join(", ")) }));
+            }
+            if u.options[..i].iter().any(|p| p.name == o.name) {
+                return err(o.line, format!("the option '{}' is written twice", o.name));
+            }
+        }
+        Ok(())
+    }
+    /// The option that `toks[i]` stands for, and what `u` gives to it. After a point, after `def`
+    /// and before `:` it is another name.
+    fn option<'a>(&self, toks: &[Token], i: usize, u: &'a Use) -> Option<Option<&'a Opt>> {
+        let Tok::Ident(n) = &toks[i].tok else { return None };
+        let (name, _) = self.options.iter().find(|o| o.1 == *n)?;
+        let before = i.checked_sub(1).map(|p| &toks[p].tok);
+        let other = matches!(before, Some(Tok::Op("." | "&."))) || before == Some(&Tok::Ident("def".into())) || is_label(toks, i);
+        (!other).then(|| u.options.iter().find(|o| o.name == *name))
+    }
+    /// Whether `toks[i]` starts `given?(option)`, and what `u` says.
+    fn given(&self, toks: &[Token], i: usize, u: &Use) -> Option<bool> {
+        let [Tok::Ident(name), Tok::Op("("), _, Tok::Op(")")] = [0, 1, 2, 3].map(|n| toks.get(i + n).map_or(&Tok::Eof, |t| &t.tok)) else { return None };
+        let given = self.option(toks, i + 2, u).filter(|_| name == "given?")?;
+        Some(given.is_some_and(|o| !matches!(o.value.kind, Kind::Nil | Kind::Bool(false))))
+    }
+    /// Whether `toks[i]` starts `:field`, which is its name as a text.
+    fn quoted(&self, toks: &[Token], i: usize) -> bool {
+        let is_word = toks.get(i + 1).is_some_and(|n| !n.space && n.tok == Tok::Ident(self.word.clone()));
+        toks[i].tok == Tok::Op(":") && is_word && (i == 0 || toks[i].space || matches!(toks[i - 1].tok, Tok::Op(_)))
+    }
+    fn fill(&self, toks: &[Token], u: &Use, ty: &str, owner: &str, params: &[String]) -> Vec<Token> {
+        let word = &u.word;
+        let mut out: Vec<Token> = vec![];
+        let mut done = 0;
+        for (i, t) in toks.iter().enumerate() {
+            if i < done {
+                continue;
+            }
+            if let Some(given) = self.given(toks, i, u) {
+                done = i + 4;
+                out.push(Token { tok: Tok::Ident(if given { GIVEN } else { MISSING }.into()), ..t.clone() });
+                continue;
+            }
+            if self.quoted(toks, i) {
+                done = i + 2;
+                out.push(Token { tok: Tok::Str(vec![StrTok::Lit(word.clone())]), ..t.clone() });
+                continue;
+            }
+            match self.option(toks, i, u) {
+                Some(None) => {
+                    out.push(Token { tok: Tok::Ident("nil".into()), ..t.clone() });
+                    continue;
+                }
+                Some(Some(o)) => {
+                    let mark = |tok, space| Token { tok, space, ..t.clone() };
+                    out.push(mark(Tok::Op("("), t.space));
+                    out.extend(o.toks.0.iter().cloned());
+                    out.push(mark(Tok::Op(")"), false));
+                    continue;
+                }
+                None => {}
+            }
             let first = out.len();
             let mut add = |tok| out.push(Token { tok, space: t.space && out.len() == first, ..t.clone() });
             match &t.tok {
@@ -474,7 +583,7 @@ impl Macro {
                     }
                 }
                 Tok::Str(parts) => add(Tok::Str(parts.iter().map(|p| match p {
-                    StrTok::Code(code) => StrTok::Code(self.fill(code, word, ty, owner, params)),
+                    StrTok::Code(code) => StrTok::Code(self.fill(code, u, ty, owner, params)),
                     lit => lit.clone(),
                 }).collect())),
                 other => add(other.clone()),
@@ -483,37 +592,53 @@ impl Macro {
         out
     }
     /// The source of what `u` adds to `owner`: only the first line of each part, or all of it.
-    /// `full` writes the other names as the file that uses the macro would.
-    pub fn show(&self, u: &Use, owner: &str, whole: bool, full: &dyn Fn(&Tok, bool) -> Option<String>) -> Vec<String> {
+    /// `full` writes the other names as the file that uses the macro would, whose source is `user`.
+    pub fn show(&self, u: &Use, user: &str, owner: &str, whole: bool, full: &dyn Fn(&Tok, bool) -> Option<String>) -> Vec<String> {
         let c: Vec<char> = self.src.chars().collect();
+        let user: Vec<char> = user.chars().collect();
         let piece = |from: usize, to: usize| {
             let (mut out, mut at) = (String::new(), self.toks[from].start);
             // The lines of a `<<~NAME` text come after the token.
             let mut lines = false;
+            let mut done = from;
             for i in from..to {
                 let t = &self.toks[i];
-                if t.start < at {
+                if t.start < at || i < done {
                     continue;
                 }
                 let gap: String = c[at..t.start].iter().collect();
                 let text: String = c[t.start..t.end].iter().collect();
                 if lines && gap.contains('\n') {
-                    out += &self.show_text(&gap, u, owner);
+                    out += &self.show_text(&gap, u, &user, owner);
                     lines = false;
                 } else {
                     out += &gap;
                 }
                 lines |= text.starts_with("<<~");
                 at = t.end;
+                let instead = if let Some(given) = self.given(&self.toks, i, u) {
+                    done = i + 4;
+                    Some(given.to_string())
+                } else if self.quoted(&self.toks, i) {
+                    done = i + 2;
+                    Some(format!("\"{}\"", u.word))
+                } else {
+                    self.option(&self.toks, i, u).map(|o| written(o, &user))
+                };
+                if let Some(text) = instead {
+                    at = self.toks[done.max(i + 1) - 1].end;
+                    out += &text;
+                    continue;
+                }
                 // The name of a method, what follows a point and `name: value` are not those of the package.
                 let own = i > 0 && (self.toks[i - 1].tok == Tok::Op(".") || self.toks[i - 1].tok == Tok::Ident("def".into()));
-                let label = self.toks.get(i + 1).is_some_and(|n| n.tok == Tok::Op(":") && !n.space);
+                let label = is_label(&self.toks, i);
                 out += &match &t.tok {
                     Tok::Ident(n) => self.word(n, &u.word).or(full(&t.tok, own || label)).unwrap_or(text),
                     Tok::Const(n) if self.mark(n).is_some() => format!("{}{}", u.ty, self.mark(n).unwrap()),
                     Tok::Const(n) if self.own(n).is_some() => format!("{owner}{}", self.own(n).unwrap()),
                     Tok::Const(_) => full(&t.tok, own || label).unwrap_or(text),
-                    Tok::Str(_) => self.show_text(&text, u, owner),
+                    Tok::Str(_) => self.show_text(&text, u, &user, owner),
                     _ => text,
                 };
             }
@@ -533,7 +658,7 @@ impl Macro {
         piece(first, self.toks.len() - 1).trim_end().lines().map(|l| l.strip_prefix(indent).unwrap_or(l).to_string()).collect()
     }
     /// The words inside of the `#{}` of a text.
-    fn show_text(&self, text: &str, u: &Use, owner: &str) -> String {
+    fn show_text(&self, text: &str, u: &Use, user: &[char], owner: &str) -> String {
         let (mut out, mut word, mut depth) = (String::new(), String::new(), 0);
         let mut last = ' ';
         for c in text.chars().chain(['\0']) {
@@ -542,7 +667,8 @@ impl Macro {
                 continue;
             }
             if !word.is_empty() {
-                let same = if word == self.ty { Some(u.ty.clone()) } else if self.own(&word).is_some() { Some(owner.into()) } else { self.word(&word, &u.word) };
+                let option = self.options.iter().find(|o| o.1 == word).map(|(name, _)| u.options.iter().find(|o| o.name == *name));
+                let same = if let Some(o) = option.filter(|_| last != '.') { Some(written(o, user)) } else if word == self.ty { Some(u.ty.clone()) } else if self.own(&word).is_some() { Some(owner.into()) } else { self.word(&word, &u.word) };
                 out += &same.unwrap_or(std::mem::take(&mut word));
                 word.clear();
             }
@@ -660,6 +786,8 @@ pub struct Parser {
     /// The folder of the file, where its templates are looked for.
     dir: String,
     templates: Vec<(u32, String)>,
+    /// That of the macro where it is, for `:field`.
+    word: Option<String>,
 }
 /// The name of the function that a template becomes. Nobody can write it.
 pub const RENDER: &str = "render ";
@@ -765,7 +893,7 @@ pub fn template(name: String, line: u32, params: Vec<Token>, mut body: Vec<Token
 
 impl Parser {
     fn new(toks: Vec<Token>, dir: &str) -> Parser {
-        Parser { toks, pos: 0, defaults: vec![], signatures: vec![], command: false, dir: dir.into(), templates: vec![] }
+        Parser { toks, pos: 0, defaults: vec![], signatures: vec![], command: false, dir: dir.into(), templates: vec![], word: None }
     }
     /// The name of the function that `render "show"` calls, which is that of a file.
     fn render(&mut self, line: u32, name: String, args: &mut Vec<(Option<String>, Expr)>) -> Res<String> {
@@ -1044,11 +1172,31 @@ impl Parser {
         self.next();
         let name = if self.op(".") { format!("{first}.{}", self.ident("the name of a macro")?) } else { first };
         let word = self.ident("a name, as in has_many comments: Comment")?;
-        self.expect(":")?;
-        let TypeAst::Name(ty) = self.type_ast()? else { return err(line, format!("{name} needs the name of a struct, as in {name} {word}: Comment")) };
-        to.uses.push(Use { line, name, word, ty, at: to.fields.len() });
+        let mut ty = String::new();
+        if self.op(":") {
+            let TypeAst::Name(name_of) = self.type_ast()? else { return err(line, format!("{name} needs the name of a struct, as in {name} {word}: Comment")) };
+            ty = name_of;
+        }
+        let mut options = vec![];
+        while self.op(",") {
+            self.newlines();
+            let line = self.line();
+            let name = self.label()?;
+            self.newlines();
+            let start = self.pos;
+            let value = self.expr()?;
+            options.push(Opt { line, name, value, toks: Written(self.toks[start..self.pos].to_vec()) });
+        }
+        to.uses.push(Use { line, name, word, ty, options, at: to.fields.len() });
         self.end_of_statement()?;
         Ok(true)
+    }
+    /// `length:`. It can be a word of the language, as in `if:`.
+    fn label(&mut self) -> Res<String> {
+        let Tok::Ident(name) = self.peek().clone() else { return self.unexpected("the name of an option, as in length: 80") };
+        self.next();
+        self.expect(":")?;
+        Ok(name)
     }
     fn starts_memo(&self) -> bool {
         self.is_kw("memo") && matches!(self.peek2(), Tok::Ident(n) if n == "def")
@@ -1071,13 +1219,27 @@ impl Parser {
         let name = self.ident("a name for the macro")?;
         self.expect("(")?;
         let word = self.ident("a word that stands for a name, as in macro has_many(rows: Row)")?;
-        self.expect(":")?;
-        let ty = self.constant("a word that stands for a type, as in macro has_many(rows: Row)")?;
+        let ty = if self.op(":") { self.constant("a word that stands for a type, as in macro has_many(rows: Row)")? } else { String::new() };
+        let mut options: Vec<(String, String)> = vec![];
+        while self.op(",") {
+            self.newlines();
+            let label = if self.peek2() == &Tok::Op(":") { Some(self.label()?) } else { None };
+            let own = self.ident("the name of an option")?;
+            let label = label.unwrap_or(own.clone());
+            if own == word || options.iter().any(|o| o.0 == label || o.1 == own) {
+                return err(self.line(), format!("duplicate option '{own}'"));
+            }
+            options.push((label, own));
+        }
+        self.newlines();
         self.expect(")")?;
         self.end_of_statement()?;
         let (start, known) = (self.pos, (self.defaults.len(), self.signatures.len()));
         let mut inside = File::default();
-        let members = self.members("Self", &mut inside)?;
+        self.word = Some(word.clone());
+        let members = self.members("Self", &mut inside);
+        self.word = None;
+        let members = members?;
         if let Some(line) = members.includes.first().map(|i| i.line).or(members.uses.first().map(|u| u.line)) {
             return err(line, "a macro only has fields and methods");
         }
@@ -1088,7 +1250,7 @@ impl Parser {
         let signatures = self.signatures.drain(known.1..).map(|(a, b)| (a - start, b - start)).collect();
         let toks = self.toks[start..self.pos].to_vec();
         let last = self.toks[self.pos - 1].line;
-        Ok(Macro { of, line, last, name, word, ty, toks, signatures, src: src.into(), members: format!("{:?} {:?}", members.fields, inside.defs) })
+        Ok(Macro { of, line, last, name, word, ty, options, toks, signatures, src: src.into(), members: format!("{:?} {:?}", members.fields, inside.defs) })
     }
     /// `include Priced`. It can also be the name of a field.
     fn include(&mut self, to: &mut Vec<Include>) -> Res<bool> {
@@ -1347,6 +1509,11 @@ impl Parser {
             }
         }
     }
+    /// `:field` in a macro.
+    fn names_field(&self, after: usize) -> bool {
+        let [Some(a), Some(b)] = [0, 1].map(|n| self.toks.get(self.pos + after + n)) else { return false };
+        a.tok == Tok::Op(":") && !b.space && matches!(&b.tok, Tok::Ident(n) if Some(n) == self.word.as_ref())
+    }
     fn starts_expr(&self) -> bool {
         self.space()
             && match self.peek() {
@@ -1354,6 +1521,7 @@ impl Parser {
                 Tok::Ident(s) => !KEYWORDS.contains(&s.as_str()) || ["true", "false", "nil", "not", "parallel", "case", "begin"].contains(&s.as_str()),
                 Tok::Op("[" | "(" | "!" | "->") => true,
                 Tok::Op("-") => !self.toks[self.pos + 1].space,
+                Tok::Op(":") => self.names_field(0),
                 _ => false,
             }
     }
@@ -1393,7 +1561,7 @@ impl Parser {
         }
         if let (Tok::Ident(name), next) = (self.peek().clone(), self.peek2().clone()) {
             if !KEYWORDS.contains(&name.as_str()) {
-                if next == Tok::Op(":") {
+                if next == Tok::Op(":") && !(self.toks[self.pos + 1].space && self.names_field(1)) {
                     self.next();
                     self.next();
                     let ty = self.type_ast()?;
@@ -1697,6 +1865,7 @@ impl Parser {
                         StrTok::Lit(s) => StrPart::Lit(s),
                         StrTok::Code(toks) => {
                             let mut p = Parser::new(toks, &self.dir);
+                            p.word = self.word.clone();
                             let e = p.expr()?;
                             p.end_of_statement()?;
                             self.templates.append(&mut p.templates);
@@ -1722,6 +1891,11 @@ impl Parser {
                 self.next();
                 let items = self.args(Some("]"))?;
                 e(Kind::Array(items.into_iter().map(|(_, e)| e).collect()))
+            }
+            Tok::Op(":") if self.names_field(0) => {
+                self.next();
+                self.next();
+                e(Kind::Str(vec![]))
             }
             Tok::Op("->") => {
                 self.next();

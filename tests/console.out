@@ -113,3 +113,6 @@ slow
 => Lap(t: 4)
 slow
 => "4 s"
+=> Pair#rules(&found: String -> Nil) -> Nil
+a
+b

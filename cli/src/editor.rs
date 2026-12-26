@@ -178,7 +178,7 @@ fn methods(prog: &Program, ty: &Ty) -> BTreeSet<String> {
     out.extend(natives(&ty.to_string()));
     if let Some(on) = check::core(ty) {
         let name = format!("core.{on}_");
-        out.extend(prog.defs.keys().filter_map(|k| k.strip_prefix(&name)).filter(|n| !n.contains('(')).map(String::from));
+        out.extend(prog.defs.keys().filter_map(|k| k.strip_prefix(&name)).filter(|n| !n.contains(['(', ' '])).map(String::from));
     }
     if !matches!(ty.elem(), Some(Ty::Array(_))) {
         out.remove("flatten");

@@ -1,0 +1,103 @@
+# A macro with only a name, and options. What an option does not ask for is not there, so it
+# does not have to fit the type of the field.
+def blank?(value: T?) -> Bool
+  if value == nil then true else "#{value}".strip.empty? end
+end
+
+interface Checked
+  macro validates(field, presence, length, most, with, message, if: condition)
+    def rules(&found: String, String -> Nil)
+      return if given?(condition) && !condition
+      text = if given?(message) then message else "is wrong" end
+      yield :field, if given?(message) then message else "is missing" end if given?(presence) && blank?(field)
+      if given?(length)
+        yield :field, "has #{field.size} of #{length}" if !length.include?(field.size)
+      end
+      if given?(most)
+        yield :field, "is more than #{most}" if field > most
+      end
+      if given?(with)
+        problem = with
+        yield :field, problem if problem
+      end
+      yield :field, text if "#{field}" == "wrong"
+    end
+  end
+
+  def rules(&found: String, String -> Nil) -> Nil
+    nil
+  end
+
+  def wrong -> [String]
+    out: [String] = []
+    self.rules { |name, text| out.push!("#{name} #{text}") }
+    out
+  end
+end
+
+struct Post
+  include Checked
+
+  title: String
+  stars: Int = 0
+  draft: Bool = false
+  note: String? = nil
+
+  validates title, presence: true, length: 3..10, with: shouting
+  validates stars, most: LIMIT + 1
+  validates note, presence: true, if: !draft, message: "goes with what is published"
+
+  def shouting -> String?
+    if title != "" && title == title.upcase then "shouts" else nil end
+  end
+end
+
+LIMIT = 4
+
+# Nothing to check.
+struct Tag
+  include Checked
+
+  name: String
+end
+
+struct Page
+  include Checked
+
+  title: String
+
+  validates title, presence: false,
+    length: 0..3
+end
+
+puts Post.new("").wrong
+puts Post.new("ABC", 6, true).wrong
+puts Post.new("hello", 5, note: "x").wrong
+puts Post.new("wrong", draft: true).wrong
+puts Tag.new("").wrong, Page.new("long").wrong, Page.new("").wrong
+
+# The same method from several uses runs all of them, also when it changes the struct.
+macro counts(thing, by)
+  thing_count: Int = 0
+
+  def count!(times: Int)
+    self.thing_count += times * if given?(by) then by else 1 end
+  end
+end
+
+struct Tally
+  counts apples
+  #=> apples_count: Int = 0
+  #=> def count!(times: Int)
+  counts pears, by: 2
+  #=> pears_count: Int = 0
+  #=> def count!(times: Int)
+  counts figs, by: 10 - 7
+  #=> figs_count: Int = 0
+  #=> def count!(times: Int)
+end
+
+tally = Tally.new
+tally.count!(2)
+tally.count!(1)
+puts tally
