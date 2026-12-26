@@ -22,11 +22,11 @@ error: line 1: division by zero
 => [2, 3]
 => ["n1", "n2"]
 error: line 1: division by zero
-=> ["changed 1", "n2"]
+=> ["other 90000"]
 => Bag#churn!(n: Int) -> Nil
 => Bag(items: ["b1", "b2"])
 error: line 5: division by zero
-=> Bag(items: ["changed 1", "b2"])
+=> Bag(items: ["other 100000"])
 => ["kept 100000"]
 => nil
 => 4

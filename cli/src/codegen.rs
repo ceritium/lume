@@ -100,7 +100,7 @@ enum OutlinedKind {
     Spawns(Vec<(Var, Task)>),
     Serve(Box<Task>),
     /// A block, its type and the places where it leaves the variables it changes.
-    Block(Box<BlockFn>, Ty, Vec<(Var, i32)>, Vec<(Var, i32)>),
+    Block(Box<BlockFn>, Ty, Vec<(Var, i32)>),
     Lambda(Box<Lambda>, Ty),
 }
 
@@ -348,7 +348,6 @@ impl<M: Module> Backend<M> {
             ctx: params[0],
             fail,
             shared: vec![],
-            before: vec![],
             block: None,
             sig: None,
             self_ptr: None,
@@ -363,6 +362,7 @@ impl<M: Module> Backend<M> {
         // The shared exit for runtime errors: return a non-zero status.
         g.b.switch_to_block(fail);
         g.share();
+        g.give_self();
         let mut rets: Vals = vec![];
         let types: Vec<Type> = g.b.func.signature.returns.iter().map(|p| p.value_type).collect();
         for (i, ty) in types.iter().enumerate() {
@@ -389,9 +389,6 @@ struct Gen<'a, 'b, M: Module> {
     fail: Block,
     /// The variables that a block changes, which the code around it reads there.
     shared: Vec<(Var, Value, i32)>,
-    /// Memory with the value from before of some variables. After an error the
-    /// caller or the console go on with it, but its arrays may have changed.
-    before: Vec<(Var, Value, i32)>,
     /// The block that the next call takes: where its variables are, and which
     /// of them it changes.
     block: Option<(Value, Vec<(Var, i32)>)>,
@@ -541,7 +538,6 @@ impl<M: Module> Gen<'_, '_, M> {
         for (i, (_, ty)) in f.sig.params.iter().enumerate() {
             if i == 0 && f.sig.bang_self {
                 self.self_ptr = Some(params[at]);
-                self.before.push((i, params[at], 0));
                 let vals = self.load_all(ty, params[at], 0);
                 self.set_var(i, &vals);
                 at += 1;
@@ -555,7 +551,6 @@ impl<M: Module> Gen<'_, '_, M> {
         }
         for (v, addr) in cells.iter().filter(|c| c.0 < f.globals).copied() {
             let p = self.int(addr as i64);
-            self.before.push((v, p, 0));
             let vals = self.load_all(&f.vars[v].ty, p, 0);
             self.set_var(v, &vals);
         }
@@ -572,20 +567,23 @@ impl<M: Module> Gen<'_, '_, M> {
             _ => &f.body,
         };
         let line = self.be.interrupt.is_some() && f.def.is_empty();
-        let vals = if line { self.console_line(body, f.globals) } else { self.expr(body) };
+        let vals = if line { self.console_line(body, f.globals, cells) } else { self.expr(body) };
         if body.ty == Ty::Never {
             self.b.ins().trap(TrapCode::unwrap_user(1));
             return;
         }
+        self.store_cells(cells.iter());
+        self.ret(&vals);
+    }
+    fn store_cells<'c>(&mut self, cells: impl Iterator<Item = &'c (Var, usize)>) {
         for (v, addr) in cells {
             let p = self.int(*addr as i64);
             let vals = self.get_var(*v);
             self.store_all(&vals, p, 0);
         }
-        self.ret(&vals);
     }
     /// The console goes on after an error, without what the line had allocated.
-    fn console_line(&mut self, body: &TExpr, globals: usize) -> Vals {
+    fn console_line(&mut self, body: &TExpr, globals: usize, cells: &[(Var, usize)]) -> Vals {
         let (state, failed) = (self.open_loop(), self.b.create_block());
         self.b.set_cold_block(failed);
         let outer = std::mem::replace(&mut self.fail, failed);
@@ -596,6 +594,7 @@ impl<M: Module> Gen<'_, '_, M> {
         self.b.switch_to_block(failed);
         let keep: Vec<Var> = effects(body, globals).1.into_iter().collect();
         self.end_turn(state, &keep, (&Ty::Nil, &[]));
+        self.store_cells(cells.iter().filter(|c| c.0 < globals));
         self.b.ins().jump(outer, &[]);
         self.b.switch_to_block(ok);
         vals
@@ -656,9 +655,6 @@ impl<M: Module> Gen<'_, '_, M> {
         let mut roots = vec![(acc.0.clone(), Loc::Vars(acc.1.to_vec()))];
         for v in keep {
             let ty = self.infos[*v].ty.clone();
-            for (_, p, off) in self.before.iter().filter(|b| b.0 == *v) {
-                roots.push((ty.clone(), Loc::Mem(*p, *off)));
-            }
             roots.push((ty, Loc::Vars(self.var(*v))));
         }
         let slots: usize = roots.iter().map(|r| r.0.slots()).sum();
@@ -687,10 +683,7 @@ impl<M: Module> Gen<'_, '_, M> {
         if let Some(s) = self.region {
             self.close_region(s);
         }
-        if let Some(p) = self.self_ptr {
-            let me = self.get_var(0);
-            self.store_all(&me, p, 0);
-        }
+        self.give_self();
         let ok = self.int(0);
         if let Some(p) = self.out_ptr {
             self.store_all(vals, p, 0);
@@ -699,6 +692,13 @@ impl<M: Module> Gen<'_, '_, M> {
             let mut rets = vals.to_vec();
             rets.push(ok);
             self.b.ins().return_(&rets);
+        }
+    }
+    /// What a method changed in `self`, also when it fails.
+    fn give_self(&mut self) {
+        if let Some(p) = self.self_ptr {
+            let me = self.get_var(0);
+            self.store_all(&me, p, 0);
         }
     }
     fn share(&mut self) {
@@ -712,7 +712,7 @@ impl<M: Module> Gen<'_, '_, M> {
     fn make_block(&mut self, e: &TExpr) -> Vals {
         let TKind::Block(f) = &e.kind else { unreachable!() };
         let uses = uses(e);
-        let (mut vals, mut types, mut changes, mut before): (Vals, Vec<Ty>, _, _) = (vec![], vec![], vec![], vec![]);
+        let (mut vals, mut types, mut changes): (Vals, Vec<Ty>, _) = (vec![], vec![], vec![]);
         for (v, changed) in &uses {
             let ty = &self.infos[*v].ty;
             if *changed {
@@ -723,14 +723,6 @@ impl<M: Module> Gen<'_, '_, M> {
             types.push(if points { ty.clone() } else { Ty::Tuple(vec![(None, Ty::Int); ty.slots()]) });
             vals.extend(self.get_var(*v));
         }
-        for (v, p, off) in self.before.clone() {
-            if uses.get(&v) == Some(&true) {
-                let ty = &self.infos[v].ty;
-                before.push((v, 8 * vals.len() as i32));
-                types.push(ty.clone());
-                vals.extend(self.load_all(ty, p, off));
-            }
-        }
         let env = self.slot(8 * vals.len() as u32);
         self.store_all(&vals, env, 0);
         self.be.counter += 1;
@@ -738,7 +730,7 @@ impl<M: Module> Gen<'_, '_, M> {
         let sig = self.be.block_signature(&e.ty);
         let id = self.be.module.declare_function(&name, Linkage::Local, &sig).unwrap();
         self.block = Some((env, changes.clone()));
-        let kind = OutlinedKind::Block(f.clone(), e.ty.clone(), changes, before);
+        let kind = OutlinedKind::Block(f.clone(), e.ty.clone(), changes);
         self.be.pending.push(Outlined { id, vars: self.infos.to_vec(), captures: uses.into_keys().collect(), kind });
         let f = self.be.module.declare_func_in_func(id, self.b.func);
         vec![self.b.ins().func_addr(PTR, f), env, self.str_lit(&layout(&types))]
@@ -787,9 +779,8 @@ impl<M: Module> Gen<'_, '_, M> {
             off += 8 * vals.len() as i32;
             self.set_var(*v, &vals);
         }
-        if let OutlinedKind::Block(f, ty, changes, before) = &o.kind {
+        if let OutlinedKind::Block(f, ty, changes) = &o.kind {
             self.shared = changes.iter().map(|(v, off)| (*v, env, *off)).collect();
-            self.before = before.iter().map(|(v, off)| (*v, env, *off)).collect();
             return self.code(ty, &f.params, &f.body, &params);
         }
         if let OutlinedKind::Lambda(l, ty) = &o.kind {
@@ -1343,6 +1334,10 @@ impl<M: Module> Gen<'_, '_, M> {
         self.bool(v)
     }
     fn call(&mut self, name: &str, args: Vals) -> Vals {
+        self.call_on(None, name, args)
+    }
+    /// `me` is where the `self` that the method changes is, and where it leaves the new one.
+    fn call_on(&mut self, me: Option<(&Loc, &Ty, Value)>, name: &str, args: Vals) -> Vals {
         let block = self.block.take();
         let (callee, sig) = self.be.funcs[name].clone();
         let mut all = vec![self.ctx];
@@ -1377,6 +1372,10 @@ impl<M: Module> Gen<'_, '_, M> {
                 let vals = self.load_all(&self.infos[v].ty, env, off);
                 self.set_var(v, &vals);
             }
+        }
+        if let Some((loc, ty, from)) = me {
+            let vals = self.load_all(ty, from, 0);
+            self.write(loc, &vals);
         }
         self.check_call(name, status);
         match out {
@@ -1782,18 +1781,11 @@ impl<M: Module> Gen<'_, '_, M> {
                 let loc = self.place(p);
                 args.extend(block.map(|b| self.make_block(b)).unwrap_or_default());
                 let me = self.read(&loc, &p.ty);
-                // After an error the method may have changed its lists, with the number that it got.
-                if let Some(at) = number(&p.ty) {
-                    self.renew(&loc, at);
-                }
                 let tmp = self.slot(8 * me.len() as u32);
                 self.store_all(&me, tmp, 0);
                 let mut all = vec![tmp];
                 all.extend(args);
-                let r = self.call(name, all);
-                let me = self.load_all(&p.ty, tmp, 0);
-                self.write(&loc, &me);
-                r
+                self.call_on(Some((&loc, &p.ty, tmp)), name, all)
             }
             TKind::Push(p, a) => {
                 let vals = self.expr(a);

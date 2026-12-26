@@ -95,6 +95,8 @@ it was not possible: division by zero
 it was not possible: a negative number of people
 ```
 
+What the code changed before the error stays changed, also in the `self` of a method that failed halfway.
+
 In a command, `abort` ends the program with a message for whoever runs it and the status 1, and `exit(3)` with the status that you say. Nothing catches them, except for `lume test`, where they are errors like any other.
 
 ```lume

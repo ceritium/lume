@@ -1,0 +1,73 @@
+# What a method changed before it failed stays changed, all of it, as in Ruby.
+struct Cart
+  names: [String]
+  note: String?
+  count: Int
+
+  memo def label -> String
+    "#{names.join("+")}/#{count}"
+  end
+
+  def add!(name: String)
+    self.count += 1
+    self.note = "last " + name
+    names.push!(name + "!")
+    raise "too many" if names.size > 2
+    self.note = nil
+  end
+end
+
+struct Shop
+  carts: [Cart]
+  main: Cart
+  open: Int?
+
+  def fill!
+    self.open = 5
+    main.add!("x")
+    carts[0].add!("y")
+    carts[-1].add!("z")
+    main.add!("never")
+  end
+
+  def try! -> String
+    begin
+      fill!
+      "fine"
+    rescue => e
+      "#{e}: #{open || 0}, #{main.label}, #{carts.map(&.label)}"
+    end
+  end
+end
+
+cart = Cart.new(["a"], "none", 1)
+puts cart.label
+cart.add!("b")
+puts cart, cart.label
+begin
+  cart.add!("c")
+rescue => e
+  puts e
+end
+puts cart, cart.label
+
+shop = Shop.new([Cart.new([], nil, 0), Cart.new(["p", "q"], nil, 2)], Cart.new([], nil, 0), nil)
+puts shop.try!
+puts shop, shop.open || 0
+
+# Through a block, and in the turn of a loop that has more after it.
+def each_name(&block: String -> Nil)
+  ["d" + "1", "d" + "2"].each { |n| yield n }
+end
+
+total = Cart.new([], nil, 0)
+3.times do |i|
+  begin
+    each_name { |n| total.add!(n + i.to_s) }
+  rescue => e
+    total.names.pop!
+    total.count -= 1
+    puts "#{e} #{total.note || "-"} #{total.label}"
+  end
+end
+puts total
