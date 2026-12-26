@@ -4,7 +4,7 @@
 //! Who starts some tasks runs them too, so they end even if no other thread helps.
 //! Recursive programs start many small ones: a thread keeps those for itself until a
 //! core is free, or until it has to wait.
-use crate::{Chunk, Ctx, Failure};
+use crate::{Ctx, Failure, Given};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -28,7 +28,7 @@ struct Group {
     next: i64,
     left: i64,
     keep: bool,
-    kept: Vec<(Vec<Chunk>, usize)>,
+    kept: Vec<Given>,
     failed: Option<Option<Failure>>,
     /// Those that the caller is in.
     transactions: Vec<crate::sql::Transaction>,
@@ -85,7 +85,7 @@ impl Group {
             self.left -= self.pieces - self.next;
             self.next = self.pieces;
         } else if self.keep {
-            self.kept.push((std::mem::take(&mut ctx.chunks), ctx.ptr));
+            self.kept.push(ctx.give());
         }
     }
 }
@@ -213,7 +213,7 @@ pub(crate) fn parallel(ctx: &mut Ctx, n: i64, task: Task, env: *const u64, singl
         ctx.error = error;
         return 1;
     }
-    group.kept.into_iter().for_each(|(chunks, ptr)| ctx.adopt(chunks, ptr));
+    group.kept.into_iter().for_each(|k| ctx.adopt(k));
     0
 }
 

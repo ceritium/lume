@@ -13,9 +13,9 @@ use std::collections::HashMap;
 type Vals = Vec<Value>;
 const PTR: Type = I64;
 /// Size of the arena position that `rt_mark` saves.
-const MARK_BYTES: u32 = 16;
+const MARK_BYTES: u32 = 32;
 /// Size of `Loop` in the runtime. Its last field is the limit.
-const LOOP_BYTES: u32 = 80;
+const LOOP_BYTES: u32 = 96;
 
 /// name, parameters, results
 const RUNTIME: &[(&str, &[Type], &[Type])] = &[
@@ -25,6 +25,9 @@ const RUNTIME: &[(&str, &[Type], &[Type])] = &[
     ("rt_evacuate", &[PTR, PTR, PTR, PTR], &[]),
     ("rt_harvest", &[PTR, PTR, PTR, PTR], &[]),
     ("rt_copy", &[PTR, PTR, PTR], &[]),
+    ("rt_memo_id", &[PTR], &[I64]),
+    ("rt_memo", &[PTR, I64, I64], &[PTR]),
+    ("rt_memo_keep", &[PTR, I64, I64, PTR, I64, PTR], &[PTR]),
     ("rt_buf_value", &[PTR, PTR, PTR, I64], &[]),
     ("rt_equal", &[PTR, PTR, PTR], &[I64]),
     ("rt_alloc", &[PTR, I64], &[PTR]),
@@ -148,6 +151,7 @@ fn layout<'a>(types: impl IntoIterator<Item = &'a Ty>) -> String {
             }
             Ty::Block(..) => ".&.".into(),
             Ty::Fn(..) => "x".into(),
+            Ty::Memo => "m".into(),
             Ty::Str | Ty::Bytes => "s".into(),
             Ty::Array(_) | Ty::Hash(..) => list(ty, defs),
             Ty::Opt(t) => format!(".{}", one(t, defs)),
@@ -195,6 +199,7 @@ fn describe(ty: &Ty) -> String {
             Ty::Str => "s".into(),
             Ty::Bytes => "y".into(),
             Ty::Range => "r".into(),
+            Ty::Memo => "m".into(),
             Ty::Fn(..) => format!("x{ty};"),
             Ty::Opt(t) => format!("?{}", one(t, defs)),
             Ty::Array(t) => format!("[{}", one(t, defs)),
@@ -1023,7 +1028,8 @@ impl<M: Module> Gen<'_, '_, M> {
         }
         let mut at = at.into_iter();
         let mut loc = Loc::Vars(self.var(p.root));
-        for s in &p.steps {
+        for (i, s) in p.steps.iter().enumerate() {
+            p.memos.iter().filter(|m| m.0 == i).for_each(|m| self.renew(&loc, m.1));
             loc = match (s, loc) {
                 (Step::Field(o), Loc::Vars(v)) => Loc::Vars(v[*o..].to_vec()),
                 (Step::Field(o), Loc::Mem(p, off)) => Loc::Mem(p, off + 8 * *o as i32),
@@ -1035,6 +1041,14 @@ impl<M: Module> Gen<'_, '_, M> {
             };
         }
         loc
+    }
+    /// Another number for the struct at `loc`, which is going to change.
+    fn renew(&mut self, loc: &Loc, at: usize) {
+        let id = self.rt_ctx("rt_memo_id", &[]).unwrap();
+        match loc {
+            Loc::Vars(v) => self.b.def_var(v[at], id),
+            Loc::Mem(p, off) => self.store(id, *p, off + 8 * at as i32),
+        }
     }
     fn read(&mut self, loc: &Loc, ty: &Ty) -> Vals {
         match loc {
@@ -1083,7 +1097,10 @@ impl<M: Module> Gen<'_, '_, M> {
             Ty::Tuple(items) | Ty::Struct(_, items) => {
                 let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{}(", n.base().rsplit('.').next().unwrap()), ")") } else { ("{".into(), "}") };
                 let mut at = 0;
-                for (i, (n, t)) in items.iter().enumerate() {
+                if own_fields(items).is_empty() {
+                    self.text(&open);
+                }
+                for (i, (n, t)) in own_fields(items).iter().enumerate() {
                     let sep = if i == 0 { open.as_str() } else { ", " };
                     let name = n.as_ref().map_or(String::new(), |n| format!("{n}: "));
                     self.text(&format!("{sep}{name}"));
@@ -1158,7 +1175,7 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.b.switch_to_block(end);
             }
             Ty::Fn(..) => self.text(&ty.to_string()),
-            Ty::Nil | Ty::Null | Ty::Never | Ty::Block(..) | Ty::Var(_) => {}
+            Ty::Nil | Ty::Null | Ty::Never | Ty::Block(..) | Ty::Var(_) | Ty::Memo => {}
         }
     }
 
@@ -1226,6 +1243,7 @@ impl<M: Module> Gen<'_, '_, M> {
     /// Are two values equal, with everything inside of them?
     fn same(&mut self, ty: &Ty, x: &[Value], y: &[Value]) -> Value {
         let v = match ty {
+            Ty::Memo => return self.int(1),
             Ty::Int | Ty::Bool => self.b.ins().icmp(IntCC::Equal, x[0], y[0]),
             Ty::Float => self.b.ins().fcmp(FloatCC::Equal, x[0], y[0]),
             Ty::Str | Ty::Bytes => return self.rt("rt_str_eq", &[x[0], y[0]]).unwrap(),
@@ -1682,6 +1700,27 @@ impl<M: Module> Gen<'_, '_, M> {
                 self.line = e.line;
                 self.call(name, args)
             }
+            TKind::NewMemo => vec![self.rt_ctx("rt_memo_id", &[]).unwrap()],
+            TKind::Memo(key, call) => {
+                let TKind::Call(name, args) = &call.kind else { unreachable!() };
+                let me = self.all(args);
+                self.line = e.line;
+                let (id, key) = (*me.last().unwrap(), self.int(*key as i64));
+                let found = self.rt_ctx("rt_memo", &[id, key]).unwrap();
+                self.choose(
+                    found,
+                    &types_of(&e.ty),
+                    |g| g.load_all(&e.ty, found, 0),
+                    |g| {
+                        let vals = g.call(name, me);
+                        let p = g.slot(8 * vals.len() as u32);
+                        g.store_all(&vals, p, 0);
+                        let (slots, layout) = (g.int(vals.len() as i64), g.str_lit(&layout([&e.ty])));
+                        let kept = g.rt_ctx("rt_memo_keep", &[id, key, p, slots, layout]).unwrap();
+                        g.load_all(&e.ty, kept, 0)
+                    },
+                )
+            }
             TKind::Block(_) => self.make_block(e),
             TKind::Yield(v, args) => {
                 let args = self.all(args);
@@ -1709,6 +1748,10 @@ impl<M: Module> Gen<'_, '_, M> {
                 let loc = self.place(p);
                 args.extend(block.map(|b| self.make_block(b)).unwrap_or_default());
                 let me = self.read(&loc, &p.ty);
+                // After an error the method may have changed its lists, with the number that it got.
+                if let Some(at) = number(&p.ty) {
+                    self.renew(&loc, at);
+                }
                 let tmp = self.slot(8 * me.len() as u32);
                 self.store_all(&me, tmp, 0);
                 let mut all = vec![tmp];

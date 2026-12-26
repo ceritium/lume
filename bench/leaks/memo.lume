@@ -1,0 +1,55 @@
+# The results of memo methods go away with their struct, or when it changes.
+struct Tag
+  name: String
+
+  memo def loud -> String
+    name.upcase
+  end
+end
+
+struct Cart
+  n: Int
+  tags: [Tag] = []
+
+  memo def double -> Int
+    n * 2
+  end
+
+  memo def names -> [String]
+    tags.map(&.loud)
+  end
+
+  memo def first -> Tag?
+    tags.first
+  end
+end
+
+def twice(c: Cart) -> Int
+  c.double + c.double
+end
+
+older = Cart.new(1, [Tag.new("old")])
+changes = Cart.new(1, [Tag.new("a"), Tag.new("b")])
+last = Cart.new(0)
+names = older.names
+total = 0
+i = 0
+while i < 200_000
+  # Nothing of it stays.
+  total += twice(Cart.new(i)) + older.double
+  # Another number in each turn.
+  changes.n += 1
+  changes.tags[0].name = "a#{i % 10}"
+  total += changes.names[0].size + changes.double
+  # What stays is the last one, with its results.
+  last = Cart.new(i, [Tag.new("last #{i}")])
+  if last.first
+    total += last.first.loud.size
+  end
+  names = last.names if i % 3 == 0
+  total += older.names[0].size + last.names[0].size
+  i += 1
+end
+puts total
+puts names
+puts last.names, last.first&.loud || "", older.names

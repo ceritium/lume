@@ -3,7 +3,7 @@
   const home = new URL(".", document.currentScript.src).href;
   // Examples that need files or a database, which a page does not have.
   const local = /\bFile\.|^import (net|sql)$/m;
-  const words = "def end struct enum interface macro include if elsif else unless then case when while do begin rescue return next break yield spawn parallel require import raise puts test assert self true false nil".split(" ");
+  const words = "def end struct enum interface macro memo include if elsif else unless then case when while do begin rescue return next break yield spawn parallel require import raise puts test assert self true false nil".split(" ");
   const parts = /(#(?!\{)[^\n]*)|(<<~([A-Z]+)[\s\S]*?\n\s*\3\b|"(?:\\.|#\{[^}]*\}|[^"\\])*")|\b(0x[\da-fA-F_]+|0b[01_]+|\d[\d_]*(?:\.\d+)?)\b|\b([A-Z]\w*)|([a-z_]\w*[?!]?)/g;
   const add = (box, text, name) => {
     if (!name) return box.append(text);
@@ -195,7 +195,7 @@
       } else if (e.key === "Enter") {
         e.preventDefault();
         const line = input.value.slice(0, input.selectionStart).split("\n").pop();
-        const opens = /^\s*(def|struct|enum|interface|macro|if|unless|while|case|begin|else|elsif|when)\b|\bdo(\s*\|[^|]*\|)?\s*$/.test(line) && !/\bend\s*$|\bthen\b/.test(line);
+        const opens = /^\s*(memo def|def|struct|enum|interface|macro|if|unless|while|case|begin|else|elsif|when)\b|\bdo(\s*\|[^|]*\|)?\s*$/.test(line) && !/\bend\s*$|\bthen\b/.test(line);
         insert("\n" + line.match(/^ */)[0] + (opens ? "  " : ""));
       } else if (e.key === "Escape") {
         // So that the keyboard can leave: Tab writes spaces.

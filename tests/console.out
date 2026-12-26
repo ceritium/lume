@@ -103,3 +103,13 @@ error: line 3: unknown macro 'marked': a field needs its type, as in tag: Int
 => Loud#shout() -> String
 => Post4#shout() -> String
 => "louder"
+=> Lap#slow() -> String
+=> Lap(t: 3)
+slow
+=> ["3 s", "3 s"]
+=> ["3 s", "3 s"]
+slow
+=> "3 s"
+=> Lap(t: 4)
+slow
+=> "4 s"

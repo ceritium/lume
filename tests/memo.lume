@@ -1,0 +1,234 @@
+import json
+
+interface Named
+  def name -> String
+
+  memo def shout -> String
+    puts "shout #{name}"
+    name.upcase
+  end
+end
+
+struct Item
+  price: Int
+
+  memo def double -> Int
+    puts "double #{price}"
+    price * 2
+  end
+end
+
+struct Cart
+  include Named
+
+  name: String
+  items: [Item]
+  tags: {String => String} = {}
+
+  memo def total -> Int
+    puts "total of #{name}"
+    items.sum { |i| i.price }
+  end
+
+  memo def first_name -> String?
+    puts "first name"
+    return nil if name.empty?
+    name.split(" ")[0]
+  end
+
+  # Uses another one.
+  memo def summary -> [String]
+    [shout, "#{total}", first_name || "nobody"]
+  end
+
+  # Without text of its own, for tasks that run at the same time.
+  memo def words -> [String]
+    name.split(" ")
+  end
+
+  memo def initial -> String?
+    if name.empty? then nil else name[0..0] end
+  end
+
+  memo def broken -> Int
+    puts "broken"
+    raise "no items" if items.empty?
+    1
+  end
+
+  def add!(price: Int)
+    self.items.push!(Item.new(price))
+  end
+
+  def add_and_fail!(price: Int)
+    puts total
+    self.items.push!(Item.new(price))
+    raise "too late"
+  end
+
+  def greeting -> String
+    # A memo method of itself is not nil after asking.
+    if first_name then "Hi #{first_name.upcase}" else "Hi" end
+  end
+end
+
+struct Shop
+  cart: Cart
+  carts: [Cart] = []
+
+  memo def all -> Int
+    puts "all"
+    cart.total + carts.sum { |c| c.total }
+  end
+end
+
+cart = Cart.new(name: "ana maria", items: [Item.new(3), Item.new(4)])
+puts cart.total
+puts cart.total
+# A copy has the same result, until one of them changes.
+copy = cart
+puts copy.total
+copy.add!(10)
+puts copy.total
+puts cart.total
+copy.items[0].price = 100
+puts copy.total
+copy.tags["a"] = "b"
+puts copy.total
+copy.tags.delete!("a")
+puts copy.total
+puts copy.items.pop!
+puts copy.total
+
+# The compiler knows that they are not nil.
+if cart.first_name
+  puts cart.first_name.upcase
+end
+puts cart.first_name.upcase if cart.first_name != nil
+puts cart.greeting
+
+# Nobody can change what is kept.
+words = cart.summary
+words.push!("more")
+puts words
+puts cart.summary
+puts cart.shout
+
+# The number of each one is not a field.
+puts cart
+puts cart == Cart.new(name: "ana maria", items: [Item.new(3), Item.new(4)])
+puts [cart] == [cart]
+puts Item.fields.keys
+puts Item.new(3).to_json
+puts Item.new(3).to_row
+read = Item.from_json("{\"price\": 21}")
+puts read.double
+puts read.double
+row = Item.from_row({"price" => "5"})
+puts row.double
+puts row.double
+rows = [Item].from_rows([{"price" => "6"}, {"price" => "7"}])
+puts rows.map(&.double)
+puts rows.map(&.double)
+
+# An error is not a result, and a method that fails can have changed something.
+2.times do
+  begin
+    puts Cart.new(name: "", items: []).broken
+  rescue => e
+    puts e
+  end
+end
+begin
+  cart.add_and_fail!(50)
+rescue => e
+  puts e
+end
+puts cart.items.size
+puts cart.total
+
+# What is inside of another.
+shop = Shop.new(cart: cart, carts: [cart, copy])
+puts shop.all
+puts shop.all
+shop.cart.items[0].price = 1
+puts shop.all
+shop.carts[1].name = "eva"
+puts shop.all
+shop.carts[1].add!(5)
+puts shop.all
+
+# Each task computes its own, and what it gives still works outside.
+lists = [1, 2, 3].par_map do |i|
+  c = Cart.new(name: "x#{i}", items: [])
+  c.first_name || ""
+end
+puts lists.size
+
+# Loops free their garbage, but not what is kept.
+quiet = Cart.new(name: "leo", items: [])
+size = 0
+i = 0
+while i < 20_000
+  size += quiet.summary[0].size
+  size += "#{i} and #{quiet.shout}".size
+  i += 1
+end
+puts size
+
+# In a task it asks again, and nothing is shared.
+if quiet.initial
+  sizes = [1, 2].par_map { |i| if quiet.initial then quiet.initial.size + i else 0 end }
+  puts sizes
+end
+puts [1].par_map { |i| quiet.summary }
+together = [1, 2, 3].par_map { |i| quiet.words }
+together[0].push!("mine")
+puts together
+
+struct Box[T]
+  items: [T]
+
+  memo def top -> T?
+    puts "top"
+    items.first
+  end
+end
+
+box = Box.new([1.5])
+puts box.top || 0.0
+puts box.top || 0.0
+puts Box.new(["a"]).top || ""
+
+struct Node
+  name: String
+  children: [Node] = []
+
+  memo def deep -> Int
+    1 + children.sum { |n| n.deep }
+  end
+end
+
+tree = Node.new("a", [Node.new("b"), Node.new("c", [Node.new("d")])])
+puts tree.deep
+puts Node.from_json(tree.to_json) == tree
+puts Node.from_json(tree.to_json).deep
+
+macro counted(row: Row)
+  rows: [Row] = []
+
+  memo def row_count -> Int
+    puts "counting"
+    rows.size
+  end
+end
+
+struct Purse
+  counted coin: Item
+  #=> rows: [Item] = []
+  #=> memo def coin_count -> Int
+end
+
+purse = Purse.new
+puts purse.coin_count
+puts purse.coin_count

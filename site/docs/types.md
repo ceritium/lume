@@ -53,6 +53,42 @@ true
 
 Two orders with the same fields are equal.
 
+## Methods that keep their result
+
+With `memo`, a method without parameters runs once for each value, and the next times it gives the same result.
+
+```lume
+struct Cart
+  prices: [Int]
+
+  memo def total -> Int
+    puts "adding"
+    prices.sum
+  end
+end
+
+cart = Cart.new([3, 4])
+puts cart.total
+puts cart.total
+cart.prices.push!(5)
+puts cart.total
+```
+
+```output
+adding
+7
+7
+adding
+12
+```
+
+- It runs again when a field changes, also if the change is inside of a list. A copy has the same result until one of the two changes.
+- The compiler knows that the result stays, so `if user.team` lets the code inside use `user.team`. With any other method you have to put what it gives in a variable.
+- What it reads outside of its fields, such as a database, can change without it noticing.
+- The result goes away with its struct: long loops free those of the values that they no longer use.
+- Each task has its own results, and an error is not one.
+- The result is not a field: `==`, `to_json` and `puts` do not see it.
+
 ## Why there are no classes
 
 An object of a class is something shared: whoever has it can change it for the others. A struct is not, and that gives:

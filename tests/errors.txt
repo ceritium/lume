@@ -315,3 +315,14 @@ struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef
 struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nk = "a"\nif p.h[k]\nk = "b"\nputs p.h[k].size\nend~line 15: this String? may be nil
 struct P\nt: String?\nh: {String => String} = {}\ndef z!\nself.t = nil\nend\ndef m -> String?\nt\nend\nend\np = P.new("a")\nq = {p, p}\nif q[0].t\nq = {P.new(nil), p}\nputs q[0].t.size\nend~line 15: this String? may be nil
 struct S\nt: String?\ndef z! -> Int\nif t\nself.t = nil\nreturn t.size\nend\n0\nend\nend\nputs 1\ns = S.new("a")\nputs s.z!~line 6: this String? may be nil
+struct C\nn: String?\nl: [Int] = []\nmemo def got -> String?\nn\nend\nend\nc = C.new("a")\nif c.got\nputs [1].par_map { |i| c.got.size }\nend~'got' runs again in each task
+struct C\nn: String?\nl: [Int] = []\nmemo def got -> String?\nn\nend\nend\nc = C.new("a")\nif c.got\nf = -> { c.got.size }\nend~'got' runs again in each task
+struct C\nn: String?\nl: [Int] = []\nmemo def got -> String?\nn\nend\nend\nc = C.new("a")\nif c.got\nc.l.push!(3)\nputs c.got.size\nend~line 11: this String? may be nil
+struct D\nmemo def x(a: Int) -> Int\na\nend\nend~'x' is memo, so it cannot take parameters
+struct D\nmemo def x\n1\nend\nend~'x' is memo, so it needs the type that it returns
+struct D\nmemo def self.x -> Int\n1\nend\nend~'x' is memo, so it cannot be a method of the type
+struct D\nmemo def x! -> Int\n1\nend\nend~'x!' is memo, so it cannot change self
+memo def x -> Int\n1\nend~only the methods of a struct
+enum E\nA\nmemo def x -> Int\n1\nend\nend~only the methods of a struct
+interface I\nmemo def x -> Int\n1\nend\nend\nenum E\ninclude I\nA\nend~E is an enum, so it cannot have 'x', which is memo
+interface I\nmemo def x -> Int\ndef y -> Int\nend~a memo method needs a body

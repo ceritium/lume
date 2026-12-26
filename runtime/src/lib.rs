@@ -28,6 +28,7 @@ mod hash;
 #[cfg(not(target_family = "wasm"))]
 mod http;
 mod json;
+mod memo;
 #[cfg(not(target_family = "wasm"))]
 mod multipart;
 mod sql;
@@ -45,6 +46,7 @@ use absent::*;
 #[cfg(not(target_family = "wasm"))]
 pub use http::*;
 pub use json::*;
+pub use memo::*;
 pub use shape::*;
 pub use natives::*;
 
@@ -55,6 +57,12 @@ type Pad = [u32; 2 - size_of::<usize>() / 4];
 const PAD: Pad = [0; 2 - size_of::<usize>() / 4];
 const STACK_MARGIN: usize = 256 * 1024;
 
+/// What a task that ends leaves for its results.
+struct Given {
+    chunks: Vec<Chunk>,
+    ptr: usize,
+    ids: memo::Ids,
+}
 struct Chunk {
     base: *mut u8,
     size: usize,
@@ -109,6 +117,8 @@ pub struct Ctx {
     /// The line of the last error that was rescued.
     rescued: i64,
     transactions: Vec<sql::Transaction>,
+    ids: memo::Ids,
+    memo: memo::Memo,
 }
 pub struct Failure {
     line: i64,
@@ -200,6 +210,8 @@ impl Ctx {
             error: None,
             rescued: 0,
             transactions: vec![],
+            ids: Default::default(),
+            memo: Default::default(),
         }
     }
     #[inline]
@@ -261,13 +273,17 @@ impl Ctx {
         self.end = self.chunks.last().map_or(0, |c| c.range().end);
     }
     /// Takes ownership of memory that a finished child task handed over.
-    fn adopt(&mut self, chunks: Vec<Chunk>, ptr: usize) {
+    fn adopt(&mut self, Given { chunks, ptr, ids }: Given) {
+        self.ids.adopt(ids);
         if let Some(last) = chunks.last() {
             self.end = last.base as usize + last.size;
             self.ptr = ptr;
             self.bytes += chunks.iter().map(|c| c.size).sum::<usize>();
             self.chunks.extend(chunks);
         }
+    }
+    fn give(&mut self) -> Given {
+        Given { chunks: std::mem::take(&mut self.chunks), ptr: self.ptr, ids: std::mem::take(&mut self.ids) }
     }
     pub fn arena_bytes(&self) -> usize {
         self.bytes
@@ -297,13 +313,20 @@ impl Array {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn rt_mark(ctx: &mut Ctx, out: *mut (usize, usize)) {
-    *out = ctx.mark();
+/// Where a region starts.
+#[repr(C)]
+pub struct Mark {
+    arena: (usize, usize),
+    id: u64,
+    kept: usize,
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_reset(ctx: &mut Ctx, mark: *const (usize, usize)) {
-    ctx.reset(*mark);
+pub unsafe extern "C" fn rt_mark(ctx: &mut Ctx, out: *mut Mark) {
+    out.write(Mark { arena: ctx.mark(), id: ctx.ids.mark(), kept: ctx.memo.order.len() });
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_reset(ctx: &mut Ctx, mark: &Mark) {
+    ctx.reset_memo(mark.arena, mark.id, mark.kept);
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_alloc(ctx: &mut Ctx, bytes: usize) -> *mut u8 {
@@ -595,10 +618,10 @@ pub fn in_turns(ctx: &mut Ctx, n: i64, single: bool, keep: bool, mut task: impl 
             return 1;
         }
         if keep {
-            kept.push((std::mem::take(&mut child.chunks), child.ptr));
+            kept.push(child.give());
         }
     }
-    kept.into_iter().for_each(|(chunks, ptr)| ctx.adopt(chunks, ptr));
+    kept.into_iter().for_each(|k| ctx.adopt(k));
     0
 }
 
