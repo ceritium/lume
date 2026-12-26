@@ -1,0 +1,9 @@
+r = 3..5
+puts r.first, r.last, r.include?(5), r.include?(2)
+puts (3...5).last, (3...5).include?(5), (5..4).first, (9..1).include?(3)
+
+def inside?(r: Range, n: Int) -> Bool
+  r.include?(n)
+end
+
+puts inside?(1..9, 9), (1..2).map { |i| (0..i).include?(2) }

@@ -103,7 +103,7 @@ pub fn added(src: &str, file: &Path, whole: bool) -> Result<Vec<(String, Vec<Str
                 let known = prog.structs.contains_key(&key) || prog.interfaces.contains_key(&key) || prog.constants.contains_key(&key) || prog.defs.contains_key(&key);
                 alias.filter(|_| known && !own).map(|a| format!("{a}.{name}"))
             };
-            let mut lines = m.show(u, &s.name, whole, &full);
+            let mut lines = m.show(u, src, &s.name, whole, &full);
             // What the struct has of its own is not added.
             let own = |name: &str| s.fields.iter().any(|f| f.0 == name) || parsed.defs.iter().any(|d| d.owner.as_ref() == Some(&s.name) && d.name == name);
             let name = |l: &String| {
@@ -111,14 +111,17 @@ pub fn added(src: &str, file: &Path, whole: bool) -> Result<Vec<(String, Vec<Str
                 l[..l.find(|c: char| !(c.is_alphanumeric() || "_?!".contains(c))).unwrap_or(l.len())].to_string()
             };
             if whole {
-                let skipped: Vec<String> = m.show(u, &s.name, false, &full).iter().map(name).filter(|n| own(n)).collect();
+                let skipped: Vec<String> = m.show(u, src, &s.name, false, &full).iter().map(name).filter(|n| own(n)).collect();
                 if !skipped.is_empty() {
                     lines.insert(0, format!("# {} has its own {}", s.name, skipped.join(", ")));
                 }
             } else {
-                lines.retain(|l| !own(&name(l)));
+                // Nor what its interfaces have, which this only writes in another way.
+                let chain = prog.chain(s.includes.iter().map(|i| prog.full(&i.name, i.line)).collect());
+                let known = |name: &str| chain.iter().any(|i| prog.defs.contains_key(&format!("{i}#{name}")));
+                lines.retain(|l| !own(&name(l)) && !known(&name(l)));
             }
-            out.push((format!("{} {}: {}", u.name, u.word, u.ty), lines));
+            out.push((u.show(), lines));
         }
     }
     Ok(out)
@@ -161,7 +164,7 @@ fn meaning(f: &File) -> String {
     let requires: Vec<_> = f.requires.iter().map(|r| &r.1).collect();
     let texts: Vec<_> = f.texts.iter().map(|t| (&t.1, &t.2)).collect();
     let interfaces: Vec<_> = f.interfaces.iter().map(|i| &i.1).collect();
-    let macros: Vec<_> = f.macros.iter().map(|m| (&m.of, &m.name, &m.word, &m.ty, &m.members)).collect();
+    let macros: Vec<_> = f.macros.iter().map(|m| (&m.of, &m.name, &m.word, &m.ty, &m.options, &m.members)).collect();
     let all = format!("{:?} {:?} {:?} {:?} {:?} {requires:?} {texts:?} {interfaces:?} {macros:?} {:?} {:?}", f.constants, f.structs, f.defs, f.main, f.imports, f.records, f.parents);
     let mut parts = all.split("line: ");
     let mut out = parts.next().unwrap_or("").to_string();
@@ -219,6 +222,17 @@ fn items(src: &str) -> Res<Vec<Item>> {
             heredoc = Some((out.len(), name.into()));
         }
         let text = if text.starts_with('"') { string(&text) } else { text };
+        // `:field`, the name of a field in a macro, is one word.
+        let own = |p: &Item, before: Option<&Item>| p.is(":") && (p.space || p.breaks > 0 || before.is_none_or(|b| b.any(&["(", "[", "{", ","])));
+        if let ([.., p], Tok::Ident(_), false, 0) = (&out[..], &t.tok, t.space, breaks) {
+            if own(p, out.len().checked_sub(2).map(|i| &out[i])) {
+                let p = out.last_mut().unwrap();
+                p.text += &text;
+                p.tok = Tok::Str(vec![]);
+                (at, breaks) = (t.end, 0);
+                continue;
+            }
+        }
         out.push(Item { text, tok: t.tok, breaks, space: t.space, comment: false, body: None, pair: None });
         (at, breaks) = (t.end, 0);
     }
@@ -297,8 +311,9 @@ fn pairs(items: &mut [Item]) -> (Vec<(usize, Pair)>, usize) {
     let mut ends = 0;
     for i in 0..items.len() {
         let before = previous(items, i);
+        let label = matches!(items[i].tok, Tok::Ident(_)) && items.get(i + 1).is_some_and(|n| n.is(":") && !n.space && n.breaks == 0);
         // `x.end` and `end: 3` are names.
-        if items[i].comment || before.is_some_and(|p| items[p].is(".")) {
+        if items[i].comment || label || before.is_some_and(|p| items[p].is(".")) {
             continue;
         }
         let kind = match &items[i].tok {

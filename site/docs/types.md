@@ -322,10 +322,50 @@ Purse(coin_count: 1)
 
 - `lume fmt` writes the lines with `#=>` and keeps them up to date, so whoever reads the struct, or looks for `add_coin`, finds it there. `lume fmt --check` fails if they are old.
 - `lume expand FILE` shows all the code.
-- They are only a template. Nothing runs while it compiles, and there are no conditions nor loops.
+- They are only a template: nothing runs while it compiles.
 - What the struct has of its own comes first, and an error is in the line that uses the macro.
 - An interface can have macros too, for the structs that include it. In them its name is also the struct, as in its methods. This is how `include ar.Model` brings `has_many comments: Comment`.
 - One on its own in a package goes with the name of the package: `words.counted coin: Coin`.
+
+### Options
+
+A macro can take only a name, without a type, and options after it. Whoever uses it writes those that they want.
+
+```lume
+macro validates(field, presence, length, if: condition)
+  def rules(&found: String, String -> Nil)
+    return if given?(condition) && !condition
+    yield :field, "is missing" if given?(presence) && field.empty?
+    if given?(length)
+      yield :field, "is too short or too long" if !length.include?(field.size)
+    end
+  end
+end
+
+struct Post
+  title: String
+  text: String
+  draft: Bool = false
+
+  validates title, presence: true, length: 3..80
+  #=> def rules(&found: String, String -> Nil)
+  validates text, presence: true, if: !draft
+  #=> def rules(&found: String, String -> Nil)
+end
+
+Post.new("Hi", "").rules { |name, problem| puts "#{name} #{problem}" }
+```
+
+```output
+title is too short or too long
+text is missing
+```
+
+- `field` is what the struct has in it, and `:field` is its name, `"title"`.
+- An option is the code that they wrote, such as `3..80` or `!draft`. An error in it is in its line.
+- `given?(length)` says if it is there: `false` and `nil` are as leaving it out. An `if` on it is decided when the program compiles, so what nobody asks for does not need to fit the type of the field.
+- `if: condition` is an option called `if` for them, and `condition` in the macro, because `if` is a word of the language.
+- When several uses have the same method and it gives nothing back, as `rules`, it runs what all of them have, in their order.
 
 ## Types that each use decides
 

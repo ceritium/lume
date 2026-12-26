@@ -201,7 +201,7 @@ impl Console {
             let code = self.be.module.get_finalized_function(id) as usize;
             unsafe { (*(cell as *const std::sync::atomic::AtomicUsize)).store(code, std::sync::atomic::Ordering::Release) };
         }
-        for name in defined.iter().filter(|n| !self.quiet && !self.prog.defs[*n].is_default() && !n.starts_with(syntax::RENDER) && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
+        for name in defined.iter().filter(|n| !self.quiet && !self.prog.defs[*n].is_default() && !n.contains(' ') && self.prog.files[&syntax::file_of(self.prog.defs[*n].line)].package.is_empty()) {
             // Of a function with many versions, the one for any type.
             let mine = || all.values().filter(|f| f.def == *name);
             if let Some(f) = mine().find(|f| f.open).or(mine().next()) {

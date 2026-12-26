@@ -188,3 +188,5 @@ odd 1
 odd 3
 odd 5
 ```
+
+A range is a value too: `(1..10).include?(n)`, `.first`, `.last`, `.size` and what loops use, such as `map`.

@@ -326,3 +326,14 @@ memo def x -> Int\n1\nend~only the methods of a struct
 enum E\nA\nmemo def x -> Int\n1\nend\nend~only the methods of a struct
 interface I\nmemo def x -> Int\n1\nend\nend\nenum E\ninclude I\nA\nend~E is an enum, so it cannot have 'x', which is memo
 interface I\nmemo def x -> Int\ndef y -> Int\nend~a memo method needs a body
+macro v(field, most, if: cond)\ndef r -> Bool\ngiven?(most) && field > most\nend\nend\nstruct A\nn: Int\nv n, less: 3\nend~line 8: v has no option 'less': it has most, if
+macro v(field)\nend\nstruct A\nn: Int\nv n, less: 3\nend~line 5: v has no option 'less': it has none
+macro v(field)\nend\nstruct A\nn: Int\nv n: A\nend~line 5: v only takes a name, as in v n
+macro m(row: Row)\nend\nstruct A\nm n\nend~line 4: m needs the name of a struct, as in m n: Comment
+macro v(field, most)\nend\nstruct A\nn: Int\nv n, most: 1, most: 2\nend~line 5: the option 'most' is written twice
+macro v(field, most, most)\nend~line 1: duplicate option 'most'
+macro v(field, most)\ndef r -> Bool\ngiven?(most) && field > most\nend\nend\nstruct A\nn: Int\nv n, most: "a"\nend\nputs A.new(1).r~line 8: cannot use '>' with Int and String (in the code of v)
+macro v(field, most)\ndef r -> Bool\ngiven?(most) && field > most\nend\nend\nstruct A\nn: Int\nv n, most: nope\nend\nputs A.new(1).r~line 8: unknown name 'nope'
+puts :a~line 1: expected a type, found 'a'
+puts (1..3).include?("a")~line 1: 
+puts (1..3).include?~line 1: include? takes one number

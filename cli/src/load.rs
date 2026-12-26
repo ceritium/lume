@@ -154,6 +154,7 @@ fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
     }
     for s in &mut file.structs {
         let own = s.fields.len();
+        let mut again: Vec<Def> = vec![];
         for u in &s.uses {
             let m = prog.used(s, u)?;
             let (fields, defs) = m.expand(u, &prog.full(&u.ty, u.line), &s.name, &s.params)?;
@@ -167,11 +168,47 @@ fn expand(file: &mut File, prog: &mut Program) -> Res<()> {
                     s.fields.insert(u.at + after, f);
                 }
             }
+            again.extend(defs.iter().filter(|d| joins(d) && file.defs.iter().any(|o| joins(o) && o.owner == d.owner && o.name == d.name && o.params == d.params)).cloned());
             let new: Vec<Def> = defs.into_iter().filter(|d| !skipped.contains(&d.name) && (d.owner.is_none() || !has(s, &file.defs, &d.name))).collect();
             file.defs.extend(new);
         }
+        for d in again {
+            join(&mut file.defs, d);
+        }
     }
     Ok(())
+}
+
+/// Whether another use of a macro can add more to it: it gives nothing back.
+fn joins(d: &Def) -> bool {
+    d.at.is_some() && d.owner.is_some() && !d.on_type && d.ret.as_ref().is_none_or(|r| *r == TypeAst::Name("Nil".into())) && !d.is_default() && !d.params.iter().any(|p| p.0.starts_with('*'))
+}
+/// Several uses of a macro can have the same method: it runs what each one has, in their order.
+fn join(defs: &mut Vec<Def>, mut d: Def) {
+    // The mark of `add!` stays at the end.
+    let part = |name: &str, n: usize| format!("{n} {name}");
+    let call = |d: &Def, n: usize| {
+        let name = |name: &str| Expr { line: d.line, kind: Kind::Name(name.into()) };
+        let block = d.params.iter().find_map(|(_, ty)| if let TypeAst::Block(types, _) = ty { Some(types.len()) } else { None });
+        let block = block.map(|count| {
+            let params: Vec<String> = (0..count).map(|i| format!("(value {i})")).collect();
+            let args = params.iter().map(|p| (None, name(p))).collect();
+            Block { params, body: vec![Expr { line: d.line, kind: Kind::Call { recv: None, name: "yield".into(), args, block: None } }] }
+        });
+        let args = d.params.iter().filter(|p| !matches!(p.1, TypeAst::Block(..))).map(|p| (None, name(&p.0))).collect();
+        Expr { line: d.line, kind: Kind::Call { recv: Some(Box::new(name("self"))), name: part(&d.name, n), args, block } }
+    };
+    let i = defs.iter().position(|o| o.owner == d.owner && o.name == d.name).unwrap();
+    let first = part(&d.name, 1);
+    if !defs.iter().any(|o| o.owner == d.owner && o.name == first) {
+        let all = Def { body: Some(vec![call(&d, 1)]), ..defs[i].clone() };
+        let one = std::mem::replace(&mut defs[i], all);
+        defs.push(Def { name: first, ..one });
+    }
+    let calls = defs[i].body.as_mut().unwrap();
+    calls.push(call(&d, calls.len() + 1));
+    d.name = part(&d.name, calls.len());
+    defs.push(d);
 }
 
 impl Loader {

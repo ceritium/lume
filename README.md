@@ -413,7 +413,8 @@ An interface can include others, and what it writes comes before what they give.
 
 A macro is a template of fields and methods, with a name and a type to fill in. In an interface
 it is for the structs that include it, and on its own for any. `lume fmt` writes below each use
-what it adds, and `lume expand FILE` shows its code. This is in `packages/ar`:
+what it adds, and `lume expand FILE` shows its code. It can have options, as in
+`validates title, length: 3..80`. This is in `packages/ar`:
 
 ```ruby
 interface Model

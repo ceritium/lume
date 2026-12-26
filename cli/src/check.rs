@@ -634,6 +634,18 @@ impl Program {
         err(u.line, format!("unknown macro '{}': {hint}", u.name))
     }
 }
+/// What a condition on `given?` gives, which is known when the macro is used.
+fn decided(cond: &Expr) -> Option<bool> {
+    match &cond.kind {
+        Kind::Name(n) => [(GIVEN, true), (MISSING, false)].iter().find(|(name, _)| n == name).map(|g| g.1),
+        Kind::Not(e) => decided(e).map(|yes| !yes),
+        Kind::Bin("&&", a, b) if decided(a) == Some(true) => decided(b),
+        Kind::Bin("&&", a, _) if decided(a) == Some(false) => Some(false),
+        Kind::Bin("||", a, b) if decided(a) == Some(false) => decided(b),
+        Kind::Bin("||", a, _) if decided(a) == Some(true) => Some(true),
+        _ => None,
+    }
+}
 pub fn def_key(d: &Def) -> String {
     method_key(d.owner.as_deref(), d.on_type, &d.name)
 }
@@ -746,7 +758,7 @@ impl<'a> Checker<'a> {
                 f: Frame::default(),
             };
         for (name, s) in &prog.structs {
-            if let Some(u) = s.uses.iter().find(|u| !prog.structs.contains_key(&prog.full(&u.ty, u.line))) {
+            if let Some(u) = s.uses.iter().find(|u| !u.ty.is_empty() && !prog.structs.contains_key(&prog.full(&u.ty, u.line))) {
                 return err(u.line, format!("unknown type {}", u.ty));
             }
             if let Some(p) = s.params.iter().find(|p| !c.is_var(p, s.line)) {
@@ -1841,6 +1853,7 @@ impl<'a> Checker<'a> {
             Kind::Int(n) => ok(Ty::Int, TKind::Int(*n)),
             Kind::Float(n) => ok(Ty::Float, TKind::Float(*n)),
             Kind::Bool(b) => ok(Ty::Bool, TKind::Bool(*b)),
+            Kind::Name(n) if n == GIVEN || n == MISSING => ok(Ty::Bool, TKind::Bool(n == GIVEN)),
             Kind::Nil => ok(Ty::Null, TKind::Empty),
             Kind::Str(parts) => {
                 let mut out = vec![];
@@ -1985,7 +1998,17 @@ impl<'a> Checker<'a> {
                 let a = self.cond(a)?;
                 ok(Ty::Bool, TKind::Not(bx(a)))
             }
+            Kind::Bin(op @ ("&&" | "||"), a, b) if decided(a).is_some() => match decided(a) {
+                Some(yes) if yes == (*op == "&&") => self.expr(b, expected),
+                yes => ok(Ty::Bool, TKind::Bool(yes == Some(true))),
+            },
             Kind::Bin(op, a, b) => self.binary(line, op, a, b),
+            // In a macro only one of them is there, and the other can be wrong for this type.
+            Kind::If(c, a, b) if decided(c).is_some() => match b {
+                _ if decided(c) == Some(true) => self.body(a, expected),
+                Some(b) => self.body(b, expected),
+                None => ok(Ty::Nil, TKind::Nil),
+            },
             Kind::If(c, a, b) => {
                 let test = c;
                 let c = self.cond(test)?;
@@ -2911,6 +2934,21 @@ impl<'a> Checker<'a> {
                 let body = vec![Expr { line, kind: Kind::Name(params[usize::from(name == "values")].clone()) }];
                 self.iterate(line, r, "map", args, &Some(Block { params, body }))
             }
+            // It has its first number, and the one after its last.
+            (Ty::Range, "first") if no_block => ok(Ty::Int, TKind::Field(bx(r), 0)),
+            (Ty::Range, "last") if no_block => {
+                let one = t(Ty::Int, line, TKind::Int(1));
+                ok(Ty::Int, TKind::Bin("-", bx(t(Ty::Int, line, TKind::Field(bx(r), 1))), bx(one)))
+            }
+            (Ty::Range, "include?") if block.is_none() => {
+                let [(None, n)] = args else { return err(line, "include? takes one number") };
+                let (first, r) = self.reuse(r);
+                let (second, n) = { let n = self.want(n, &Ty::Int)?; self.reuse(n) };
+                let end = |at| t(Ty::Int, line, TKind::Field(bx(r.clone()), at));
+                let compare = |op, b| t(Ty::Bool, line, TKind::Bin(op, bx(n.clone()), bx(b)));
+                let test = t(Ty::Bool, line, TKind::If(bx(compare(">=", end(0))), bx(compare("<", end(1))), bx(t(Ty::Bool, line, TKind::Bool(false)))));
+                ok(Ty::Bool, TKind::Seq(vec![first, second, test]))
+            }
             (Ty::Range, "to_a") if no_block => ok(Ty::Array(Box::new(Ty::Int)), TKind::ToArray(bx(r))),
             (Ty::Array(elem), "first" | "last") if no_block => {
                 let int = |n| t(Ty::Int, line, TKind::Int(n));
@@ -3200,7 +3238,7 @@ pub fn own_methods(ty: &Ty) -> &'static [&'static str] {
         Ty::Float => &["abs", "sqrt", "to_i"],
         Ty::Str | Ty::Bytes => &["size"],
         Ty::Fn(..) => &["call"],
-        Ty::Range => &["all?", "any?", "each", "empty?", "find", "map", "par_map", "reduce", "select", "size", "sum", "to_a"],
+        Ty::Range => &["all?", "any?", "each", "empty?", "find", "first", "include?", "last", "map", "par_map", "reduce", "select", "size", "sum", "to_a"],
         Ty::Hash(..) => &["all?", "any?", "delete!", "each", "empty?", "find", "key?", "keys", "map", "par_map", "reduce", "size", "sum", "values"],
         Ty::Array(_) => &[
             "all?", "any?", "each", "empty?", "find", "first", "include?", "last", "map", "par_map", "pop!", "push!", "reduce", "reverse", "select", "size",
