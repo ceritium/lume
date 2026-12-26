@@ -118,6 +118,16 @@ interface Base
   end
 end
 
+struct Seat
+  include mvc.Model
+
+  id: Int = 0
+  room: Int?
+  name: String
+
+  validates name, uniqueness: true, scope: Seat.where(room: room)
+end
+
 struct Tag
   include Base
 
@@ -298,6 +308,15 @@ test "a rule can ask for what the row belongs to" do
   assert post.notes.create(Note.new(text: "a", post_id: 0)) == nil
   assert post.notes.count == 1
   assert Note.new(text: "b").valid? == false
+end
+
+test "unique only among some" do
+  ar.database.exec("create table seats (id #{ar.id}, room bigint, name text not null)")
+  seat = Seat.create(Seat.new(room: 1, name: "a")) || raise("it is not valid")
+  assert Seat.new(room: 1, name: "a").errors == {"name" => ["is already taken"]}
+  assert Seat.new(room: 2, name: "a").valid? && Seat.new(room: 1, name: "b").valid? && seat.valid?
+  assert Seat.create(Seat.new(room: nil, name: "a")) != nil
+  assert !Seat.new(room: nil, name: "a").valid?
 end
 
 test "a uniqueness that is taken is not an error for create_new" do

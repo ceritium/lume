@@ -128,7 +128,7 @@ post.comments.create(Comment.new(text: "First"))
 | `range: 0..5` | An `Int` |
 | `inclusion: ["text", "photo"]` | One of the list |
 | `email: true` | It looks like an address |
-| `uniqueness: true` | No other row has it |
+| `uniqueness: true` | No other row has it. With `scope: Seat.where(room_id: room_id)`, no other of those |
 | `with: shouting` | Anything else: a `String?` with what is wrong, or nil |
 | `if: !draft` | Only then |
 | `message: "who are you?"` | Instead of the text of any of them |
@@ -288,6 +288,7 @@ end
 - `before` runs before each action, with its name. If it gives a response, the action does not run.
 - The path comes from the name of the controller: `BlogPostsController` is `/blog_posts`. A wrong
   function, such as `Site.post_path`, does not compile.
+- With another address, `resources posts: PostsController, path: "/entradas"`.
 - `draw` has to name each resource too, and its order is that of the routes.
 - Browsers only send GET and POST, so a form says the rest in a hidden field, which only counts in a
   POST. For a button that deletes:
@@ -313,6 +314,31 @@ end
 `before` does not run for `inside`: each controller has its own. With `paths posts: PostsController`
 in place of `resources`, `Site` only has the functions of the addresses, for a controller that needs
 more than `c`: `PostsController.new(c, user).resources(Site.posts_path)`.
+
+## A zone of the site
+
+An address of its own puts several resources under the same one, and then a line in `draw` asks for an
+account in all of them, also in those that come later:
+
+```ruby
+struct Site
+  include mvc.Routes
+
+  resources posts: PostsController
+  resources admin_posts: AdminPostsController, path: "/admin/posts"
+  resources admin_users: AdminUsersController, path: "/admin/users"
+
+  def draw(c: mvc.Context) -> http.Response
+    return c.redirect("/account/login") if c.under?("/admin") && current_user(c) == nil
+    posts(c) || admin_posts(c) || admin_users(c) || c.not_found
+  end
+end
+```
+
+The functions have the name of the resource, `Site.admin_posts_path(3)`. What those controllers share,
+such as their own layout, goes in an interface with `include Application`.
+
+## The context
 
 The program makes the `mvc.Context` of each request from that of `web`, which is `c.base`:
 

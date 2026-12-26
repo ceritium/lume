@@ -25,7 +25,7 @@ interface Model
 
   # As in Rails: validates title, presence: true, length: 3..80
   # What is missing has no other problem.
-  macro validates(field, presence, length, range, inclusion, email, uniqueness, with, message, if: condition)
+  macro validates(field, presence, length, range, inclusion, email, uniqueness, scope, with, message, if: condition)
     def rules(&found: Wrong -> Nil)
       return if given?(condition) && !condition
       if given?(presence)
@@ -49,7 +49,9 @@ interface Model
         yield Wrong.new(:field, web.Problem.NotEmail, message) if !Rule.email?(field)
       end
       if given?(uniqueness)
-        yield Wrong.new(:field, web.Problem.Taken, message) if !Rule.none?(field) && !Self.where(field: field).where("id <> ?", id).empty?
+        same = Self.where(field: field)
+        same = same.merge(scope) if given?(scope)
+        yield Wrong.new(:field, web.Problem.Taken, message) if !Rule.none?(field) && !same.where("id <> ?", id).empty?
       end
       if given?(with)
         yield Wrong.new(:field, nil, Rule.instead(with, message))

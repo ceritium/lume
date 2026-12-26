@@ -116,6 +116,29 @@ struct NotesController
   end
 end
 
+# What all those of a zone share.
+interface Admin
+  include mvc.Controller
+
+  def before(action: String) -> http.Response?
+    if c.session["user"] then nil else redirect("/login") end
+  end
+end
+
+struct AdminPostsController
+  include Admin
+
+  c: mvc.Context
+
+  def index -> http.Response
+    c.html("admin #{Site.admin_posts_path(1)} #{Site.new_admin_posts_path} #{Site.edit_admin_posts_path(1)}")
+  end
+
+  def show(id: Int) -> http.Response
+    c.html("admin #{id}")
+  end
+end
+
 struct Site
   include mvc.Routes
 
@@ -134,8 +157,23 @@ struct Site
   #=> def self.new_notes_path -> String
   #=> def self.edit_notes_path(id: Int) -> String
 
+  resources admin_posts: AdminPostsController, path: "/admin/posts"
+  #=> def admin_posts(c: mvc.Context) -> http.Response?
+  #=> def self.admin_posts_path(id: Int = 0) -> String
+  #=> def self.new_admin_posts_path -> String
+  #=> def self.edit_admin_posts_path(id: Int) -> String
+  resources wrong: BlogPagesController, path: "wrong/"
+  #=> def wrong(c: mvc.Context) -> http.Response?
+  #=> def self.wrong_path(id: Int = 0) -> String
+  #=> def self.new_wrong_path -> String
+  #=> def self.edit_wrong_path(id: Int) -> String
+  paths old_notes: NotesController, path: "/notas"
+  #=> def self.old_notes_path(id: Int = 0) -> String
+  #=> def self.new_old_notes_path -> String
+  #=> def self.edit_old_notes_path(id: Int) -> String
+
   def draw(c: mvc.Context) -> http.Response
-    posts(c) || blog_pages(c) || NotesController.new(c, "me").resources(Site.notes_path) || c.not_found
+    posts(c) || blog_pages(c) || admin_posts(c) || NotesController.new(c, "me").resources(Site.notes_path) || c.not_found
   end
 end
 
@@ -218,6 +256,20 @@ test "a controller with something more" do
   assert ask("GET", Site.notes_path(4)).body == "me 4"
   assert Site.edit_notes_path(4) == "/notes/4/edit"
   assert mvc.above("/posts/3/comments") == "/posts/3"
+end
+
+test "an address of its own" do
+  assert ask("GET", "/admin/posts").body == "admin /admin/posts/1 /admin/posts/new /admin/posts/1/edit"
+  assert ask("GET", "/admin/posts/2").body == "admin 2"
+  assert ask("GET", "/admin/posts", user: false).headers["location"] == "/login"
+  assert ask("GET", "/admin_posts").status == 404
+  assert Site.old_notes_path(2) == "/notas/2"
+  message = begin
+    Site.wrong_path
+  rescue => e
+    e
+  end
+  assert message == "the path wrong/ has to start with a /, and not end with it"
 end
 
 test "the name of a controller" do

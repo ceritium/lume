@@ -162,7 +162,7 @@ interface Application
 end
 ```
 
-`Site.posts_path` is a function, so an address that does not exist does not compile.
+`Site.posts_path` is a function, so an address that does not exist does not compile. With `resources admin_posts: AdminPostsController, path: "/admin/posts"`, the address is another one, and its function is `Site.admin_posts_path`.
 
 ## Forms
 
