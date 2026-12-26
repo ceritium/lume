@@ -27,7 +27,7 @@ puts sale.total
 40.0
 ```
 
-`sale` is a copy, so the original does not change. A method that modifies its struct has to end in `!`.
+`sale` is a copy, so the original does not change. A method that modifies its struct has to end in `!`, and to be called on a variable, where the change stays. One that ends in `!` and changes nothing, such as `post.comments.create!(text: "First")`, can be called on any value.
 
 A function with `self.` in its name belongs to the type, like a class method in Ruby. It is how to have other ways to create one, because `new` always takes the fields:
 

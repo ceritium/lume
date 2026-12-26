@@ -1669,9 +1669,6 @@ impl<'a> Checker<'a> {
         }
         let Kind::Call { name, args, block, .. } = &call.kind else { unreachable!() };
         let own = if let Kind::Name(n) = &value.kind { self.lookup(n) } else { None };
-        if name.ends_with('!') && own.is_none() {
-            return err(line, format!("{name} changes a value: store it in a variable first"));
-        }
         self.f.scopes.push(HashMap::new());
         let (first, var) = match own {
             Some(var) => (t(Ty::Nil, line, TKind::Nil), var),
@@ -1685,12 +1682,53 @@ impl<'a> Checker<'a> {
         let before = self.f.known.clone();
         self.f.known.insert(var);
         let recv = if own.is_some() { value } else { &Expr { line, kind: Kind::Name(MAYBE.into()) } };
-        let some = self.call(line, Some(recv), name, args, block, None);
+        let some = if name.ends_with('!') && own.is_none() {
+            self.call_unchanging(line, recv, name, args, block, None)
+        } else {
+            self.call(line, Some(recv), name, args, block, None)
+        };
         self.f.known = &self.f.known & &before;
         self.f.scopes.pop();
         let test = has_value(t(self.f.vars[var].ty.clone(), line, TKind::Local(var)));
         let e = self.join(line, test, some?, t(Ty::Null, line, TKind::Empty), None)?;
         Ok(t(e.ty.clone(), line, TKind::Seq(vec![first, e])))
+    }
+    /// A method with ! on a value that is not in a variable, as post.comments.create!(...). What it
+    /// changes would be lost, so it has to change nothing. `wrong` is why it is not in a variable.
+    fn call_unchanging(&mut self, line: u32, recv: &Expr, name: &str, args: &[(Option<String>, Expr)], block: &Option<Block>, wrong: Option<Error>) -> Res<TExpr> {
+        let v = self.expr(recv, None)?;
+        // As what is in a hash, which has an error of its own.
+        if matches!(v.ty, Ty::Opt(_)) && wrong.is_some() && stays(&v) {
+            return Err(wrong.unwrap());
+        }
+        self.not_nil(&v.ty, recv, line)?;
+        let lost = wrong.filter(|_| stays(&v)).unwrap_or(Error { line, msg: format!("{name} changes a value: store it in a variable first"), incomplete: false });
+        let ty = v.ty.clone();
+        let Some(key) = self.method(&ty, line, name) else {
+            return if name == "push!" || name == "pop!" || name == "delete!" { Err(lost) } else { self.no_method(line, &ty, name) };
+        };
+        self.f.scopes.push(HashMap::new());
+        let root = self.new_var(MAYBE, ty.clone(), VarKind::Local);
+        self.f.scopes.pop();
+        let (ret, key, args) = self.call_with(line, &key, name, &ty, vec![], Some(root), args, block, None)?;
+        if self.changes_self(&key, &mut BTreeSet::new()) {
+            return Err(lost);
+        }
+        let first = t(Ty::Nil, line, TKind::Let(root, bx(consume(v))));
+        let call = t(ret.clone(), line, TKind::CallBang(key, Place { root, steps: vec![], ty, memos: vec![] }, args));
+        Ok(t(ret, line, TKind::Seq(vec![first, call])))
+    }
+    fn changes_self(&self, key: &str, seen: &mut BTreeSet<String>) -> bool {
+        // One that is still being checked may do it.
+        let Some(f) = self.funcs.get(key) else { return true };
+        let mut calls = vec![];
+        let mut found = false;
+        scan(&f.body, &mut |x| match &x.kind {
+            TKind::CallBang(to, p, _) if p.root == 0 => calls.push(to.clone()),
+            TKind::Set(p, _) | TKind::Push(p, _) | TKind::Pop(p) | TKind::HashSet(p, ..) | TKind::HashDelete(p, _) => found |= p.root == 0,
+            _ => {}
+        });
+        found || calls.into_iter().any(|to| seen.insert(to.clone()) && self.changes_self(&to, seen))
     }
     fn check_writable(&self, v: Var, line: u32) -> Res<()> {
         let info = &self.f.vars[v];
@@ -3011,7 +3049,10 @@ impl<'a> Checker<'a> {
             return ok(made(self, types)?, new);
         }
         if name.ends_with('!') {
-            let p = self.place(recv)?;
+            let p = match self.place(recv) {
+                Ok(p) => p,
+                Err(e) => return self.call_unchanging(line, recv, name, args, block, Some(e)),
+            };
             self.not_nil(&p.ty, recv, line)?;
             return match (&p.ty.clone(), name, args) {
                 (Ty::Array(elem), "push!", [(None, e)]) => {

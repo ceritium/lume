@@ -1,0 +1,60 @@
+# A method with ! that changes nothing does not need a variable.
+struct Row
+  text: String
+end
+
+struct Many[T]
+  all: [T] = []
+
+  def create!(item: T) -> T
+    raise "it is not valid: #{item}" if "#{item}".include?("bad")
+    item
+  end
+
+  def twice!(item: T, &block: T -> Nil) -> [T]
+    yield item
+    [self.create!(item), item]
+  end
+
+  def add!(item: T) -> T
+    self.all.push!(item)
+    item
+  end
+end
+
+struct Post
+  id: Int
+  rows: Many[Row] = Many.new
+
+  def comments -> Many[Row]
+    Many.new([Row.new("old")])
+  end
+
+  def self.first(id: Int) -> Post?
+    if id > 0 then Post.new(id) else nil end
+  end
+end
+
+def in_a_parameter(post: Post, many: Many[Row]) -> Row
+  post.rows.create!(text: "read only")
+  many.create!(text: "too")
+end
+
+post = Post.new(1)
+puts post.comments.create!(text: "new")
+puts Many[Int].new.create!(3)
+puts in_a_parameter(post, post.rows)
+seen = 0
+puts post.comments.twice!(text: "two") { |r| seen += r.text.size }
+puts seen
+puts Post.first(1)&.comments&.create!(text: "maybe")
+puts Post.first(0)&.comments&.create!(text: "maybe")
+begin
+  post.comments.create!(text: "bad")
+rescue => e
+  puts e
+end
+puts (1..3).par_map { |i| post.comments.create!(text: "#{i}") }.map(&.text)
+kept: [Row] = []
+(1..1000).each { |i| kept.push!(post.comments.create!(text: "row #{i}")) }
+puts kept.last, kept.size
