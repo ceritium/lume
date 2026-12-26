@@ -71,7 +71,7 @@ def parse_resource(name: String, fields: [String]) -> Resource
   # Its table and its address come from the name of a struct, where note_2 and note2 are both Note2.
   raise "#{name} cannot be the name of a resource: a _ cannot go before a digit" if name.split("_").drop(1).any? { |word| "0123456789".include?(word[0...1]) }
   # The code that is generated uses these names, and all the models have `errors`, `problems` and `rules`.
-  raise "#{name} cannot be the name of a resource" if ["answer", "app", "application", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "error", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "not_found", "path", "problem", "r", "range", "render", "resource", "rule", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
+  raise "#{name} cannot be the name of a resource" if ["answer", "app", "application", "ar", "before", "blank", "bool", "bytes", "c", "changed", "create", "database", "destroy", "draw", "edit", "error", "float", "form", "good", "http", "id", "index", "inside", "int", "model", "mvc", "new", "not_found", "path", "problem", "r", "range", "render", "resource", "route", "rule", "save", "saved", "session", "show", "site", "sql", "string", "update", "web"].include?(name)
   owned = false
   parent: Parent? = nil
   found: [Field] = []
@@ -156,7 +156,7 @@ def filled(name: String, r: Resource) -> String
     text = text.replace("BACK\n", if above then "<p><a href=\"<%= mvc.above(path) %>\">#{title(above)}</a></p>\n" else "" end)
   end
   text = text.replace("REQUIRES", owners.map { |o| "require \"./#{o}\"\n" }.join(""))
-  has = owners.map { |o| "  #{o}: #{camel(o)}\n" } + if above then ["  # Where these pages are: they are inside of those of a #{above}.\n  path: String\n"] else no_lines end
+  has = if above then ["  #{above}: #{camel(above)}\n  # Where these pages are: they are inside of those of a #{above}.\n  path: String\n"] else no_lines end
   text = text.replace("HAS\n", has.join("")).replace("CONTROLLER", controller(r.rows))
   text = text.replace("BLANK", (r.fields.map { |f| "#{f.name}: #{empty(f)}" } + owners.map { |o| "#{o}_id: #{o}.id" }).join(", "))
   text = text.replace("NAMES", r.fields.map { |f| "\"#{f.name}\"" }.join(", "))
@@ -239,6 +239,7 @@ end
 def new_accounts -> {String => String}
   {
     "src/models/user.lume" => template("accounts/user.lume.txt"),
+    "src/accounts/routes.lume" => template("accounts/routes.lume.txt"),
     "src/accounts/controller.lume" => template("accounts/controller.lume.txt"),
     "src/accounts/form.html.elume" => template("accounts/form.html.elume.txt"),
     "tests/accounts.lume" => template("accounts/test.lume.txt"),
@@ -247,24 +248,46 @@ end
 
 # Before the resources, so that all of them need an account.
 def accounts_routes(source: String) -> String
-  lines = with_require(source, "./accounts/controller").split("\n")
-  at = last_route(lines)
+  lines = with_require(source, "./accounts/routes").split("\n")
+  ending = end_of_site(lines)
+  resources = lines.take(ending).find_index { |line| line.starts_with?("  resources ") }
+  at = resources || after_routes(lines)
   added = [
-    "    return AccountsController.new(c).routes if c.under?(\"/account\")",
-    "    user = current_user(c)",
-    "    # From here on, only for those who logged in.",
-    "    return c.redirect(\"/account/login\") if user == nil",
+    "  mount account: AccountRoutes",
+    "  #=> def account(c: mvc.Context) -> http.Response?",
+    "",
+    "  # From here on, only for those who logged in.",
+    "  before ask_account",
   ]
-  [lines.take(at), added, lines.drop(at)].flatten.join("\n")
+  check = [
+    "",
+    "  def ask_account(c: mvc.Context) -> http.Response?",
+    "    if current_user(c) then nil else c.redirect(AccountRoutes.login_path) end",
+    "  end",
+  ]
+  [lines.take(at), added, lines.take(ending).drop(at), check, lines.drop(ending)].flatten.join("\n")
+end
+
+# The controllers of what belongs to a user need it.
+def accounts_application(source: String) -> String
+  changed(source, "interface Application\n  include mvc.Controller\n", <<~CODE, "src/application.lume")
+    interface Application
+      include mvc.Controller
+
+      # Who logged in. The routes have asked for it by then.
+      memo def user -> User
+        current_user(c) || raise("nobody has logged in")
+      end
+  CODE
 end
 
 def accounts_layout(source: String) -> String
   changed(source, "<body>\n", <<~HTML, "src/layout.html.elume")
     <body>
       <% if c.session["token"] %>
-        <form method="post" action="/account/logout"><button>Log out</button></form>
+        <form method="post" action="<%= AccountRoutes.leave_path %>"><button>Log out</button></form>
       <% else %>
-        <p><a href="/account/login">Log in</a></p>
+        <p><a href="<%= AccountRoutes.login_path %>">Log in</a></p>
       <% end %>
   HTML
 end
@@ -292,32 +315,34 @@ def with_require(source: String, path: String) -> String
   [lines.take(last), ["require \"#{path}\""], lines.drop(last)].flatten.join("\n")
 end
 
-# The line that tries each resource: posts(c) || pages(c) || c.not_found
-def last_route(lines: [String]) -> Int
-  lines.find_index { |line| line == "    c.not_found" || line.starts_with?("    ") && line.ends_with?(" || c.not_found") } ||
-    raise("src/routes.lume has to end `draw` with a line `    c.not_found`, to add the resources before it")
+# Where the struct with the routes ends.
+def end_of_site(lines: [String]) -> Int
+  start = lines.index("struct Site") || raise("src/routes.lume has no struct Site")
+  own = lines.drop(start).index("end") || raise("src/routes.lume: the struct Site has no end")
+  raise "src/routes.lume has a `draw` of its own, which would not use what this adds" if lines.take(start + own).any? { |line| line.starts_with?("  def draw(") }
+  start + own
 end
 
-# One more resource in the site: the macro with its routes, and its place in `draw`.
+# After the last line with a route, and the comments with what it adds.
+def after_routes(lines: [String]) -> Int
+  words = ["include", "scope", "before", "root", "get", "post", "patch", "delete", "resources", "mount", "#=>"]
+  at = 0
+  lines.take(end_of_site(lines)).each_with_index { |line, i| at = i + 1 if words.any? { |word| line.starts_with?("  #{word} ") } }
+  at
+end
+
+# One more resource in the site.
 def with_resource(source: String, r: Resource) -> String
-  macro_ = if r.owned then "paths" else "resources" end
-  adds = [
-    "  #{macro_} #{r.rows}: #{controller(r.rows)}",
+  lines = with_require(source, "./#{r.rows}/controller").split("\n")
+  at = after_routes(lines)
+  added = [
+    "  resources #{r.rows}: #{controller(r.rows)}",
+    "  #=> def #{r.rows}(c: mvc.Context) -> http.Response?",
     "  #=> def self.#{r.rows}_path(id: Int = 0) -> String",
     "  #=> def self.new_#{r.rows}_path -> String",
     "  #=> def self.edit_#{r.rows}_path(id: Int) -> String",
   ]
-  adds = adds.take(1) + ["  #=> def #{r.rows}(c: mvc.Context) -> http.Response?"] + adds.drop(1) if !r.owned
-  call = if r.owned then "#{controller(r.rows)}.new(c, user).resources(Site.#{r.rows}_path)" else "#{r.rows}(c)" end
-  lines = with_require(source, "./#{r.rows}/controller").split("\n")
-  at = last_route(lines)
-  line = lines[at].replace("c.not_found", "#{call} || c.not_found")
-  start = lines.index("  include mvc.Routes") || raise("src/routes.lume has no line `  include mvc.Routes`")
-  # After the ones that there are.
-  place = start + 1
-  lines.each_with_index { |l, i| place = i + 1 if ["  resources ", "  paths ", "  #=> "].any? { |s| l.starts_with?(s) } }
-  adds = [""] + adds if place == start + 1
-  [lines.take(place), adds, lines.take(at).drop(place), [line], lines.drop(at + 1)].flatten.join("\n")
+  [lines.take(at), added, lines.drop(at)].flatten.join("\n")
 end
 
 def with_migration(source: String, step: String) -> String

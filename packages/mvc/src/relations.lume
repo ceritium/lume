@@ -22,7 +22,9 @@ def read_parent(row: String, type: String) -> Parent
     parts = line.strip.split(": ")
     names.push!(parts[0]) if parts.size == 2 && !parts[0].include?(" ")
   end
-  Parent.new(row, plural(row), type, names.include?("user"), names.find { |n| !["c", "user", "path"].include?(n) })
+  model = "src/models/#{row}.lume"
+  owned = File.exists?(model) && File.read(model).split("\n").include?("  belongs_to user: User")
+  Parent.new(row, plural(row), type, owned, names.find { |n| !["c", "path"].include?(n) })
 end
 
 def controller(rows: String) -> String
@@ -96,12 +98,11 @@ def with_child(source: String, r: Resource, p: Parent, file: String) -> String
   at = start + length - 1
   raise "#{file}: `inside` has to end with a line `    nil`, to add this one before it" if lines[at] != "    nil"
   added: [String] = []
-  if r.owned && !p.owned && !lines.take(at).drop(start).include?("    user = current_user(c)")
-    added = ["    user = current_user(c)", "    return nil if user == nil"]
-  end
+  asks = "    return nil if current_user(c) == nil"
+  added.push!(asks) if r.owned && !p.owned && !lines.take(at).drop(start).include?(asks)
   one = if p.above then "\#{path}/\#{id}" else "\#{Site.#{p.rows}_path(id)}" end
   added.push!("    #{r.rows} = \"#{one}/#{r.rows}\"")
-  added.push!("    return #{controller(r.rows)}.new(c, #{if r.owned then "user, " else "" end}#{p.row}, #{r.rows}).resources(#{r.rows}) if c.under?(#{r.rows})")
+  added.push!("    return #{controller(r.rows)}.new(c, #{p.row}, #{r.rows}).resources(#{r.rows}) if c.under?(#{r.rows})")
   [lines.take(at), added, lines.drop(at)].flatten.join("\n")
 end
 

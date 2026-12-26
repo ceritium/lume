@@ -5,9 +5,6 @@ import mvc
 struct Site
   include mvc.Routes
 
-  def draw(c: mvc.Context) -> http.Response
-    r = c.router
-    return HomeController.new(c).index if r.match!("GET /")
-    c.not_found
-  end
+  root index: HomeController
+  #=> def self.root_path -> String
 end

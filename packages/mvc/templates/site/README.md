@@ -9,7 +9,7 @@ A site in [Lume](https://github.com/ceritium/lume), with its package [mvc](https
 
 | | |
 | --- | --- |
-| `src/routes.lume` | Which address does what |
+| `src/routes.lume` | Which address does what. A part of the site can have its own, such as `src/accounts/routes.lume` |
 | `src/notes` | Of each resource, such as notes: its `controller.lume`, with what each address answers, and its pages |
 | `src/layout.html.elume` | What all the pages have |
 | `src/application.lume` | What all the controllers have, such as `page`, which puts the layout |

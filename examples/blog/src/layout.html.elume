@@ -10,12 +10,12 @@
 <body>
   <nav>
     <a href="<%= Site.posts_path %>"><%= t.title %></a>
-    <form method="post" action="/language/en"><button>English</button></form>
-    <form method="post" action="/language/es"><button>Español</button></form>
+    <form method="post" action="<%= Site.speak_path(name: "en") %>"><button>English</button></form>
+    <form method="post" action="<%= Site.speak_path(name: "es") %>"><button>Español</button></form>
     <% if c.session["token"] %>
-      <form method="post" action="/account/logout"><button><%= t.account.log_out %></button></form>
+      <form method="post" action="<%= AccountRoutes.leave_path %>"><button><%= t.account.log_out %></button></form>
     <% else %>
-      <a href="/account/login"><%= t.account.log_in %></a>
+      <a href="<%= AccountRoutes.login_path %>"><%= t.account.log_in %></a>
     <% end %>
   </nav>
   <% if c.notice %><p class="notice"><%= c.notice %></p><% end %>

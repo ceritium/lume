@@ -122,13 +122,38 @@ end
 struct Site
   include mvc.Routes
 
+  root index: PostsController
   resources posts: PostsController
+  get about: HomeController
+  post speak: HomeController, path: "/language/:name"
+  mount admin: AdminRoutes
+end
+```
 
-  def draw(c: mvc.Context) -> http.Response
-    posts(c) || c.not_found
+The first line that matches gives the response. `resources` has the usual actions of some rows, and `get`, `post`, `patch` and `delete` are for any other: the name of the action, its controller and, if it is not the same as the action, the address. There, `c.param("name")` is what came as `:name`.
+
+Each part of a site can have its own routes, next to its controllers:
+
+```ruby
+struct AdminRoutes
+  include mvc.Routes
+
+  scope admin
+
+  before ask_account
+
+  root index: AdminController
+  resources posts: AdminPostsController
+
+  def ask_account(c: mvc.Context) -> http.Response?
+    if current_user(c) then nil else c.redirect(AccountRoutes.login_path) end
   end
 end
 ```
+
+All of them are under `/admin`, and nobody without an account arrives to the lines after `before`.
+
+Each line gives a function with its address: `Site.posts_path(3)` is `/posts/3`, `AdminRoutes.posts_path` is `/admin/posts` and `Site.speak_path(name: "es")` is `/language/es`. A wrong one does not compile.
 
 A controller has a method for each action, with the names of Rails: `index`, `new`, `create`, `show`, `edit`, `update` and `destroy`. The ones that it does not have are not found.
 
@@ -161,8 +186,6 @@ interface Application
   end
 end
 ```
-
-`Site.posts_path` is a function, so an address that does not exist does not compile. With `resources admin_posts: AdminPostsController, path: "/admin/posts"`, the address is another one, and its function is `Site.admin_posts_path`.
 
 ## Forms
 

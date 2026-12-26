@@ -5,4 +5,4 @@
   <p><label><%= t.account.password %> <input type="password" name="password" autocomplete="<%= if new then "new-password" else "current-password" end %>"></label> <span class="problem"><%= form.error("password") %></span></p>
   <button><%= if new then t.save else t.account.log_in end %></button>
 </form>
-<% if first && !new %><p><a href="/account/new"><%= t.account.create %></a></p><% end %>
+<% if first && !new %><p><a href="<%= AccountRoutes.new_path %>"><%= t.account.create %></a></p><% end %>

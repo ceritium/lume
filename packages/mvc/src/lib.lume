@@ -4,6 +4,7 @@ require "./controller"
 require "./errors"
 require "./form"
 require "./many"
+require "./routes"
 require "./rules"
 import ar
 import web

@@ -12,7 +12,7 @@ struct PostsController
   # Anybody can read, and only the author can write.
   def before(action: String) -> http.Response?
     return nil if ["index", "show"].include?(action) || author?
-    redirect("/account/login")
+    redirect(AccountRoutes.login_path)
   end
 
   def index -> http.Response
