@@ -86,36 +86,38 @@ end
 interface Routes
   def draw(c: Context) -> http.Response
 
-  macro resources(rows: Rows)
+  # resources admin_posts: AdminPostsController, path: "/admin/posts"
+  # Without `path`, the address comes from the name of the controller.
+  macro resources(rows: Rows, path: at)
     def rows(c: Context) -> http.Response?
-      Rows.new(c).resources(resource_path(Rows.name))
+      Rows.new(c).resources(Self.rows_path)
     end
 
     def self.rows_path(id: Int = 0) -> String
-      path(resource_path(Rows.name), id)
+      path(if given?(at) then own_path(at) else resource_path(Rows.name) end, id)
     end
 
     def self.new_rows_path -> String
-      "#{resource_path(Rows.name)}/new"
+      "#{Self.rows_path}/new"
     end
 
     def self.edit_rows_path(id: Int) -> String
-      "#{resource_path(Rows.name)}/#{id}/edit"
+      "#{Self.rows_path}/#{id}/edit"
     end
   end
 
   # Only the functions with the addresses, for a controller that needs more than `c`.
-  macro paths(rows: Rows)
+  macro paths(rows: Rows, path: at)
     def self.rows_path(id: Int = 0) -> String
-      path(resource_path(Rows.name), id)
+      path(if given?(at) then own_path(at) else resource_path(Rows.name) end, id)
     end
 
     def self.new_rows_path -> String
-      "#{resource_path(Rows.name)}/new"
+      "#{Self.rows_path}/new"
     end
 
     def self.edit_rows_path(id: Int) -> String
-      "#{resource_path(Rows.name)}/#{id}/edit"
+      "#{Self.rows_path}/#{id}/edit"
     end
   end
 end
@@ -128,6 +130,12 @@ end
 # /posts/3 for /posts/3/comments
 def above(path: String) -> String
   path.split("/")[0...-1].join("/")
+end
+
+# Any other would never match a request.
+def own_path(path: String) -> String
+  raise "the path #{path} has to start with a /, and not end with it" if !path.starts_with?("/") || path.ends_with?("/")
+  path
 end
 
 # /blog_posts for BlogPostsController
