@@ -86,7 +86,7 @@ impl<'a> Call<'a> {
         self.set(0, v.is_some() as u64);
         self.set(1, v.unwrap_or(0))
     }
-    unsafe fn ret_opt_str(&mut self, s: Option<&str>) -> i64 {
+    pub unsafe fn ret_opt_str(&mut self, s: Option<&str>) -> i64 {
         let s = s.map(|s| new_str(self.ctx, &[s]) as u64);
         self.ret_opt(s)
     }

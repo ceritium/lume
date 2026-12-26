@@ -27,9 +27,9 @@ struct Message
   # As it travels. Only `bcc` is not there.
   def encode -> String
     domain = address(from).split("@").last || "localhost"
-    out = [
-      header("From", mailbox(from)),
-      header("To", mailboxes(to)),
+    out = [header("From", mailbox(from))]
+    out.push!(header("To", mailboxes(to))) unless to.empty?
+    out += [
       header("Subject", words(subject)),
       header("Date", time.now.format("%a, %d %b %Y %H:%M:%S +0000")),
       header("Message-ID", "<#{crypto.token[0...32]}@#{domain}>"),
@@ -57,26 +57,31 @@ struct Server
   # All of them with the same connection. An error leaves the rest without sending.
   def deliver(*messages: Message)
     net.open(host, port, tls: tls || port == 465, timeout: timeout) do |c|
-      reply(c, 220)
+      reply(c, 2)
       offers = hello(c)
       if !insecure && !tls && port != 465
         raise "#{host} does not offer TLS" unless offers.include?("STARTTLS")
-        ask(c, "STARTTLS", 220)
+        ask(c, "STARTTLS", 2)
         c.secure
         offers = hello(c)
       end
       if !user.empty?
         zero = [0].to_bytes
-        ask(c, "AUTH PLAIN #{base64.encode_bytes([zero, user.bytes, zero, password.bytes].join)}", 235)
+        ask(c, "AUTH PLAIN #{base64.encode_bytes([zero, user.bytes, zero, password.bytes].join)}", 2)
       end
       messages.each { |m| send(c, m) }
-      ask(c, "QUIT", 221)
+      begin
+        ask(c, "QUIT", 2)
+      rescue => e
+        # The server has the messages by then, and an error would make somebody send them again.
+        nil
+      end
     end
   end
 end
 
 def hello(c: net.Connection) -> [String]
-  ask(c, "EHLO localhost", 250).map(&.upcase)
+  ask(c, "EHLO localhost", 2).map(&.upcase)
 end
 
 def send(c: net.Connection, message: Message)
@@ -84,12 +89,13 @@ def send(c: net.Connection, message: Message)
   raise "this message is for nobody" if people.empty?
   data = message.encode
   data += "\r\n" unless data.ends_with?("\r\n")
-  ask(c, "MAIL FROM:<#{address(message.from)}>", 250)
-  people.each { |a| ask(c, "RCPT TO:<#{a}>", 250) }
-  ask(c, "DATA", 354)
+  ask(c, "MAIL FROM:<#{address(message.from)}>", 2)
+  people.each { |a| ask(c, "RCPT TO:<#{a}>", 2) }
+  ask(c, "DATA", 3)
   # A line with only a dot is the end.
   c.write_text(("\r\n" + data).replace("\r\n.", "\r\n..")[2..-1])
-  ask(c, ".", 250)
+  # Here servers look at the whole message, and to give up too soon makes people send it again.
+  ask(net.Connection.new(c.id, c.host, c.timeout * 10.0), ".", 2)
 end
 
 def ask(c: net.Connection, command: String, want: Int) -> [String]
@@ -97,14 +103,15 @@ def ask(c: net.Connection, command: String, want: Int) -> [String]
   reply(c, want)
 end
 
-# The lines of an answer, without their code.
+# The lines of an answer, without their code. `want` is its first number: the others vary.
 def reply(c: net.Connection, want: Int) -> [String]
   out: [String] = []
   while true
-    line = c.read_line || ""
+    line = c.read_line
+    raise "the mail server closed the connection" unless line
     out.push!(line[4..-1])
     if line[3...4] != "-"
-      raise "the mail server said: #{line}" if line[0...3] != want.to_s
+      raise "the mail server said: #{line}" if line[0...1] != want.to_s
       return out
     end
     raise "the mail server does not stop" if out.size > 100
@@ -124,7 +131,7 @@ def content(m: Message) -> String
   return body if m.attachments.empty?
   files = m.attachments.map do |a|
     name = "filename*=UTF-8''#{escape(a.name)}"
-    "#{header("Content-Type", a.type)}#{header("Content-Disposition", "attachment; #{name}")}#{encoded(a.content)}"
+    "#{header("Content-Type", one_line(a.type))}#{header("Content-Disposition", "attachment; #{name}")}#{encoded(a.content)}"
   end
   several("mixed", [body] + files)
 end
@@ -136,8 +143,9 @@ def several(kind: String, parts: [String]) -> String
 end
 
 def part(type: String, more: String, text: String) -> String
-  # Mail has its own ends of line.
-  body = text.replace("\r\n", "\n").replace("\n", "\r\n")
+  # Mail has its own ends of line. Some servers take a lone \r as one, and after it a text could
+  # end this message and start another.
+  body = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
   start = header("Content-Type", type) + more
   return start + encoded(body.bytes) unless plain?(body) && body.lines.all? { |l| l.size < 900 }
   "#{start}\r\n#{body}"
@@ -156,19 +164,23 @@ def encoded(data: Bytes) -> String
 end
 
 def header(name: String, value: String) -> String
-  # Or a text from outside could add headers, and people.
-  raise "a header cannot have several lines: #{name}" if [name, value.replace("\r\n ", "")].any? { |s| s.include?("\r") || s.include?("\n") }
-  "#{name}: #{value}\r\n"
+  "#{one_line(name)}: #{value}\r\n"
+end
+
+# Or a text from outside could add headers, and people.
+def one_line(text: String) -> String
+  raise "a header cannot have several lines: #{text}" if text.include?("\r") || text.include?("\n")
+  text
 end
 
 def plain?(text: String) -> Bool
   text.bytes.size == text.size && !text.include?("\0")
 end
 
-# Letters that are not of ASCII travel in groups of up to 75 characters.
+# Letters that are not of ASCII travel in groups of up to 75 characters, which start with "=?".
 def words(text: String) -> String
-  return text if plain?(text)
-  raise "a header cannot have several lines" if text.include?("\n") || text.include?("\r")
+  simple = if plain?(one_line(text)) && !text.include?("=?") then fold(text) else nil end
+  return simple if simple
   groups: [String] = []
   now = ""
   size = 0
@@ -185,16 +197,30 @@ def words(text: String) -> String
   groups.map { |g| "=?UTF-8?B?#{base64.encode(g)}?=" }.join("\r\n ")
 end
 
+# A server refuses lines of 1000 characters. Nothing if a word is as long.
+def fold(text: String) -> String?
+  lines: [String] = []
+  text.split(" ").each do |word|
+    return nil if word.size > 900
+    if lines.empty? || lines[-1].size + word.size > 900
+      lines.push!(word)
+    else
+      lines[-1] = "#{lines[-1]} #{word}"
+    end
+  end
+  lines.join("\r\n ")
+end
+
 def mailboxes(all: [String]) -> String
   all.map { |a| mailbox(a) }.join(",\r\n ")
 end
 
 def mailbox(text: String) -> String
-  at = text.index("<")
+  at = one_line(text).index("<")
   return address(text) unless at
-  name = text[0...at].strip
+  name = text[0...at].replace("\"", "").replace("\\", "").strip
   return "<#{address(text)}>" if name.empty?
-  name = if plain?(name) then "\"#{name.replace("\"", "").replace("\\", "")}\"" else words(name) end
+  name = if plain?(name) then "\"#{name}\"" else words(name) end
   "#{name} <#{address(text)}>"
 end
 

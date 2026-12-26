@@ -32,30 +32,35 @@ fn open(host: &str, port: i64, tls: bool, timeout: f64) -> Res<i64> {
     all().insert(id, Arc::new(Mutex::new(Some(BufReader::new(stream)))));
     Ok(id)
 }
-/// Runs `f` with the connection, which two tasks cannot use at the same time.
-fn with<T>(id: i64, timeout: f64, f: impl FnOnce(&mut Option<BufReader<Stream>>) -> std::io::Result<T>) -> Res<T> {
+/// Runs `f` with the connection, which two tasks cannot use at the same time. If it is `long`,
+/// the timeout is for each part of it: a large file can take more than a server that does not answer.
+fn with<T>(id: i64, timeout: f64, long: bool, f: impl FnOnce(&mut Option<BufReader<Stream>>) -> std::io::Result<T>) -> Res<T> {
     const CLOSED: &str = "this connection is closed";
     let until = until(timeout)?;
     let shared = all().get(&id).cloned().ok_or(CLOSED)?;
     let mut c = shared.lock().unwrap_or_else(|e| e.into_inner());
-    c.as_mut().ok_or(CLOSED)?.get_mut().wire().until = until;
+    let wire = c.as_mut().ok_or(CLOSED)?.get_mut().wire();
+    (wire.until, wire.pause) = (until, long.then(|| Duration::from_secs_f64(timeout)));
     f(&mut c).map_err(why)
 }
-/// Up to `end`, or everything if it is empty. It fails if there are more than `max` bytes.
-fn read_until(from: &mut impl BufRead, end: &[u8], max: usize) -> std::io::Result<Vec<u8>> {
+/// Up to the end of the line, or of the connection. It fails if there are more than `max` bytes.
+fn all_of(from: &mut impl BufRead, line: bool, max: usize) -> std::io::Result<Vec<u8>> {
     let mut out = vec![];
-    loop {
-        let last = match end.last() {
-            Some(b) => from.take((max - out.len()) as u64 + 1).read_until(*b, &mut out)?,
-            None => from.take((max - out.len()) as u64 + 1).read_to_end(&mut out)?,
-        };
-        if out.len() > max {
-            return Err(std::io::Error::other(format!("there are more than {max} bytes")));
-        }
-        if last == 0 || end.is_empty() || out.ends_with(end) {
-            return Ok(out);
-        }
+    let mut from = from.take(max as u64 + 1);
+    if line { from.read_until(b'\n', &mut out)? } else { from.read_to_end(&mut out)? };
+    if out.len() > max {
+        return Err(std::io::Error::other(format!("there are more than {max} bytes")));
     }
+    Ok(out)
+}
+/// Without its end. Many servers do not write in UTF-8, and an error would hide what they say.
+fn line(from: &mut impl BufRead, max: usize) -> std::io::Result<Option<String>> {
+    let out = all_of(from, true, max)?;
+    if out.is_empty() {
+        return Ok(None);
+    }
+    let whole = out.strip_suffix(b"\n").ok_or(std::io::ErrorKind::UnexpectedEof)?;
+    Ok(Some(String::from_utf8_lossy(whole.strip_suffix(b"\r").unwrap_or(whole)).into_owned()))
 }
 fn secure(c: &mut Option<BufReader<Stream>>, host: &str) -> std::io::Result<()> {
     let other = std::io::Error::other::<String>;
@@ -81,7 +86,7 @@ lume_runtime::natives! {
     }
     rt_n_net_write(c) {
         let (id, data, timeout) = (c.int(0), c.bytes(1), f64::from_bits(c.int(2) as u64));
-        let r = waiting(|| with(id, timeout, |c| {
+        let r = waiting(|| with(id, timeout, true, |c| {
             let to = c.as_mut().unwrap().get_mut();
             to.write_all(data)?;
             to.flush()
@@ -91,27 +96,41 @@ lume_runtime::natives! {
     rt_n_net_read(c) {
         let (id, max, timeout) = (c.int(0), c.int(1).clamp(0, 1 << 20) as usize, f64::from_bits(c.int(2) as u64));
         let mut out = vec![0; max];
-        match waiting(|| with(id, timeout, |c| c.as_mut().unwrap().read(&mut out))) {
+        match waiting(|| with(id, timeout, false, |c| c.as_mut().unwrap().read(&mut out))) {
             Ok(n) => c.ret_bytes(&out[..n]),
             Err(e) => c.fail(e),
         }
     }
-    rt_n_net_read_until(c) {
-        let (id, end, max, timeout) = (c.int(0), c.bytes(1), c.int(2).max(0) as usize, f64::from_bits(c.int(3) as u64));
-        match waiting(|| with(id, timeout, |c| read_until(c.as_mut().unwrap(), end, max))) {
+    rt_n_net_read_all(c) {
+        let (id, max, timeout) = (c.int(0), c.int(1).max(0) as usize, f64::from_bits(c.int(2) as u64));
+        match waiting(|| with(id, timeout, true, |c| all_of(c.as_mut().unwrap(), false, max))) {
             Ok(data) => c.ret_bytes(&data),
+            Err(e) => c.fail(e),
+        }
+    }
+    rt_n_net_line(c) {
+        let (id, max, timeout) = (c.int(0), c.int(1).max(0) as usize, f64::from_bits(c.int(2) as u64));
+        match waiting(|| with(id, timeout, false, |c| line(c.as_mut().unwrap(), max))) {
+            Ok(text) => c.ret_opt_str(text.as_deref()),
+            Err(e) => c.fail(e),
+        }
+    }
+    rt_n_net_address(c) {
+        match with(c.int(0), 1.0, false, |c| c.as_mut().unwrap().get_mut().wire().stream.peer_addr()) {
+            Ok(a) => c.ret_str(&a.ip().to_string()),
             Err(e) => c.fail(e),
         }
     }
     rt_n_net_secure(c) {
         let (id, host, timeout) = (c.int(0), c.str(1), f64::from_bits(c.int(2) as u64));
-        match waiting(|| with(id, timeout, |c| secure(c, host))) { Ok(()) => 0, Err(e) => c.fail(e) }
+        match waiting(|| with(id, timeout, false, |c| secure(c, host))) { Ok(()) => 0, Err(e) => c.fail(e) }
     }
     rt_n_net_close(c) {
         let old = all().remove(&c.int(0));
         // Without this, a server with TLS cannot know that it is the end.
         if let Some(mut s) = old.as_ref().and_then(|s| s.try_lock().ok()).and_then(|mut s| s.take()) {
-            s.get_mut().wire().until = Instant::now() + Duration::from_secs(1);
+            let wire = s.get_mut().wire();
+            (wire.until, wire.pause) = (Instant::now() + Duration::from_secs(1), None);
             waiting(|| s.get_mut().bye());
         }
         0

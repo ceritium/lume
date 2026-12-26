@@ -29,6 +29,13 @@ def talk(s, tls):
             elif word == b"cut":
                 s.sendall(b"half")
                 break
+            elif word == b"drip":
+                for _ in range(6):
+                    s.sendall(b".")
+                    time.sleep(0.25)
+                break
+            elif word == b"latin":
+                s.sendall(b"a\xf1o\r\n")
             elif word == b"slow":
                 time.sleep(3)
             elif word in (b"tls", b"early"):
@@ -105,6 +112,11 @@ try("long line") { net.open("localhost", plain) { |c|
   c.read_line(max: 5) || ""
 } }
 try("slow") { net.open("localhost", plain, timeout: 0.4) { |c| ask(c, "slow") } }
+try("drip") { net.open("localhost", plain, timeout: 1.0) { |c|
+  c.write_text("drip\n")
+  "#{c.read_all}"
+} }
+try("latin") { net.open("localhost", plain) { |c| "#{ask(c, "latin")} #{c.address}" } }
 try("another name") { net.open("127.0.0.1", secure, tls: true) { |c| "" } }
 try("nobody") { net.open("127.0.0.1", free) { |c| "" } }
 try("port") { net.open("localhost", 70_000) { |c| "" } }
@@ -123,6 +135,8 @@ cut line: error the connection closed before the end
 cut bytes: error the connection closed before the end
 long line: error there are more than 5 bytes
 slow: error it took too long
+drip: Bytes(6: 2e 2e 2e 2e 2e 2e)
+latin: a�o 127.0.0.1
 nobody: error 127.0.0.1:PORT: connection refused
 port: error 70000 is not a port
 closed: error this connection is closed

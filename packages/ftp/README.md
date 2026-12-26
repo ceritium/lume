@@ -19,5 +19,6 @@ Also `append`, `size`, `rename`, `delete`, `make_folder`, `delete_folder`, `fold
 - The password and the files go with TLS, or it is an error. For a server that does not have
   it, `insecure: true` says that anybody in the middle can read them.
 - `list` needs a server with MLSD. The older ones have `names`.
+- Each client is for one task. To use FTP in several, open it in each.
 - Connections go always from here to the server (passive mode), and each file is whole in memory.
 - It is not SFTP, which is another protocol, over SSH.

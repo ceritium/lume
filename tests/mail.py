@@ -1,6 +1,6 @@
 """The package `mail` with a server: with TLS from the start, later or never, and what
 arrives, read by another program."""
-import base64, email, email.policy, os, shutil, socket, ssl, subprocess, sys, tempfile, threading
+import base64, email, email.policy, os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
 root = os.path.abspath("..")
 lume = root + "/target/release/lume"
 tmp = tempfile.mkdtemp(prefix="lume-mail-")
@@ -16,7 +16,7 @@ openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", 
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain("leaf.pem", "leaf.key")
 got = []
-def talk(s, tls, offers):
+def talk(s, tls, offers, rude):
     try:
         if tls:
             s = context.wrap_socket(s, server_side=True)
@@ -41,32 +41,36 @@ def talk(s, tls, offers):
                 say("250 ok")
             elif word == "RCPT":
                 if "nobody@" in line:
-                    say("550 no such person")
+                    s.sendall("550 no such person, señor\r\n".encode("latin-1"))
                 else:
                     people.append(line.split("<")[1].rstrip(">"))
-                    say("250 ok")
+                    say("251 it goes to another" if rude else "250 ok")
             elif word == "DATA":
                 say("354 go on")
                 data = b""
                 while (l := f.readline()) != b".\r\n":
                     data += l[1:] if l.startswith(b".") else l
                 got.append((tls, user and user[1].decode(), people, data))
+                if rude:
+                    time.sleep(1.5)
                 say("250 taken")
             elif word == "QUIT":
+                if rude:
+                    break
                 say("221 bye")
                 break
     except OSError:
         pass
     finally:
         s.close()
-def serve(tls, offers):
+def serve(tls, offers, rude=False):
     listener = socket.create_server(("127.0.0.1", 0))
     def loop():
         while True:
-            threading.Thread(target=talk, args=(listener.accept()[0], tls, offers), daemon=True).start()
+            threading.Thread(target=talk, args=(listener.accept()[0], tls, offers, rude), daemon=True).start()
     threading.Thread(target=loop, daemon=True).start()
     return listener.getsockname()[1]
-later, secure, never = serve(False, True), serve(True, False), serve(False, False)
+later, secure, never, rude = serve(False, True), serve(True, False), serve(False, False), serve(False, False, True)
 os.makedirs("app/src")
 with open("app/lume.toml", "w") as f:
     f.write(f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nmail = {{ path = "{root}/packages/mail" }}\n')
@@ -99,8 +103,9 @@ try("wrong password", mail.Server.new("localhost", ports[0], "me", "other"), sim
 try("no TLS", mail.Server.new("localhost", ports[2]), simple)
 try("insecure", mail.Server.new("localhost", ports[2], insecure: true), simple)
 try("nobody", mail.Server.new("localhost", ports[2], insecure: true), mail.Message.new("a@example.com", ["nobody@example.com"], "x"))
+try("late, and no answer to QUIT", mail.Server.new("localhost", ports[3], insecure: true, timeout: 1.0), simple)
 ''')
-r = subprocess.run([lume, "run", *map(str, [later, secure, never])], cwd="app", capture_output=True, text=True, env={**os.environ, "SSL_CERT_FILE": tmp + "/ca.pem"}, timeout=60)
+r = subprocess.run([lume, "run", *map(str, [later, secure, never, rude])], cwd="app", capture_output=True, text=True, env={**os.environ, "SSL_CERT_FILE": tmp + "/ca.pem"}, timeout=60)
 bad = []
 def expect(what, found, want):
     if found != want:
@@ -111,12 +116,13 @@ secure: ok
 wrong password: the mail server said: 535 wrong password
 no TLS: localhost does not offer TLS
 insecure: ok
-nobody: the mail server said: 550 no such person
+nobody: the mail server said: 550 no such person, se�or
+late, and no answer to QUIT: ok
 """)
 expect("arrived", [(g[0], g[1], g[2]) for g in got], [
     (True, "me", ["b@example.com"]), (True, "me", ["ana@example.com", "b@example.com", "c@example.com", "d@example.com"]),
-    (True, "me", ["b@example.com"]), (False, None, ["b@example.com"])])
-if len(got) == 4:
+    (True, "me", ["b@example.com"]), (False, None, ["b@example.com"]), (False, None, ["b@example.com"])])
+if len(got) == 5:
     m = email.message_from_bytes(got[0][3], policy=email.policy.default)
     expect("simple", m.get_content().replace("\r\n", "\n"), ".dots\n..and more\n.\n")
     m = email.message_from_bytes(got[1][3], policy=email.policy.default)

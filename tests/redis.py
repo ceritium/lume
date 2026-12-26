@@ -1,9 +1,5 @@
-"""The package `redis` with a real server, if there is one in this machine."""
-import os, shutil, socket, subprocess, sys, tempfile, time
-server = shutil.which("redis-server") or shutil.which("valkey-server")
-if not server:
-    print("skipped: there is no redis-server")
-    sys.exit()
+"""The package `redis` with a server that answers late, and with a real one if this machine has it."""
+import os, shutil, socket, subprocess, sys, tempfile, threading, time
 root = os.path.abspath("..")
 tmp = tempfile.TemporaryDirectory(prefix="lume-redis-")
 os.chdir(tmp.name)
@@ -12,6 +8,64 @@ with socket.create_server(("127.0.0.1", 0)) as s:
 os.makedirs("src")
 with open("lume.toml", "w") as f:
     f.write(f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nredis = {{ path = "{root}/packages/redis" }}\n')
+got = []
+def slow(s):
+    f = s.makefile("rb")
+    while line := f.readline():
+        words = []
+        for _ in range(int(line[1:])):
+            words.append(f.read(int(f.readline()[1:]) + 2)[:-2].decode())
+        got.append(words)
+        if words[0] == "AUTH":
+            s.sendall(b"+OK\r\n")
+        elif words[1] == "late":
+            time.sleep(1)
+            s.sendall(b"$1\r\n1\r\n")
+        elif words[1] == "deep":
+            s.sendall(b"*1\r\n" * 40)
+        else:
+            s.sendall(b"-ERR se\xf1or\r\n")
+def serve(listener):
+    while True:
+        threading.Thread(target=slow, args=(listener.accept()[0],), daemon=True).start()
+listener = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=serve, args=(listener,), daemon=True).start()
+with open("src/main.lume", "w") as f:
+    f.write('''import redis
+def try(r: redis.Client, key: String)
+  begin
+    puts r.get(key) || "nothing"
+  rescue => e
+    puts e
+  end
+end
+port = arguments[0].to_i || 0
+redis.open(port: port, user: "ana", timeout: 0.3) do |r|
+  try(r, "bad")
+  try(r, "late")
+  try(r, "other")
+end
+redis.open(port: port, password: "x") do |r|
+  try(r, "deep")
+  try(r, "other")
+end
+''')
+def run(port):
+    return subprocess.run([root + "/target/release/lume", "run", str(port)], capture_output=True, text=True, timeout=60)
+r = run(listener.getsockname()[1])
+found = r.stdout + r.stderr
+want = '''Redis: ERR se�or
+it took too long
+this connection is closed
+the reply of Redis has too many lists inside of others
+this connection is closed
+'''
+if found != want or got != [["AUTH", "ana", ""], ["GET", "bad"], ["GET", "late"], ["AUTH", "x"], ["GET", "deep"]]:
+    sys.exit(f"expected\n{want}\nfound\n{found}\n{got}")
+server = shutil.which("redis-server") or shutil.which("valkey-server")
+if not server:
+    print("skipped: there is no redis-server")
+    sys.exit()
 with open("src/main.lume", "w") as f:
     f.write('''import redis
 def fails(&block: -> Nil)
@@ -57,7 +111,7 @@ try:
             break
         except OSError:
             time.sleep(0.05)
-    r = subprocess.run([root + "/target/release/lume", "run", str(port)], capture_output=True, text=True, timeout=60)
+    r = run(port)
 finally:
     redis.kill()
     redis.wait()

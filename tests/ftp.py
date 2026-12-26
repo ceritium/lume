@@ -1,5 +1,5 @@
 """The package `ftp` with a server: with TLS, without it, and with the older commands."""
-import os, socket, ssl, subprocess, sys, tempfile, threading, time
+import os, re, socket, ssl, subprocess, sys, tempfile, threading, time
 root = os.path.abspath("..")
 lume = root + "/target/release/lume"
 tmp = tempfile.TemporaryDirectory(prefix="lume-ftp-")
@@ -38,7 +38,7 @@ def talk(s, offers, modern, files):
         say("226 done")
         return got
     try:
-        say("220-hello\r\n 220 is not the end\r\n220 ready")
+        s.sendall("220-220 señor\r\n 220 is not the end\r\n220 ready\r\n".encode("latin-1"))
         while line := f.readline():
             word, _, rest = line.decode().rstrip("\r\n").partition(" ")
             log.append(word + (" " + rest if word != "PASS" else ""))
@@ -77,6 +77,10 @@ def talk(s, offers, modern, files):
                 transfer("".join(n + "\r\n" for n in files).encode())
             elif word == "RETR":
                 transfer(files[rest]) if rest in files else say("550 there is no such file")
+            elif rest == "full":
+                say("150 here it goes")
+                listener.accept()[0].close()
+                say("552 there is no space")
             elif word == "STOR":
                 files[rest] = transfer()
             elif word == "APPE":
@@ -159,7 +163,17 @@ ftp.open("localhost", port: ports[0]) do |f|
   f.write("big", "0123456789".bytes)
   puts f.size("big")
 end
-fails { ftp.open("localhost", port: ports[0]) { |f| f.read("big", max: 5) } }
+ftp.open("localhost", port: ports[1], insecure: true) do |f|
+  f.write("big", "0123456789".bytes)
+  fails { f.read("big", max: 5) }
+  puts f.size("big")
+  fails { f.write("full", ("x" * 5_000_000).bytes) }
+  puts f.size("big")
+  f.write(" a  name ", "".bytes)
+  puts f.list.map(&.name).join("|")
+  puts f.names.join("|")
+end
+fails { ftp.open("localhost", "me", "sé\ncret", port: ports[0]) { |f| f.folder } }
 ''')
 r = subprocess.run([lume, "run", str(serve(True, True)), str(serve(False, False))], capture_output=True, text=True, env={**os.environ, "SSL_CERT_FILE": tmp.name + "/ca.pem"}, timeout=60)
 session = """/a "b" ñ
@@ -175,12 +189,19 @@ año.bin,other
 want = session * 2 + """localhost does not offer TLS (the FTP server said: 502 no)
 the FTP server said: 530 wrong password
 the FTP server said: 550 there is no such file
-this has characters that FTP does not allow: DELE a\r
-DELE b
+DELE has characters that FTP does not allow
 10
 there are more than 5 bytes
+10
+WHY; the FTP server said: 552 there is no space
+10
+sub folder|big| a  name 
+big| a  name 
+PASS has characters that FTP does not allow
 """
 found = r.stdout + r.stderr
-if found.replace("\r", "") != want.replace("\r", ""):
+# Each system has its own words for a connection that the other side cut.
+found = re.sub(".*(; the FTP server said: 552)", r"WHY\1", found)
+if found != want:
     sys.exit(f"expected\n{want}\nfound\n{found}")
 assert "DELE b" not in log, "a name was a command"

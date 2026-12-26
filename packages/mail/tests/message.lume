@@ -38,4 +38,33 @@ test "a text from outside cannot add headers" do
   assert fails?(mail.Message.new("a\nBcc: q@e.f <a@b.c>", ["d@e.f"], "x"))
   assert fails?(mail.Message.new("a@b.c", ["d@e.f"], "x", headers: {"X-A" => "1\n2"}))
   assert fails?(mail.Message.new("a@b.c", ["two@e.f, three@e.f"], "x"))
+  assert fails?(mail.Message.new("a@b.c", ["d@e.f"], "x\r\n y"))
+  assert fails?(mail.Message.new("a@b.c", ["Ana\r\n Ana <d@e.f>"], "x"))
+end
+
+test "a lone \\r cannot end the message" do
+  text = mail.Message.new("a@b.c", ["d@e.f"], "x", "one\r.\rMAIL FROM:<x@y.z>\r\ntwo\n").encode
+  assert text.include?("one\r\n.\r\nMAIL FROM:<x@y.z>\r\ntwo\r\n")
+  assert !text.replace("\r\n", "").include?("\r")
+end
+
+test "a long subject goes in several lines" do
+  subject = ("word " * 400).strip
+  text = mail.Message.new("a@b.c", ["d@e.f"], subject).encode
+  assert text.split("\r\n").all? { |l| l.size < 998 }
+  assert text.replace("\r\n ", " ").include?("Subject: #{subject}\r\n")
+  assert mail.words("x" * 2000).split("\r\n ").all? { |l| l.size <= 75 }
+end
+
+test "what looks as a group is not one" do
+  assert mail.words("=?utf-8?q?x?=").starts_with?("=?UTF-8?B?")
+end
+
+test "a name between quotes" do
+  assert mail.mailbox("\"Ana, A.\" <a@b.c>") == "\"Ana, A.\" <a@b.c>"
+  assert mail.mailbox("\"Ñ\" <a@b.c>") == "#{mail.words("Ñ")} <a@b.c>"
+end
+
+test "with only bcc there is no To" do
+  assert !mail.Message.new("a@b.c", [], "x", bcc: ["d@e.f"]).encode.include?("To:")
 end

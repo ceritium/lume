@@ -43,7 +43,7 @@ struct Client
   # What there is in a folder, in the order of the server.
   def list(folder: String = "") -> [Entry]
     out: [Entry] = []
-    text(receive(command("MLSD", folder), 100_000_000)).split("\n").map(&.strip).each do |line|
+    lines(receive(command("MLSD", folder), 100_000_000)).each do |line|
       at = line.index(" ")
       next unless at
       kind = ""
@@ -67,7 +67,7 @@ struct Client
 
   # Only the names, for servers that do not have the rest.
   def names(folder: String = "") -> [String]
-    text(receive(command("NLST", folder), 100_000_000)).split("\n").map(&.strip).reject(&.empty?)
+    lines(receive(command("NLST", folder), 100_000_000))
   end
 
   def read(path: String, max: Int = 1_000_000_000) -> Bytes
@@ -112,8 +112,8 @@ struct Client
   # ---- inside ----
 
   def say(line: String)
-    # A name with a line of its own would be another command.
-    raise "this has characters that FTP does not allow: #{line}" if ["\r", "\n", "\0"].any? { |c| line.include?(c) }
+    # A name with a line of its own would be another command. The rest of it can be a password.
+    raise "#{line.split(" ")[0]} has characters that FTP does not allow" if ["\r", "\n", "\0"].any? { |c| line.include?(c) }
     control.write_text(line + "\r\n")
   end
 
@@ -124,19 +124,30 @@ struct Client
     a.lines
   end
 
+  # Without closing it after an error, the next command would read the answer of this one.
   def answer -> Answer
-    first = control.read_line
-    raise "the connection closed before the end" unless first
-    lines = [first[4..-1]]
-    if first[3...4] == "-"
-      while !lines[-1].starts_with?(first[0...3] + " ")
-        line = control.read_line
-        raise "the connection closed before the end" unless line
-        lines.push!(line)
-        raise "the FTP server does not stop" if lines.size > 1000
+    begin
+      line = next_line
+      code = line[0...3]
+      lines = [line[4..-1]]
+      if line[3...4] == "-"
+        while !line.starts_with?(code + " ")
+          line = next_line
+          lines.push!(line)
+          raise "the FTP server does not stop" if lines.size > 1000
+        end
       end
+      Answer.new(code.to_i || 0, lines)
+    rescue => e
+      control.close
+      raise
     end
-    Answer.new(first[0...3].to_i || 0, lines)
+  end
+
+  def next_line -> String
+    line = control.read_line
+    raise "the connection closed before the end" unless line
+    line
   end
 
   # Each file goes in a connection of its own. The address that some servers give is
@@ -157,11 +168,12 @@ struct Client
       end
     end
     raise "the FTP server gave no port" if port < 1 || port > 65535
-    c = net.connect(control.host, port, timeout: control.timeout)
+    # The same machine, when several have this name. The certificate is that of the name.
+    c = net.connect(control.address, port, timeout: control.timeout)
+    c = net.Connection.new(c.id, control.host, c.timeout)
     begin
       say(line)
       reply(1)
-      c.secure if tls
       c
     rescue => e
       c.close
@@ -171,27 +183,40 @@ struct Client
 
   def receive(line: String, max: Int) -> Bytes
     c = data(line)
+    out: Bytes? = nil
+    problem = ""
     begin
+      c.secure if tls
       out = c.read_all(max)
-      c.close
-      reply(2)
-      out
     rescue => e
-      c.close
-      raise
+      problem = e
     end
+    c.close
+    finish(problem)
+    out || "".bytes
   end
 
   def send(line: String, content: Bytes)
     c = data(line)
+    problem = ""
     begin
+      c.secure if tls
       c.write(content)
-      c.close
-      reply(2)
     rescue => e
-      c.close
-      raise
+      problem = e
     end
+    c.close
+    # The end of the file can be still on its way, and then this answer is the last one to come.
+    patience = if problem.empty? then 10.0 else 1.0 end
+    Client.new(net.Connection.new(control.id, control.host, control.timeout * patience), tls).finish(problem)
+  end
+
+  # The server answers also when a file was cut, and it can know why.
+  def finish(problem: String)
+    a = answer
+    said = if a.code / 100 == 2 then "" else "the FTP server said: #{a.code} #{a.lines[0]}" end
+    all = [problem, said].reject(&.empty?)
+    raise all.join("; ") unless all.empty?
   end
 end
 
@@ -222,7 +247,12 @@ def open(host: String, user: String = "anonymous", password: String = "anonymous
     # Files as they are, without changing the ends of their lines.
     f.ask("TYPE I", 200)
     result = yield f
-    f.say("QUIT")
+    begin
+      f.say("QUIT")
+    rescue => e
+      # Everything is done by then.
+      nil
+    end
     result
   end
 end
@@ -231,8 +261,9 @@ def command(name: String, path: String) -> String
   if path.empty? then name else "#{name} #{path}" end
 end
 
-def text(data: Bytes) -> String
+# A name can start or end with spaces.
+def lines(data: Bytes) -> [String]
   out = data.text
   raise "the FTP server gave names that are not UTF-8" unless out
-  out
+  out.split("\n").map { |l| if l.ends_with?("\r") then l[0...-1] else l end }.reject(&.empty?)
 end

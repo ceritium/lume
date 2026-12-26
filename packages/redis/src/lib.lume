@@ -20,17 +20,16 @@ struct Client
 
   # As `command`, for what is not text.
   def command_bytes(words: [Bytes]) -> Reply
-    connection.write(encode(words))
-    result(reply(0))
+    result(exchange(encode(words), 1)[0])
   end
 
   # Many commands without waiting for each answer.
   def ask(commands: [[String]]) -> [Reply]
-    connection.write(commands.map { |words| encode(words.map(&.bytes)) }.join)
-    commands.map { |_| reply(0) }
+    exchange(commands.map { |words| encode(words.map(&.bytes)) }.join, commands.size)
   end
 
-  # All of them or none, and nobody else in between.
+  # Without anybody else in between. One that fails does not undo the others: it is a `Failure`
+  # in the list. With one that Redis does not understand, none runs.
   def transaction(commands: [[String]]) -> [Reply]
     all = ask([["MULTI"]] + commands + [["EXEC"]])
     # Before the last one, which only says that something was wrong.
@@ -114,6 +113,17 @@ struct Client
     command("HSET", key, name, value)
   end
 
+  # Without closing it after an error, the next command would read the replies of this one.
+  def exchange(data: Bytes, replies: Int) -> [Reply]
+    begin
+      connection.write(data)
+      (0...replies).map { |_| reply(0) }
+    rescue => e
+      connection.close
+      raise
+    end
+  end
+
   def reply(deep: Int) -> Reply
     raise "the reply of Redis has too many lists inside of others" if deep > 32
     line = connection.read_line(1_000_000)
@@ -139,11 +149,15 @@ struct Client
   end
 end
 
-# Closes it at the end, also after an error.
-def open(host: String = "localhost", port: Int = 6379, password: String = "", user: String = "default", tls: Bool = false, database: Int = 0, timeout: Float = 30.0, &block: Client -> T) -> T
+# Closes it at the end, also after an error. With only a `password`, the user is `default`.
+def open(host: String = "localhost", port: Int = 6379, password: String = "", user: String = "", tls: Bool = false, database: Int = 0, timeout: Float = 30.0, &block: Client -> T) -> T
   net.open(host, port, tls: tls, timeout: timeout) do |c|
     r = Client.new(c)
-    r.command("AUTH", user, password) if !password.empty?
+    if !user.empty?
+      r.command("AUTH", user, password)
+    elsif !password.empty?
+      r.command("AUTH", password)
+    end
     r.command("SELECT", database.to_s) if database != 0
     yield r
   end

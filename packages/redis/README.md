@@ -23,3 +23,6 @@ end
 - `tls: true` for a server in another machine: without it, anybody in the middle reads the
   password and the data.
 - `get_bytes` and `set_bytes` are for what is not text.
+- An error of Redis, such as a command that does not exist, leaves the connection as it was.
+  After one of the network, such as a wait that was too long, it is closed.
+- In a transaction, a command that fails does not undo the others.
