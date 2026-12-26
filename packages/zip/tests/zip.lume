@@ -32,6 +32,27 @@ test "there and back" do
   assert zip.read(zip.write([])).items.empty?
 end
 
+test "names of old programs" do
+  data = zip.write([zip.Entry.new("a11o", "1".bytes), zip.Entry.new("a22o", "2".bytes)])
+  old = data.hex.replace("6131316f", "61a4a56f").replace("6132326f", "61a0a26f").from_hex || data
+  z = zip.read(old)
+  assert z.names == ["añÑo", "aáóo"]
+  z.extract("build/old")
+  assert File.read("build/old/aáóo") == "2"
+  z.names.each { |name| File.delete("build/old/#{name}") }
+end
+
+test "the same name twice" do
+  z = zip.read(zip.write([zip.Entry.new("a", "1".bytes), zip.Entry.new("a", "2".bytes)]))
+  assert z.read("a")&.text == "2"
+end
+
+test "what does not fit" do
+  assert fails? { zip.write([zip.Entry.new("a" * 70_000)]) }
+  years = [1901, 2300].map { |y| zip.read(zip.write([zip.Entry.new("a", time: time.date(y, 5, 6))])).items[0].time.year }
+  assert years == [1980, 2107]
+end
+
 test "a name cannot go out of the folder" do
   ["../a", "/a", "a/../../b", "a\\b", "c:a", ""].each do |name|
     assert fails? { zip.write([zip.Entry.new(name)]) }

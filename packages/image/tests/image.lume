@@ -62,6 +62,11 @@ test "sizes" do
   assert photo.fit(100, 100) == photo
   square = photo.cover(10, 10)
   assert square.width == 10 && square.height == 10
+  # Only the middle of a long one, and without making it larger before.
+  long = image.from_pixels(5, 1, [0x000000ff, 0x000000ff, 0xff0000ff, 0x000000ff, 0x000000ff])
+  assert long.cover(20, 20) == image.blank(20, 20, 0xff0000ff)
+  assert long.rotate.cover(20, 20) == image.blank(20, 20, 0xff0000ff)
+  assert image.blank(20_000, 1).cover(300, 300) == image.blank(300, 300)
   assert fails? { photo.resize(0, 5) }
 end
 
@@ -78,6 +83,34 @@ test "turns and cuts" do
   assert fails? { i.crop(2, 0, 2, 1) }
   assert i.at(1, 0) == b
   assert i.at(3, 0) == 0
+end
+
+test "a row that is not there" do
+  [photo, file("half.jpg")].each do |i|
+    assert fails? { i.row(31) }
+    assert fails? { i.row(-1) }
+  end
+end
+
+# A part of a JPEG, with its size before.
+def part(kind: Int, body: Bytes) -> Bytes
+  [[255, kind].to_bytes, (body.size + 2).big_endian(2), body].join
+end
+
+test "the parts that programs add to a JPEG" do
+  # The first of them is JFIF.
+  data = File.read_bytes("tests/files/turned.jpg")
+  start = data[0...2]
+  rest = data[2..-1]
+  turned = file("turned.jpg")
+  xmp = part(0xe1, "http://ns.adobe.com/xap/1.0/\0<x/>".bytes)
+  at = data.index([0xff, 0xdb].to_bytes) || 0
+  assert image.read([data[0...at], xmp, data[at..-1]].join).rows == turned.rows
+  adobe = part(0xee, ["Adobe".bytes, [0, 100, 0, 0, 0, 0, 0].to_bytes].join)
+  assert image.read([data[0...at], adobe, data[at..-1]].join).rows == turned.rows
+  # Tables without anything inside.
+  many = part(0xc4, [(0...17).map { |_| 0 }.to_bytes].join)
+  assert fails? { image.read([start, [many.hex * 500].map { |h| h.from_hex || "".bytes }.join, rest].join) }
 end
 
 test "one on top of another" do

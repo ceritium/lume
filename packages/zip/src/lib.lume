@@ -33,9 +33,9 @@ struct Archive
     items.map(&.name)
   end
 
-  # The content of a file, or nothing if it is not there.
+  # The content of a file, or nothing if it is not there. If a zip has it twice, the last one.
   def read(name: String, max: Int = 100_000_000) -> Bytes?
-    item = items.find { |i| i.name == name }
+    item = items.reverse.find { |i| i.name == name }
     if item then content(item, max) else nil end
   end
 
@@ -98,7 +98,7 @@ def read(data: Bytes) -> Archive
     name = data.little_endian(place + 28, 2)
     raw = data[place + 46...place + 46 + name]
     items.push!(Item.new(
-      raw.text || raw.to_a.map { |b| if b < 128 then ([b].to_bytes.text || "_") else "_" end }.join(""),
+      raw.text || old_text(raw),
       size: data.little_endian(place + 24, 4),
       packed: data.little_endian(place + 20, 4),
       time: moment(data.little_endian(place + 14, 2), data.little_endian(place + 12, 2)),
@@ -110,6 +110,12 @@ def read(data: Bytes) -> Archive
     place += 46 + name + data.little_endian(place + 30, 2) + data.little_endian(place + 32, 2)
   end
   Archive.new(data, items)
+end
+
+# The letters of the first computers of IBM, which old programs use in the names.
+def old_text(raw: Bytes) -> String
+  letters = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ".chars
+  raw.to_a.map { |b| if b < 128 then [b].to_bytes.text || "" else letters[b - 128] end }.join("")
 end
 
 # The index is at the end, before a comment of up to 65535 bytes.
@@ -142,8 +148,13 @@ def write(entries: [Entry]) -> Bytes
     small = e.content if !packs
     t = e.time
     clock = t.hour * 2048 + t.minute * 32 + t.second / 2
-    date = (if t.year < 1980 then 0 else t.year - 1980 end) * 512 + t.month * 32 + t.day
+    # From 1980 to 2107, which is what fits.
+    year = t.year - 1980
+    year = 0 if year < 0
+    year = 127 if year > 127
+    date = year * 512 + t.month * 32 + t.day
     name = e.name.bytes
+    raise "this name is too long for a zip: #{e.name[0...80]}..." if name.size > 65535
     # 2048 says that the name is UTF-8.
     head = [
       20.little_endian(2), 2048.little_endian(2), (if packs then 8 else 0 end).little_endian(2),

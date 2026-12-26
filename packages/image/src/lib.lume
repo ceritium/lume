@@ -16,15 +16,13 @@ struct Image
 
   # The pixels of a row, with 4 bytes for each one.
   def row(y: Int) -> Bytes
-    case source
-    when Rows(rows) then rows[y]
-    when Jpeg(photo) then photo.row(y, 0, width)
-    end
+    part(y, 0, width)
   end
 
   def part(y: Int, from: Int, to: Int) -> Bytes
+    raise "this row is out of the image, which has #{width}x#{height}" if y < 0 || y >= height || from < 0 || to > width
     case source
-    when Rows(rows) then rows[y][from * 4...to * 4]
+    when Rows(rows) then if to - from == width then rows[y] else rows[y][from * 4...to * 4] end
     when Jpeg(photo) then photo.row(y, from, to)
     end
   end
@@ -61,8 +59,14 @@ struct Image
   def resize(to_width: Int, to_height: Int) -> Image
     raise "an image needs a width and a height" if to_width < 1 || to_height < 1
     return self if to_width == width && to_height == height
-    turned = from_rows(to_width, height, scale(self, to_width)).transpose
-    from_rows(to_height, to_width, scale(turned, to_height)).transpose
+    piece(0, 0, width, height, to_width, to_height)
+  end
+
+  # A part of it with another size.
+  def piece(x: Int, y: Int, wide: Int, high: Int, to_width: Int, to_height: Int) -> Image
+    return from_rows(to_width, high, scale(self, x, y, wide, high, to_width)) if high == to_height
+    turned = from_rows(to_width, high, scale(self, x, y, wide, high, to_width)).transpose
+    from_rows(to_height, to_width, scale(turned, 0, 0, high, to_width, to_height)).transpose
   end
 
   # The largest that fits there with its shape. It never grows.
@@ -77,12 +81,15 @@ struct Image
 
   # Fills that size with its shape, and cuts what does not fit, the same on both sides.
   def cover(to_width: Int, to_height: Int) -> Image
-    big = if width * to_height > height * to_width
-      resize(at_least_1(width * to_height / height), to_height)
+    raise "an image needs a width and a height" if to_width < 1 || to_height < 1
+    # Cut before: a long and thin image would be huge with its new size.
+    if width * to_height > height * to_width
+      wide = at_least_1(height * to_width / to_height)
+      piece((width - wide) / 2, 0, wide, height, to_width, to_height)
     else
-      resize(to_width, at_least_1(height * to_width / width))
+      high = at_least_1(width * to_height / to_width)
+      piece(0, (height - high) / 2, width, high, to_width, to_height)
     end
-    big.crop((big.width - to_width) / 2, (big.height - to_height) / 2, to_width, to_height)
   end
 
   def crop(x: Int, y: Int, to_width: Int, to_height: Int) -> Image
@@ -90,7 +97,7 @@ struct Image
     if x < 0 || y < 0 || x + to_width > width || y + to_height > height
       raise "this part is out of the image, which has #{width}x#{height}"
     end
-    from_rows(to_width, to_height, (0...to_height).map { |i| part(y + i, x, x + to_width) })
+    piece(x, y, to_width, to_height, to_width, to_height)
   end
 
   # Rows in place of columns.
@@ -248,14 +255,13 @@ def blend(under: Int, over: Int) -> Int
   rgb(part.call(24), part.call(16), part.call(8), (all + 127) / 255)
 end
 
-# Each row with another width.
-def scale(image: Image, to: Int) -> [Bytes]
-  width = image.width
-  return image.rows if to == width
+# Each row of a part of an image, with another width.
+def scale(image: Image, left: Int, top: Int, width: Int, height: Int, to: Int) -> [Bytes]
+  return (0...height).map { |y| image.part(top + y, left, left + width) } if to == width
   # Positions have 16 bits after the point.
   step = width * 65536 / to
-  (0...image.height).map do |y|
-    row = image.row(y)
+  (0...height).map do |y|
+    row = image.part(top + y, left, left + width)
     out: [Int] = []
     to.times do |x|
       from = x * step

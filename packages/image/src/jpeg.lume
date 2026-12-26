@@ -118,13 +118,16 @@ struct Jpeg
   restart: Int = 0
   orientation: Int = 1
   adobe: Int = -1
+  jfif: Bool = false
+  # A small file can have many of them, and each one takes time.
+  scans: Int = 0
+  tables: Int = 0
   quants: [[Int]] = [[], [], [], []]
   # Tables with the size and the symbol for each group of 16 bits: 4 of DC and 4 of AC.
   codes: [[Int]] = [[], [], [], [], [], [], [], []]
   planes: [Plane] = []
 
   def read!
-    seen = false
     while true
       while self.at < source.size && source[at] != 255
         self.at += 1
@@ -148,15 +151,17 @@ struct Jpeg
       when 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf then raise "this kind of JPEG is not supported"
       when 0xda
         scan!(body)
-        seen = true
+        self.scans += 1
+        raise "this JPEG has too many parts" if scans > 100
       when 0xdb then quants!(body)
       when 0xdd then self.restart = body.big_endian(0, 2)
-      when 0xe1 then self.orientation = turn(body)
+      when 0xe0 then self.jfif = true if body.starts_with?("JFIF".bytes)
+      when 0xe1 then self.orientation = turn(body) if body.starts_with?("Exif".bytes)
       when 0xee then self.adobe = body[11] if body.size >= 12 && body.starts_with?("Adobe".bytes)
       else nil
       end
     end
-    raise "this JPEG is broken" if !seen
+    raise "this JPEG is broken" if scans == 0
     if progressive
       planes.size.times do |p|
         done!(p)
@@ -230,6 +235,8 @@ struct Jpeg
         look.push!(0)
       end
       self.codes[id] = look
+      self.tables += 1
+      raise "this JPEG has too many parts" if tables > 400
       i = symbol
     end
   end
@@ -545,8 +552,10 @@ end
 def decode_jpeg(data: Bytes, max: Int) -> Image
   j = Jpeg.new(data, max, zigzag)
   j.read!
-  # Photos have light and two differences of color, except if an old program says no.
-  yellow = j.planes.size == 3 && j.adobe != 0 || j.planes.size == 4 && j.adobe == 2
+  # Photos have light and two differences of color, except if a program that does not write JFIF
+  # says no, with its mark or with the names of the colors.
+  plain = !j.jfif && (j.adobe == 0 || j.adobe < 0 && j.planes.map(&.id) == "RGB".bytes.to_a)
+  yellow = j.planes.size == 3 && !plain || j.planes.size == 4 && j.adobe == 2
   o = j.orientation
   turned = o >= 5 && o <= 8
   width = if turned then j.height else j.width end
@@ -558,7 +567,7 @@ end
 
 # How the camera was, from 1 to 8, in the data of Exif.
 def turn(body: Bytes) -> Int
-  return 1 if body.size < 14 || !body.starts_with?("Exif".bytes)
+  return 1 if body.size < 14
   tiff = body[6...body.size]
   big = tiff[0] == 77
   number = ->(at: Int, size: Int) do
@@ -568,6 +577,7 @@ def turn(body: Bytes) -> Int
   start = number.call(4, 4)
   number.call(start, 2).times do |i|
     at = start + 2 + i * 12
+    break if at >= tiff.size
     return number.call(at + 8, 2) if number.call(at, 2) == 0x0112
   end
   1
