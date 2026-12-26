@@ -198,7 +198,8 @@ end
 ```
 
 `File` has `read`, `write`, `append`, `delete`, `exists?` and `list`, and `hex` for the first
-bytes of one that is not text. There are also `gets`, `env`, `arguments`, `now`, `random`
+bytes of one that is not text. `File.open(path, write: true) { |f| … }` is for a part of a file,
+with `read_at`, `write_at`, `lock` for the other tasks and programs, and `fsync`. There are also `gets`, `env`, `arguments`, `now`, `random`
 and `sleep`. `exit(3)` ends the program with that status, and `abort("no such file")` with 1
 after writing the message to the error output.
 

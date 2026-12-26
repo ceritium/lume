@@ -424,3 +424,8 @@ struct A\n  n: Int = 0\n  def add!(x: Int)\n    self.n += x\n  end\n  def all!(x
 struct A\n  n: Int = 0\n  def add!(x: Int)\n    self.n += x\n  end\n  def all!(xs: [Int])\n    xs.each { |x| self.add!(x) }\n  end\nend\ndef make -> A\n  A.new\nend\nmake.all!([1])~line 13: all! changes a value: store it in a variable first
 struct A\n  n: Int = 0\n  def add!(x: Int)\n    self.n += x\n  end\n  def all!(xs: [Int])\n    xs.each { |x| self.add!(x) }\n  end\nend\ndef make -> A\n  A.new\nend\nmake.nope!~line 13: A has no method 'nope!'
 [1].push!(2)~line 1: push! changes a value: store it in a variable first
+File.opne("a") { |f| puts f.size }~line 1: File has no function 'opne': did you mean 'open'?
+File.open("a")~line 1: File.open needs a block
+File.open("a") { |f| f.szie }~line 1: File has no method 'szie': did you mean 'size'?
+x: Int = File.open("a") { |f| f }~line 1: expected Int, found File
+struct File\n  a: Int\nend\nx: Int = File.new(3)~line 4: expected Int, found File

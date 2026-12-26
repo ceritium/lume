@@ -104,11 +104,23 @@ impl PartialEq for Ty {
 pub type Types = BTreeMap<String, Ty>;
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(&self.key().replace(MARK, ""))
+        let key = self.key().replace(MARK, "");
+        let mut parts = key.split(CORE);
+        let mut out = parts.next().unwrap().to_string();
+        for part in parts {
+            // Not the end of the name of another package.
+            if out.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                out.push_str(CORE);
+            }
+            out.push_str(part);
+        }
+        f.write_str(&out)
     }
 }
 /// Goes after the name of a type that is not known yet, as a struct can be called T or Record too.
 const MARK: char = '\'';
+/// Before the types that every program has, such as `File`.
+pub const CORE: &str = "core.";
 impl Ty {
     /// The name of this type, that no other has.
     fn key(&self) -> String {
@@ -600,8 +612,14 @@ impl Program {
         let scope = self.files.get(&file_of(line));
         match (name.split_once('.'), scope) {
             (Some((alias, name)), Some(s)) if s.imports.contains_key(alias) => format!("{}.{name}", s.imports[alias]),
-            (None, Some(s)) if !s.package.is_empty() => format!("{}.{name}", s.package),
-            _ => name.into(),
+            (package, _) => {
+                let own = match scope {
+                    Some(s) if package.is_none() && !s.package.is_empty() => format!("{}.{name}", s.package),
+                    _ => name.into(),
+                };
+                let core = format!("{CORE}{name}");
+                if !self.structs.contains_key(&own) && self.structs.contains_key(&core) { core } else { own }
+            }
         }
     }
 }
@@ -2992,7 +3010,9 @@ impl<'a> Checker<'a> {
             if name == CURSOR {
                 return self.found(line, Cursor::Type(n.clone()));
             }
-            if !self.prog.structs.contains_key(n) {
+            // `File` is a struct of core, and most of its functions are natives.
+            let of_core = n.strip_prefix(CORE).is_some_and(|c| c == short);
+            if !self.prog.structs.contains_key(n) || of_core && self.prog.method(n, ".", name).is_none() && name != "new" {
                 let n = short;
                 let standard = self.prog.files.get(&file_of(line)).is_some_and(|s| crate::load::is_standard(&s.package));
                 if n == "Runtime" && !standard {
@@ -3002,7 +3022,7 @@ impl<'a> Checker<'a> {
                     return self.native(line, native, vec![], args);
                 }
                 if natives::NATIVES.iter().any(|f| f.on == n && f.name.starts_with(char::is_alphabetic)) {
-                    return err(line, format!("{n} has no function '{name}'{}", near(name, on_type(self.prog, n))));
+                    return err(line, format!("{n} has no function '{name}'{}", near(name, on_type(self.prog, &of(self, n)))));
                 }
             }
             let given = match &recv.kind {
@@ -3244,7 +3264,7 @@ impl<'a> Checker<'a> {
         Ok(t(Ty::Nil, line, TKind::Serve(args, Box::new(task))))
     }
     fn call_def(&mut self, line: u32, name: String, me: &Ty, args: &[(Option<String>, Expr)], block: &Option<Block>, want: Option<&Ty>) -> Res<TExpr> {
-        let (ret, key, args) = self.call_with(line, &name, &name, me, vec![], None, args, block, want)?;
+        let (ret, key, args) = self.call_with(line, &name, name.strip_prefix(CORE).unwrap_or(&name), me, vec![], None, args, block, want)?;
         Ok(t(ret, line, TKind::Call(key, detach_all(args))))
     }
     fn native(&mut self, line: u32, n: &natives::Native, mut all: Vec<TExpr>, args: &[(Option<String>, Expr)]) -> Res<TExpr> {
