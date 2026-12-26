@@ -21,14 +21,10 @@ struct Post
   #=> def comments -> mvc.Many[Comment]
   #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
 
+  validates title, presence: true, length: 1..100
+  validates text, presence: true, length: 1..100_000
+
   def self.public -> [Post]
     Post.query.where(status: Status.Public.to_json).order("id desc").to_a
-  end
-
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("title", title, max: 100)
-    e.required!("text", text, max: 100_000)
-    e
   end
 end

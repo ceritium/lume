@@ -13,10 +13,6 @@ struct Comment
   #=> post_id: Int = 0
   #=> def post -> Post?
 
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("name", name, max: 60)
-    e.required!("text", text, max: 2000)
-    e
-  end
+  validates name, presence: true, length: 1..60
+  validates text, presence: true, length: 1..2000
 end

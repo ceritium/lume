@@ -20,13 +20,9 @@ struct Book
   sold: Bool = false
   cover: Cover = Cover.Hard
 
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("title", title, max: 20)
-    e.between!("pages", pages, 1, 5000)
-    e.wrong!("notes", "cannot be a secret") if notes == "secret"
-    e
-  end
+  validates title, presence: true, length: 1..20
+  validates pages, range: 1..5000
+  validates notes, with: if notes == "secret" then "cannot be a secret" else nil end
 end
 
 ALL = "title notes pages price rating sold cover"
@@ -84,12 +80,12 @@ end
 test "what is wrong, with the values as they came" do
   before = Book.count
   form = filled(app, {"title" => " ", "notes" => "secret", "pages" => "9999", "price" => "1,5", "rating" => "x", "cover" => "Paper"})
-  assert form.errors == {"title" => "is missing", "pages" => "has to be 5000 or less", "price" => "has to be a number", "rating" => "has to be a number", "cover" => "is not one of the options", "notes" => "cannot be a secret"}
+  assert form.errors == {"title" => ["is missing"], "pages" => ["has to be 5000 or less"], "price" => ["has to be a number"], "rating" => ["has to be a number"], "cover" => ["is not one of the options"], "notes" => ["cannot be a secret"]}
   assert form.value("price") == "1,5" && form.value("cover") == "Paper"
   assert form.save == nil
   assert Book.count == before
   missing = filled(app, {"title" => "a", "pages" => "99999999999999999999", "price" => " ", "cover" => "Hard"})
-  assert missing.errors == {"pages" => "has to be a number", "price" => "is missing"}
+  assert missing.errors == {"pages" => ["has to be a number"], "price" => ["is missing"]}
 end
 
 test "only the fields that the program says" do
@@ -112,7 +108,7 @@ test "the errors in the language of the visitor" do
   t = Texts.new("es")
   sent = {"title" => "", "pages" => "9999", "price" => "x", "cover" => "Hard"}
   form = mvc.form_for(context(app, sent, ->(p: web.Problem) { words(t, p) }), Book.new(title: ""), only: ALL.split(" "))
-  assert form.errors == {"title" => "falta", "pages" => "tiene que ser 5000 o menos", "price" => "está mal"}
+  assert form.errors == {"title" => ["falta"], "pages" => ["tiene que ser 5000 o menos"], "price" => ["está mal"]}
 end
 
 test "the page" do

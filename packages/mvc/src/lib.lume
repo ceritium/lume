@@ -4,7 +4,9 @@ require "./controller"
 require "./errors"
 require "./form"
 require "./many"
+require "./rules"
 import ar
+import web
 
 interface Model
   include ar.Stored
@@ -21,28 +23,83 @@ interface Model
     end
   end
 
-  # What is wrong with the values. Each model writes its own.
+  # As in Rails: validates title, presence: true, length: 3..80
+  # What is missing has no other problem.
+  macro validates(field, presence, length, range, inclusion, email, uniqueness, with, message, if: condition)
+    def rules(&found: Wrong -> Nil)
+      return if given?(condition) && !condition
+      if given?(presence)
+        if Rule.missing?(field)
+          yield Wrong.new(:field, web.Problem.Missing, message)
+          return
+        end
+      end
+      if given?(length)
+        yield Wrong.new(:field, web.Problem.Short(length.first), message) if Rule.short?(field, length)
+        yield Wrong.new(:field, web.Problem.Long(length.last), message) if Rule.long?(field, length)
+      end
+      if given?(range)
+        yield Wrong.new(:field, web.Problem.Small(range.first), message) if Rule.small?(field, range)
+        yield Wrong.new(:field, web.Problem.Large(range.last), message) if Rule.large?(field, range)
+      end
+      if given?(inclusion)
+        yield Wrong.new(:field, web.Problem.NotOption, message) if !Rule.option?(field, inclusion)
+      end
+      if given?(email)
+        yield Wrong.new(:field, web.Problem.NotEmail, message) if !Rule.email?(field)
+      end
+      if given?(uniqueness)
+        yield Wrong.new(:field, web.Problem.Taken, message) if !Rule.none?(field) && !Self.query.where(field: field).where("id <> ?", id).empty?
+      end
+      if given?(with)
+        yield Wrong.new(:field, nil, with)
+      end
+    end
+  end
+
+  # Those of all its `validates`.
+  def rules(&found: Wrong -> Nil) -> Nil
+    nil
+  end
+
+  # What is wrong between several fields. Each model can write its own.
   def validate -> Errors
     Errors.new
   end
 
-  # In English. In other languages: post.validate.texts(words)
-  def errors -> {String => String}
-    self.validate.texts
+  # All that is wrong with it. In another language: post.problems.texts(words)
+  def problems -> Errors
+    out = Errors.new
+    # What `with` finds can be nothing.
+    self.rules { |wrong| out.all.push!(wrong) if wrong.problem != nil || wrong.text != nil }
+    out.all = out.all + self.validate.all
+    out
+  end
+
+  # In English, as in Rails: {"title" => ["is missing"]}
+  def errors -> {String => [String]}
+    self.problems.texts
   end
 
   def valid? -> Bool
-    self.validate.empty?
+    self.problems.empty?
   end
 
   # Gives it back as it was saved, with its id, or nil if it is not valid.
   def save -> Model?
-    if self.validate.empty? then self.write else nil end
+    return nil if !self.valid?
+    begin
+      self.write
+    rescue => e
+      # Another request can take a name after this one asked for it.
+      raise e if self.valid?
+      nil
+    end
   end
 
   # An error if it is not valid. The variable has the new id after it.
   def save! -> Model
-    self.validate.check(Model.name)
+    self.problems.check(Model.name)
     saved = self.write
     self = saved
     saved
@@ -50,7 +107,7 @@ interface Model
 
   # Nil only if a `unique` of the table does not allow it. An error if it is not valid.
   def self.create_new(record: Model) -> Model?
-    record.validate.check(Model.name)
+    record.problems.check(Model.name)
     Model.table.insert_new(record)
   end
 

@@ -6,7 +6,7 @@ import web
 struct Form[Model]
   record: Model
   values: {String => String}
-  errors: {String => String} = {}
+  errors: {String => [String]} = {}
 
   def ok? -> Bool
     errors.empty?
@@ -17,12 +17,12 @@ struct Form[Model]
   end
 
   def error(name: String) -> String
-    errors[name] || ""
+    (errors[name] || []).join(", ")
   end
 
   # Something that the model does not know, such as a name that is taken.
   def wrong!(name: String, text: String)
-    self.errors[name] = text if errors[name] == nil
+    self.errors[name] = (errors[name] || []) + [text]
   end
 
   # The record as it was saved, or nil if the form has errors.
@@ -100,9 +100,9 @@ def fill(c: Context, record: Model, only: [String]) -> Form[Model]
       problems.problem!(name, web.Problem.NotOption)
     end
   end
-  rules = filled.validate
-  rules.problems.each { |name, problem| problems.problem!(name, problem) }
-  rules.others.each { |name, text| problems.wrong!(name, text) }
+  # What could not be read is not in the record.
+  unread = problems.all.map(&.field)
+  problems.all = problems.all + filled.problems.all.reject { |wrong| unread.include?(wrong.field) }
   Form.new(filled, values, problems.texts(c.words))
 end
 

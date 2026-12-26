@@ -16,13 +16,12 @@ struct Post
   has_one cover: Cover
   #=> def cover -> Cover?
 
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("title", title, max: 20)
-    e.between!("stars", stars, 0, 5)
-    e.option!("kind", kind, ["text", "photo"])
-    e.wrong!("title", "cannot shout") if title != "" && title == title.upcase
-    e
+  validates title, presence: true, length: 1..20, with: shouting
+  validates stars, range: 0..5
+  validates kind, inclusion: ["text", "photo"]
+
+  def shouting -> String?
+    if title == title.upcase then "cannot shout" else nil end
   end
 end
 
@@ -53,6 +52,29 @@ struct Cover
   belongs_to post: Post
   #=> post_id: Int = 0
   #=> def post -> Post?
+end
+
+struct Member
+  include mvc.Model
+
+  id: Int = 0
+  email: String
+  code: String
+  name: String
+  age: Int? = nil
+  nick: String? = nil
+  guest: Bool = false
+
+  validates email, email: true, uniqueness: true
+  validates name, presence: true, if: !guest, message: "who are you?"
+  validates age, range: 18..120
+  validates nick, length: 2..10, uniqueness: true
+
+  def validate -> mvc.Errors
+    e = mvc.Errors.new
+    e.wrong!("nick", "is your name") if nick == name
+    e
+  end
 end
 
 # A model of the program on top of that of mvc.
@@ -92,25 +114,67 @@ ar.migrate([
   "create table posts (id #{ar.id}, title text not null, stars bigint not null, kind text not null)",
   "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
   "create table covers (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, image text not null)",
+  "create table members (id #{ar.id}, email text not null unique, code text not null unique, name text not null, age bigint, nick text, guest boolean not null)",
   "create table tags (id #{ar.id}, name text not null unique)",
 ])
 
 test "what is wrong with each field" do
   assert Post.new(title: "a").valid?
-  assert Post.new(title: " ", stars: 6, kind: "x").errors == {"title" => "is missing", "stars" => "has to be 5 or less", "kind" => "is not one of the options"}
-  assert Post.new(title: "a", stars: -1).errors == {"stars" => "has to be 0 or more"}
-  assert Post.new(title: "b" * 21).errors == {"title" => "can have 20 characters at most"}
-  assert Comment.new(text: "a").errors == {"text" => "needs 2 characters or more"}
+  assert Post.new(title: " ", stars: 6, kind: "x").errors == {"title" => ["is missing"], "stars" => ["has to be 5 or less"], "kind" => ["is not one of the options"]}
+  assert Post.new(title: "a", stars: -1).errors == {"stars" => ["has to be 0 or more"]}
+  assert Post.new(title: "b" * 21).errors == {"title" => ["can have 20 characters at most"]}
+  assert Comment.new(text: "a").errors == {"text" => ["needs 2 characters or more"]}
 end
 
-test "a problem of the program, only if the field has no other" do
-  assert Post.new(title: "HELLO").errors == {"title" => "cannot shout"}
-  assert Post.new(title: "HELLO" * 5).errors == {"title" => "can have 20 characters at most"}
+test "a problem of the program, and all those of a field" do
+  assert Post.new(title: "HELLO").errors == {"title" => ["cannot shout"]}
+  assert Post.new(title: "HELLO" * 5).errors == {"title" => ["can have 20 characters at most", "cannot shout"]}
 end
 
 test "in another language" do
-  texts = Post.new(title: "", stars: 9).validate.texts(->(p: web.Problem) { spanish(p) })
-  assert texts == {"title" => "falta", "stars" => "tiene que ser 5 o menos"}
+  texts = Post.new(title: "", stars: 9).problems.texts(->(p: web.Problem) { spanish(p) })
+  assert texts == {"title" => ["falta"], "stars" => ["tiene que ser 5 o menos"]}
+end
+
+test "the rules that depend on others, and what can be nil" do
+  member = Member.new(email: "ana@example.com", code: "A1", name: "Ana")
+  assert member.errors == {}
+  ["", "ana", "ana@example", "@example.com", "a b@example.com", "ana@example..com", "a@b@c.com"].each do |email|
+    wrong = member
+    wrong.email = email
+    assert wrong.errors == {"email" => ["is not an email address"]}
+  end
+  member.guest = true
+  member.name = ""
+  assert member.valid?
+  member.guest = false
+  assert member.errors == {"name" => ["who are you?"]}
+  member.name = "Ana"
+  member.age = 7
+  member.nick = "x"
+  assert member.errors == {"age" => ["has to be 18 or more"], "nick" => ["needs 2 characters or more"]}
+  # Those of `validate` go after them.
+  member.age = 30
+  member.nick = "Ana"
+  assert member.errors == {"nick" => ["is your name"]}
+end
+
+test "what another row has" do
+  ana = Member.new(email: "ana@example.com", code: "A1", name: "Ana")
+  ana.save!
+  assert ana.valid?
+  ana.name = "Anna"
+  assert ana.save == ana
+  same = Member.new(email: "ana@example.com", code: "A2", name: "Eva")
+  assert same.errors == {"email" => ["is already taken"]}
+  assert same.save == nil
+  # Nothing says that this one is unique, except for the table.
+  same.email = "eva@example.com"
+  same.code = "A1"
+  assert failure { same.save }.include?("code")
+  # Two without a nick are not the same.
+  same.code = "A3"
+  assert same.save != nil
 end
 
 test "save gives nil if it is not valid" do

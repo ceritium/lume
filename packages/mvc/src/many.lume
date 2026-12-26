@@ -8,7 +8,7 @@ struct Many[Model]
 
   # Nil if it is not valid. Whatever it had before, now it belongs to this one.
   def create(record: Model) -> Model?
-    if record.validate.empty? then rows.create(record) else nil end
+    if record.valid? then rows.create(record) else nil end
   end
 
   def all(order: String = "id") -> [Model]

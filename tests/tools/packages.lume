@@ -156,7 +156,7 @@ expect("no command", fails("exec greet"), "the package greet has no command")
 expect("unknown command", fails("exec nope", "x"), "there is no package 'nope' in the index")
 expect("new site", lume("exec mvc new blog", "x"), "Created blog")
 raise "lume exec left a lock outside of a project" if File.exists?("#{tmp}/x/lume.lock")
-expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.2\"")
+expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.3\"")
 expect("resource", lume("exec mvc generate blog_post title:String text:Text order:Int price:Float public:Bool", "x/blog"), "http://localhost:3000/blog_posts")
 raise "the pages are not next to their controller" if !read("x/blog/src/blog_posts/controller.lume").include?("page(render(\"index\", blog_posts: ")
 expect("accounts", lume("exec mvc generate accounts", "x/blog"), "The resources now ask for an account")
@@ -169,7 +169,7 @@ expect("two parents", fails("exec mvc generate y a:Int box:Box reply:Reply", "x/
   expect("a resource called #{name}", fails("exec mvc generate #{name} a:Int", "x/blog"), "#{name} cannot be the name of a resource")
 end
 expect("field of the owner", fails("exec mvc generate y user_id:Int user:User", "x/blog"), "the field user_id is repeated")
-["save", "delete", "to_row", "errors", "e"].each do |name|
+["save", "delete", "to_row", "errors", "problems"].each do |name|
   expect("a field called #{name}", fails("exec mvc generate y #{name}:Bool", "x/blog"), "#{name} cannot be the name of a field")
 end
 expect("field called as the owner", fails("exec mvc generate y user:String user:User", "x/blog"), "the field user has the name of what y belongs to")

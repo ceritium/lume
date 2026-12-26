@@ -7,6 +7,8 @@ enum Problem
   Small(min: Int)
   Large(max: Int)
   NotOption
+  NotEmail
+  Taken
 end
 
 # The text of a problem, unless `web.app` receives another function.
@@ -19,6 +21,8 @@ def english(problem: Problem) -> String
   when Small(min) then "has to be #{min} or more"
   when Large(max) then "has to be #{max} or less"
   when NotOption then "is not one of the options"
+  when NotEmail then "is not an email address"
+  when Taken then "is already taken"
   end
 end
 

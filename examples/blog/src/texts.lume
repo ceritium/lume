@@ -19,5 +19,7 @@ def problem(t: Texts, p: web.Problem) -> String
   when Small(min) then t.problems.small(min: min.to_s)
   when Large(max) then t.problems.large(max: max.to_s)
   when NotOption then t.problems.option
+  when NotEmail then t.problems.email
+  when Taken then t.problems.taken
   end
 end

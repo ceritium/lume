@@ -13,11 +13,7 @@ struct Post
   #=> def comments -> mvc.Many[Comment]
   #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
 
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("title", title)
-    e
-  end
+  validates title, presence: true, length: 1..255
 end
 
 struct Comment

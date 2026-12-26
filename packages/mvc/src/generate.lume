@@ -43,7 +43,7 @@ end
 
 def new_site(name: String) -> {String => String}
   files = {
-    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.2\"\nmvc = \"0.2\"\nweb = \"0.3\"\n",
+    "lume.toml" => "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nar = \"0.2\"\nmvc = \"0.3\"\nweb = \"0.4\"\n",
     ".gitignore" => "/build\n*.db\n*.db-*\n",
   }
   [
@@ -78,8 +78,7 @@ def parse_resource(name: String, fields: [String]) -> Resource
     raise "'#{field}' has to be a name and a type, such as title:String" if parts.size != 2
     check_word(parts[0])
     raise "a table already has an id" if parts[0] == "id"
-    raise "e cannot be the name of a field, because the rules of the model use it" if parts[0] == "e"
-    raise "#{parts[0]} cannot be the name of a field, because all the models have a method with that name" if ["save", "delete", "to_row", "errors", "validate", "write"].include?(parts[0])
+    raise "#{parts[0]} cannot be the name of a field, because all the models have a method with that name" if ["save", "delete", "to_row", "errors", "problems", "rules", "validate", "write"].include?(parts[0])
     if ["String", "Text", "Int", "Float", "Bool"].include?(parts[1])
       found.push!(Field.new(parts[0], parts[1]))
     elsif parts[1] != camel(parts[0])
@@ -199,13 +198,12 @@ end
 def rules(fields: [Field]) -> String
   lines = fields.flat_map do |f|
     case f.type
-    when "String" then ["    e.required!(\"#{f.name}\", #{f.name})"]
-    when "Text" then ["    e.required!(\"#{f.name}\", #{f.name}, max: 100_000)"]
+    when "String" then ["  validates #{f.name}, presence: true, length: 1..255"]
+    when "Text" then ["  validates #{f.name}, presence: true, length: 1..100_000"]
     else no_lines
     end
   end
-  return "" if lines.empty?
-  (["", "  def validate -> mvc.Errors", "    e = mvc.Errors.new"] + lines + ["    e", "  end", ""]).join("\n")
+  if lines.empty? then "" else ([""] + lines + [""]).join("\n") end
 end
 
 # The value of a field in a new one, before anybody writes in it.

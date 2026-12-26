@@ -1,35 +1,47 @@
 import web
 
-# What is wrong with each field. Only the first problem of a field stays. They are not texts
-# until somebody reads them, so that each visitor can have them in their language.
+# Something wrong with a field: a problem, which each visitor can have in their language, or a
+# text that the program writes itself.
+struct Wrong
+  field: String
+  problem: web.Problem?
+  text: String? = nil
+
+  def words(words: (web.Problem -> String)) -> String?
+    if text then text elsif problem then words.call(problem) else nil end
+  end
+end
+
+# What is wrong with each field, in the order in which it was found.
 struct Errors
-  problems: {String => web.Problem} = {}
-  # Those that the program writes itself.
-  others: {String => String} = {}
+  all: [Wrong] = []
 
   def empty? -> Bool
-    problems.empty? && others.empty?
+    all.empty?
   end
 
   # `words` is the function that `web.app` also takes.
-  def texts(words: (web.Problem -> String) = ->(p: web.Problem) { web.english(p) }) -> {String => String}
-    out = others
-    problems.each { |name, problem| out[name] = words.call(problem) }
+  def texts(words: (web.Problem -> String) = ->(p: web.Problem) { web.english(p) }) -> {String => [String]}
+    out: {String => [String]} = {}
+    all.each do |wrong|
+      text = wrong.words(words)
+      out[wrong.field] = (out[wrong.field] || []) + [text] if text
+    end
     out
   end
 
   # Stops with all of them if there is any.
   def check(type: String)
-    raise "#{type} is not valid: #{self.texts.map { |name, text| "#{name} #{text}" }.join(", ")}" if !self.empty?
+    raise "#{type} is not valid: #{self.texts.map { |name, texts| "#{name} #{texts.join(", ")}" }.join(", ")}" if !self.empty?
   end
 
   def problem!(name: String, problem: web.Problem)
-    self.problems[name] = problem if problems[name] == nil && others[name] == nil
+    self.all.push!(Wrong.new(name, problem))
   end
 
-  # Anything else, with its text: wrong!("title", "is taken")
+  # Anything else, with its text: wrong!("title", "cannot shout")
   def wrong!(name: String, text: String)
-    self.others[name] = text if problems[name] == nil && others[name] == nil
+    self.all.push!(Wrong.new(name, nil, text))
   end
 
   # Only spaces are nothing too.
