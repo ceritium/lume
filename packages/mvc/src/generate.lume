@@ -192,7 +192,8 @@ def test_lines(source: String, r: Resource) -> String
   ].join("\n") + "\n"
   text = source.replace("SENT", r.fields.map { |f| "\"#{f.name}\" => \"#{example(f)}\"" }.join(", "))
   text = text.replace("BEFORE\n", before.map { |l| "#{l}\n" }.join(""))
-  text = text.replace("WRONG\n", if r.fields.all? { |f| f.type == "Bool" } then "" else "  assert ask(app, \"POST\", \"PATH\").status == 422\n" end)
+  filled = r.fields.find { |f| f.type != "Bool" }
+  text = text.replace("WRONG\n", if filled then "  assert ask(app, \"POST\", \"PATH\", form: good.merge({\"#{filled.name}\" => \"\"})).status == 422\n" else "" end)
   text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, \"GET\", \"PATH/new\").body.include?(\" checked\")\n" else "" end)
   text = text.replace("CHECKED\n", if boxes then "  assert ask(app, \"GET\", \"PATH/1/edit\").body.include?(\" checked\")\n" else "" end)
   back = if parent then "  assert ask(app, \"GET\", \"PATH\").body.include?(\"href=\\\"#{test_path(parent.rows, parent.above)}/1\\\"\")\n" else "" end

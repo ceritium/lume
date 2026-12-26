@@ -85,6 +85,8 @@ def fill(c: Context, record: Model, only: [String]) -> Form[Model]
   only.each do |name|
     field = Model.fields[name] || raise("#{Model.name} has no field #{name}")
     raise "the id of a #{Model.name} cannot come from a form" if name == "id"
+    # A box without a check is the only one that a browser does not send.
+    next if c.req.form[name] == nil && field.type != "Bool"
     sent = c.req.form[name] || ""
     values[name] = sent
     problem = missing(field.type, field.optional, sent)

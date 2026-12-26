@@ -208,7 +208,8 @@ The same template is good to change a post: give `form_for` the one of the table
 | `form.wrong!("title", "is taken")` | What the model does not know. Then `form.save` gives nil |
 
 - `only` has the fields that this form changes. The visitor can send others, such as an `admin`, and
-  nothing happens. All the ones in `only` have to be in the form: one that does not come is empty.
+  nothing happens. One of `only` that does not come stays as it was, except a box to check, which a
+  browser only sends with its check.
 - What does not fit in its type, such as `abc` for an Int, is an error of its field, and the form
   shows it again as it came.
 - A field that can be nil, such as `String?`, is nil when it is empty.
