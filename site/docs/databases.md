@@ -133,6 +133,7 @@ struct Comment
 end
 
 Comment.recent.where(post_id: 1).limit(5).each { |c| puts c.text }
+Comment.query.where("text = ?", "").delete_all    # how many there were
 ```
 
 What all your models share goes in an interface of yours that includes `ar.Model`:

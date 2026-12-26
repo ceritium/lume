@@ -169,3 +169,24 @@ test "the first of none" do
   assert Comment.query.limit(0).first == nil
   assert Comment.query.limit(3).first != nil
 end
+
+test "delete those of a query" do
+  others = Phone.count
+  5.times { |i| Phone.new(condition: "old", values: i).save }
+  assert Phone.query.where(condition: "old").where("\"values\" > ?", 3).delete_all == 1
+  # The limit and the order say which ones.
+  assert Phone.query.where(condition: "old").order("id desc").limit(1).delete_all == 1
+  assert Phone.where(condition: "old").map(&.values) == [0, 1, 2]
+  assert Phone.query.where(condition: "old").limit(0).delete_all == 0
+  assert Phone.query.where(condition: "' or 1 = 1").delete_all == 0
+  assert Phone.query.where(condition: "old").delete_all == 3
+  assert Phone.count == others && others > 0
+end
+
+test "delete some of those of another row" do
+  post = Post.new(title: "three").save
+  [true, false, true].each { |ok| post.comments.create(Comment.new(text: "x", approved: ok)) }
+  before = Comment.count
+  assert post.comments.query.merge(Comment.approved).delete_all == 2
+  assert post.comments.count == 1 && Comment.count == before - 2
+end

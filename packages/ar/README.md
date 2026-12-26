@@ -97,6 +97,12 @@ post.comments.query.merge(Comment.approved)                             # the ap
 
 Each step gives another query, and the one before does not change. It is not a list: `to_a` gives one.
 
+`delete_all` deletes its rows in the database, without reading them, and returns how many there were:
+
+```ruby
+Session.query.where("expires < ?", now).delete_all
+```
+
 ## Models of your own
 
 A package with its own way to save starts from `ar.Stored`, which is `ar.Model` without `save`,
