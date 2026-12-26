@@ -1,0 +1,230 @@
+# Conditions with their values, and queries that are made of parts.
+import sql
+
+# What a condition with a name can receive. Arguments of these types are converted on their own.
+enum Value
+  Null
+  Integer(value: Int)
+  Real(value: Float)
+  Truth(value: Bool)
+  Text(value: String)
+  Integers(values: [Int])
+  Texts(values: [String])
+end
+
+# SQL with $1, $2... and what goes in each one.
+struct Condition
+  text: String
+  values: [sql.Value] = []
+
+  # The place of one more value, or the places of a list.
+  def place!(value: Value) -> String
+    case value
+    when Null then self.add!(sql.Value.Null)
+    when Integer(v) then self.add!(sql.Value.Integer(v))
+    when Real(v) then self.add!(sql.Value.Real(v))
+    when Truth(v) then self.add!(sql.Value.Truth(v))
+    when Text(v) then self.add!(sql.Value.Text(v))
+    # Without any, null is equal to nothing.
+    when Integers(all) then if all.empty? then "null" else all.map(&.to_s).join(", ") end
+    when Texts(all)
+      places: [String] = []
+      all.each { |v| places.push!(self.add!(sql.Value.Text(v))) }
+      if places.empty? then "null" else places.join(", ") end
+    end
+  end
+
+  def add!(value: sql.Value) -> String
+    self.values.push!(value)
+    "$#{values.size}"
+  end
+
+  # Those of a column: approved = $1, post_id in (1, 2) or name is null.
+  def column!(name: String, value: Value) -> String
+    case value
+    when Null then "#{quoted(name)} is null"
+    when Integers(_), Texts(_) then "#{quoted(name)} in (#{self.place!(value)})"
+    else "#{quoted(name)} = #{self.place!(value)}"
+    end
+  end
+end
+
+# The names are columns if there is no text, and the :names of the text if there is. Its values can
+# also go as ? or, as in PostgreSQL, $1.
+def condition_of(record: String, columns: [String], text: String?, values: [sql.Value], named: {String => Value}) -> Condition
+  out = Condition.new("", values)
+  if text == nil
+    parts: [String] = []
+    named.each do |name, value|
+      raise "#{record} has no field #{name}" if !columns.include?(name)
+      parts.push!(out.column!(name, value))
+    end
+    out.text = if parts.empty? then "1 = 1" else parts.join(" and ") end
+    return out
+  end
+  marks = marks(text)
+  if !named.empty?
+    raise "the values of '#{text}' go either with names or without them" if !values.empty?
+    unused = named.keys.find { |name| !marks.include?(":#{name}") }
+    raise "'#{text}' has no :#{unused}" if unused
+    places: {String => String} = {}
+    named.each { |name, value| places[":#{name}"] = out.place!(value) }
+    missing = marks.find { |mark| mark.starts_with?(":") && !places.key?(mark) }
+    raise "'#{text}' needs a value for #{missing}" if missing
+    out.text = with_marks(text) { |mark, i| places[mark] || mark }
+    return out
+  end
+  # In PostgreSQL ? is also an operator, for those that use $1.
+  asked = marks.select { |mark| mark == "?" }.size
+  if asked == 0 || values.empty? || marks.any? { |mark| mark.starts_with?("$") }
+    out.text = text
+    return out
+  end
+  raise "'#{text}' needs #{asked} values, and has #{values.size}" if asked != values.size
+  out.text = with_marks(text) { |mark, i| if mark == "?" then "$#{i}" else mark end }
+  out
+end
+
+# Without a text that can say another order, they go by id.
+def by_id(text: String?, c: Condition) -> String
+  if text == nil then "#{c.text} order by id" else c.text end
+end
+
+def one_by_id(text: String?, c: Condition) -> String
+  by_id(text, c) + if text == nil then " limit 1" else "" end
+end
+
+def marks(text: String) -> [String]
+  pieces(text).select { |piece| mark?(piece) }
+end
+
+# The block gives what goes in the place of each mark, from its number among those that are the same.
+def with_marks(text: String, &block: String, Int -> String) -> String
+  asked = 0
+  out = ""
+  pieces(text).each do |piece|
+    asked += 1 if piece == "?"
+    out += if mark?(piece) then yield(piece, asked) else piece end
+  end
+  out
+end
+
+def mark?(piece: String) -> Bool
+  piece == "?" || piece.size > 1 && (piece.starts_with?(":") && piece != "::" || piece.starts_with?("$"))
+end
+
+# The text in pieces: ?, :name and $1 alone, and what is between quotes as it is.
+def pieces(text: String) -> [String]
+  letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+  digits = "0123456789"
+  chars = text.chars
+  out: [String] = []
+  i = 0
+  while i < chars.size
+    from = i
+    c = chars[i]
+    after = if i + 1 < chars.size then chars[i + 1] else "" end
+    i += 1
+    if c == "'" || c == "\""
+      while i < chars.size && chars[i] != c
+        i += 1
+      end
+      i += 1 if i < chars.size
+    elsif c == ":" && after == ":"
+      i += 1
+    elsif c == ":" && after != "" && letters.include?(after)
+      while i < chars.size && (letters.include?(chars[i]) || digits.include?(chars[i]))
+        i += 1
+      end
+    elsif c == "$" && after != "" && digits.include?(after)
+      while i < chars.size && digits.include?(chars[i])
+        i += 1
+      end
+    end
+    out.push!(chars[from...i].join(""))
+  end
+  out
+end
+
+# The rows of a table, in parts: Comment.query.where(approved: true).order("id desc"). It does not
+# ask the database until something needs the rows, so a model can give names to its own:
+#   def self.approved -> ar.Query[Comment]
+struct Query[Record]
+  table: Table[Record]
+  conditions: [String] = []
+  values: [sql.Value] = []
+  # SQL from the program, never from a visitor.
+  ordering: String? = nil
+  most: Int? = nil
+
+  # All the conditions have to be true. Those of each call count their $1 from the start.
+  def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> Query[Record]
+    self.joined(table.condition(condition, values, fields))
+  end
+
+  def joined(more: Condition) -> Query[Record]
+    out = self
+    before = values.size
+    out.conditions.push!("(" + with_marks(more.text) { |mark, i| if mark.starts_with?("$") then "$#{(mark[1..-1].to_i || 0) + before}" else mark end } + ")")
+    out.values = values + more.values
+    out
+  end
+
+  # The last one counts. Without any, by id.
+  def order(by: String) -> Query[Record]
+    out = self
+    out.ordering = by
+    out
+  end
+
+  def limit(n: Int) -> Query[Record]
+    out = self
+    out.most = n
+    out
+  end
+
+  # What this one asks for and what the other does too: post.comments.query.merge(Comment.approved)
+  def merge(other: Query[Record]) -> Query[Record]
+    out = self.joined(Condition.new(other.condition, other.values))
+    out.ordering = other.ordering || ordering
+    out.most = other.most || most
+    out
+  end
+
+  def condition -> String
+    if conditions.empty? then "1 = 1" else conditions.join(" and ") end
+  end
+
+  def to_a -> [Record]
+    top = most
+    limit = if top then " limit #{top}" else "" end
+    table.where("#{self.condition} order by #{ordering || "id"}#{limit}", *values)
+  end
+
+  def first -> Record?
+    self.limit(1).to_a.first
+  end
+
+  def count -> Int
+    all = table.count(self.condition, *values)
+    top = most || all
+    if top < all then top else all end
+  end
+
+  def empty? -> Bool
+    self.count == 0
+  end
+
+  def each(&block: Record -> Nil)
+    self.to_a.each { |r| yield r }
+  end
+
+  def map(&block: Record -> T) -> [T]
+    self.to_a.map { |r| yield r }
+  end
+
+  # {Int => [Comment]}: Comment.query.where(post_id: ids).group_by(&.post_id)
+  def group_by(&block: Record -> Key) -> {Key => [Record]}
+    self.to_a.group_by { |r| yield r }
+  end
+end

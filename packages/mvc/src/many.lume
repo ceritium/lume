@@ -15,20 +15,24 @@ struct Many[Model]
     rows.all(order)
   end
 
-  def where(condition: String, *values: sql.Value) -> [Model]
-    rows.where(condition, *values)
+  def where(condition: String? = nil, *values: sql.Value, **fields: ar.Value) -> [Model]
+    rows.where(condition, *values, **fields)
   end
 
-  def first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Model?
-    rows.first(condition, *values)
+  def first(condition: String? = nil, *values: sql.Value, **fields: ar.Value) -> Model?
+    rows.first(condition, *values, **fields)
   end
 
   def find(id: Int) -> Model?
     rows.find(id)
   end
 
-  def count(condition: String = "1 = 1", *values: sql.Value) -> Int
-    rows.count(condition, *values)
+  def count(condition: String? = nil, *values: sql.Value, **fields: ar.Value) -> Int
+    rows.count(condition, *values, **fields)
+  end
+
+  def query -> ar.Query[Model]
+    rows.query
   end
 
   def empty? -> Bool

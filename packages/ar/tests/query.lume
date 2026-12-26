@@ -1,0 +1,134 @@
+import ar
+import sql
+
+struct Post
+  include ar.Model
+
+  id: Int = 0
+  title: String
+
+  has_many comments: Comment
+  #=> def comments -> ar.Many[Comment]
+  #=> def self.comments_of(records: [Post]) -> {Int => [Comment]}
+end
+
+struct Comment
+  include ar.Model
+
+  id: Int = 0
+  text: String
+  stars: Int = 0
+  approved: Bool = false
+  note: String? = nil
+
+  belongs_to post: Post
+  #=> post_id: Int = 0
+  #=> def post -> Post?
+
+  def self.approved -> ar.Query[Comment]
+    Comment.query.where(approved: true)
+  end
+
+  def self.best -> ar.Query[Comment]
+    Comment.query.order("stars desc, id").limit(2)
+  end
+end
+
+ar.connect(env("DATABASE_URL") || "sqlite::memory:")
+ar.migrate([
+  "create table posts (id #{ar.id}, title text not null)",
+  "create table comments (id #{ar.id}, post_id bigint not null, text text not null, stars bigint not null, approved boolean not null, note text)",
+])
+
+one = Post.new(title: "one").save
+two = Post.new(title: "two").save
+one.comments.create(Comment.new(text: "a?", stars: 1, approved: true))
+one.comments.create(Comment.new(text: "b", stars: 5, note: "x"))
+two.comments.create(Comment.new(text: "c", stars: 3, approved: true))
+two.comments.create(Comment.new(text: "d", stars: 4, approved: true, note: "y"))
+
+def texts(list: [Comment]) -> String
+  list.map(&.text).join(" ")
+end
+
+def problem(&block: -> T) -> String
+  begin
+    yield
+    ""
+  rescue => e
+    e
+  end
+end
+
+test "by the columns" do
+  assert texts(Comment.where(approved: true)) == "a? c d"
+  assert texts(Comment.where(approved: true, post_id: two.id)) == "c d"
+  assert texts(Comment.where(text: ["b", "d", "z"])) == "b d"
+  assert texts(Comment.where(stars: [5, 1])) == "a? b"
+  assert texts(Comment.where(note: nil)) == "a? c"
+  nobody: [Int] = []
+  assert Comment.where(id: nobody).empty?
+  assert Comment.first(text: "c")&.stars == 3
+  assert Comment.first(text: "z") == nil
+  assert Comment.count(approved: true) == 3 && Comment.count == 4
+  assert problem { Comment.where(aproved: true) }.include?("Comment has no field aproved")
+end
+
+test "values in the text" do
+  assert texts(Comment.where("stars > ? and text <> ? order by stars desc", 1, "c")) == "b d"
+  assert texts(Comment.where("stars > :least or text = :text order by id", least: 4, text: "c")) == "b c"
+  assert texts(Comment.where("text = :q or note = :q", q: "x")) == "b"
+  assert texts(Comment.where("stars in (:stars) and text in (:texts) order by id", stars: [1, 3], texts: ["c", "d"])) == "c"
+  assert texts(Comment.where("stars > $1 order by id", 3)) == "b d"
+  # What is between quotes is not a place.
+  assert texts(Comment.where("text = 'a?' and stars = ?", 1)) == "a?"
+  assert Comment.count("text <> ':no' and stars > :least", least: 1) == 3
+  assert Comment.first("stars = ?", 3)&.text == "c"
+end
+
+test "mistakes in the values" do
+  assert problem { Comment.where("stars > ? and stars < ?", 1) }.include?("needs 2 values, and has 1")
+  assert problem { Comment.where("stars > :least", most: 1) }.include?("has no :most")
+  assert problem { Comment.where("stars > :least and stars < :most", least: 1) }.include?("needs a value for :most")
+  assert problem { Comment.where("stars > ?", 1, least: 1) }.include?("either with names or without")
+end
+
+test "nothing in a value is SQL" do
+  bad = "x' or '1' = '1"
+  assert Comment.where(text: bad).empty? && Comment.where(text: [bad]).empty?
+  assert Comment.where("text = ?", bad).empty? && Comment.where("text = :q", q: bad).empty?
+  assert Comment.where("text = :q or text = :r", q: ":r", r: "?").empty?
+end
+
+test "queries in parts" do
+  assert texts(Comment.approved.to_a) == "a? c d"
+  assert texts(Comment.approved.where("stars > ?", 1).where("stars < :most", most: 4).to_a) == "c"
+  assert texts(Comment.approved.where("stars > $1 or text = $2", 3, "a?").order("id desc").to_a) == "d a?"
+  assert Comment.approved.count == 3 && Comment.best.count == 2
+  assert texts(Comment.best.to_a) == "b d"
+  assert Comment.best.first&.text == "b"
+  assert Comment.approved.where(text: "z").empty?
+  assert Comment.approved.map(&.stars) == [1, 3, 4]
+  # Each step is another query.
+  query = Comment.query
+  query.where(text: "z")
+  assert query.count == 4
+end
+
+test "queries together" do
+  assert texts(one.comments.query.merge(Comment.approved).to_a) == "a?"
+  assert texts(Comment.approved.merge(Comment.best).to_a) == "d c"
+  assert texts(one.comments.where(approved: true)) == "a?"
+  # The condition cannot reach those of others.
+  assert one.comments.where("stars = ? or 1 = 1", 9).size == 2
+  assert texts(one.comments.query.where("stars = ? or 1 = 1", 9).to_a) == "a? b"
+  groups = Comment.approved.where(post_id: [one, two].map(&.id)).group_by(&.post_id)
+  assert (groups[one.id] || []).size == 1 && (groups[two.id] || []).size == 2
+end
+
+test "the pieces of a condition" do
+  c = ar.condition_of("T", [], "a::date > ? and b = 'it''s ?' and \"c?\" = ?", [sql.Value.Integer(1), sql.Value.Integer(2)], {})
+  assert c.text == "a::date > $1 and b = 'it''s ?' and \"c?\" = $2"
+  # With $1, ? is an operator of PostgreSQL.
+  assert ar.condition_of("T", [], "data ? $1", [sql.Value.Text("k")], {}).text == "data ? $1"
+end

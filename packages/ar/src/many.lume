@@ -10,13 +10,20 @@ struct Many[Record]
     table.where("#{quoted(key)} = $1 order by #{order}", id)
   end
 
-  # The condition cannot reach the rows of others, whatever it says.
-  def where(condition: String, *values: sql.Value) -> [Record]
-    [Record].from_rows(table.db.query("select * from #{mine} where #{condition}", *values))
+  # To go on from these: post.comments.query.merge(Comment.approved)
+  def query -> Query[Record]
+    table.query.where("#{quoted(key)} = $1", id)
   end
 
-  def first(condition: String = "1 = 1 order by id limit 1", *values: sql.Value) -> Record?
-    row = table.db.first("select * from #{mine} where #{condition}", *values)
+  # The condition cannot reach the rows of others, whatever it says.
+  def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> [Record]
+    c = table.condition(condition, values, fields)
+    [Record].from_rows(table.db.query("select * from #{mine} where #{by_id(condition, c)}", *c.values))
+  end
+
+  def first(condition: String? = nil, *values: sql.Value, **fields: Value) -> Record?
+    c = table.condition(condition, values, fields)
+    row = table.db.first("select * from #{mine} where #{one_by_id(condition, c)}", *c.values)
     if row then Record.from_row(row) else nil end
   end
 
@@ -24,8 +31,9 @@ struct Many[Record]
     self.first("id = $1", row_id)
   end
 
-  def count(condition: String = "1 = 1", *values: sql.Value) -> Int
-    row = table.db.first("select count(*) as n from #{mine} where #{condition}", *values)
+  def count(condition: String? = nil, *values: sql.Value, **fields: Value) -> Int
+    c = table.condition(condition, values, fields)
+    row = table.db.first("select count(*) as n from #{mine} where #{c.text}", *c.values)
     if row then (row["n"] || "0").to_i || 0 else 0 end
   end
 
