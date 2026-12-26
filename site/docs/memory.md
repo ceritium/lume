@@ -10,6 +10,18 @@ Inside a task, the compiler works out which functions, loops and blocks cannot l
 
 In a web server each request is a task. Its memory disappears with the response.
 
+## When there is no more memory
+
+Lume has no limit of its own. When the machine, or the container, has no more memory to give, the program gets an error with its line, as with any other mistake:
+
+```text
+error: line 2: there is not enough memory
+```
+
+Only the task that asked for it fails. In a web server that request gets a 500, its memory goes away and the rest go on. `rescue` catches the error, and frees what the code that failed had made.
+
+`LUME_MEMORY=500` is for a program that has to use less than what there is, in megabytes. It counts the values of the program, not the text that a `"#{…}"` is still building or what a library in C takes.
+
 ## Tasks
 
 `spawn` starts one, and `parallel` waits for all of them.

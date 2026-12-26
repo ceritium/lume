@@ -1,0 +1,14 @@
+no luck, last item2, xy+item1!+item2!
+too expensive: item3, last item2, xy+item1!+item2!+item3!
+Cart(names: ["xy", "item1!", "item2!", "item3!"], prices: {"item1?" => [5, 6], "item2?" => [10, 11], "item3?" => [15, 16]}, note: "last item2")
+xy+item1!+item2!+item3!
+["first", "abab", "cdcd", "after two"]
+{"k" => ["vw"], "ab" => ["ab", "ab2"], "cd" => ["cd", "cd2"]}
+["1.", "<not two>", "3."]
+ainside!b
+["", "n7.", "n14.", "n21.", "n28."]
+level 4/level 3/level 2/level 1 got [level 0 fails]
+index 5 out of bounds for array of size 1
+["noise 1 3", "noise 2 3", "noise 3 3"]
+["lambda?", "lambda"]
+["t1/noise 1 1", "t2/noise 2 2", "t3/noise 3 3", "t4/noise 4 4"]

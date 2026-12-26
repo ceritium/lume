@@ -3,7 +3,7 @@
 //! not need them.
 use crate::natives::Call;
 use crate::tasks::waiting;
-use crate::{new_str, rt_array_new, rt_hash_entry, rt_hash_new, Ctx, INTERRUPTED};
+use crate::{new_str, rt_array_new, hash_entry, rt_hash_new, Ctx, INTERRUPTED};
 use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -124,7 +124,7 @@ impl Rows<'_> {
         for i in 0..self.names.len() {
             if let Some(text) = value(i as c_int) {
                 let v = new_str(self.ctx, &[&text]) as u64;
-                *rt_hash_entry(self.ctx, &mut *h, self.names[i], 1, 2).add(1) = v;
+                *hash_entry(self.ctx, &mut *h, self.names[i], 1, 2).add(1) = v;
             }
         }
         self.rows.push(h as u64);

@@ -115,8 +115,9 @@ end
 text = "[" * 100 + "]" * 100
 
 def fill(n: Int, text: String) -> Int
-  v = json.parse(text)
-  fill(n + 1, text) + v.to_json.size + "#{v}".size
+  v = if n % 100 == 0 then json.parse(text) else json.parse("1") end
+  size = if n % 100 == 0 then v.to_json.size + "#{v}".size else 0 end
+  fill(n + 1, text) + size
 end
 
 begin

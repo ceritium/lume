@@ -1,0 +1,15 @@
+recursion: there is not enough memory
+["one", "two"]
+new two
+text: there is not enough memory
+interpolation: there is not enough memory
+list: there is not enough memory
+without loops: there is not enough memory
+push: there is not enough memory
+map: there is not enough memory
+hash: there is not enough memory
+tasks: there is not enough memory
+4000000
+["one", "two"]
+new two
+a100000

@@ -1,0 +1,11 @@
+kept = ["one"]
+def deep(text: String, left: Int) -> String
+  if left == 0 then text else deep(text + "b", left - 1) + "c" end
+end
+deep("a", 18_000).size
+kept.push!("tw" + "o")
+xs = (1..300_000).map { |i| "value #{i}" }.size
+kept.push!(deep("a", 18_000))
+deep("a", 18_000).size
+(1..300_000).map { |i| "value #{i}" }.size + xs
+kept

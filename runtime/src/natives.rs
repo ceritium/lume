@@ -185,6 +185,9 @@ unsafe fn read_file(ctx: &mut Ctx, path: &str) -> std::io::Result<*mut usize> {
     let mut file = std::fs::File::open(path)?;
     // Some do not say their size, or grow. A huge one gives an error when it does not fit.
     let size = file.metadata()?.len().min(1 << 30) as usize;
+    if !ctx.room(16 + size) {
+        return Err(std::io::ErrorKind::OutOfMemory.into());
+    }
     let s = ctx.alloc(8 + size);
     std::ptr::write_bytes(s, 0, 8 + size);
     let data = std::slice::from_raw_parts_mut(s.add(8), size);

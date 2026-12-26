@@ -470,7 +470,8 @@ pub enum TKind {
     /// The line and the message of an error that was rescued.
     Reraise(Box<TExpr>, Box<TExpr>),
     /// Body, variables with the message and the line, and what to do after an error.
-    Rescue(Box<TExpr>, [Var; 2], Box<TExpr>),
+    /// At the end, what stays of the first one when it fails.
+    Rescue(Box<TExpr>, [Var; 2], Box<TExpr>, Vec<Var>),
     /// The last argument of some calls.
     Block(Box<BlockFn>),
     /// A function that is a value, with its own copy of the variables that it uses.
@@ -2135,6 +2136,7 @@ impl<'a> Checker<'a> {
             }
             Kind::Case(subject, arms, other) => self.case(line, subject, arms, other.as_ref(), expected),
             Kind::Rescue(body, name, other) => {
+                let base = self.f.vars.len();
                 let before = self.f.known.clone();
                 let a = self.body(body, expected)?;
                 let after = std::mem::replace(&mut self.f.known, before);
@@ -2154,7 +2156,8 @@ impl<'a> Checker<'a> {
                 // The branches have to agree like those of an `if`.
                 let both = self.join(line, t(Ty::Bool, line, TKind::Bool(true)), a, b, expected)?;
                 let TKind::If(_, a, b) = both.kind else { unreachable!() };
-                ok(both.ty, TKind::Rescue(a, vars, b))
+                let keep = effects(&a, base).1.into_iter().collect();
+                ok(both.ty, TKind::Rescue(a, vars, b, keep))
             }
             Kind::While(c, body) => {
                 let base = self.f.vars.len();
@@ -3563,8 +3566,8 @@ fn consume(mut e: TExpr) -> TExpr {
             e.kind = TKind::If(c, bx(consume(*a)), bx(consume(*b)));
             e
         }
-        TKind::Rescue(a, v, b) => {
-            e.kind = TKind::Rescue(bx(consume(*a)), v, bx(consume(*b)));
+        TKind::Rescue(a, v, b, keep) => {
+            e.kind = TKind::Rescue(bx(consume(*a)), v, bx(consume(*b)), keep);
             e
         }
         _ => e,
@@ -3605,7 +3608,7 @@ fn survivors(parts: &[&TExpr], base: Var) -> Option<Vec<Var>> {
 }
 /// Does `e` allocate, and which variables older than `base` does it make point
 /// to other memory?
-fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
+pub fn effects(e: &TExpr, base: Var) -> (bool, BTreeSet<Var>) {
     let (mut allocs, mut escapes) = (false, BTreeSet::new());
     // What changes inside of a struct with memo methods gives it another number.
     scan(e, &mut |x| {
@@ -3697,7 +3700,7 @@ fn borrows(e: &TExpr) -> Vec<(Var, Range<usize>)> {
         }
         TKind::Index(a, _) | TKind::HashGet(a, _) | TKind::Region(a) | TKind::Some(a) | TKind::Slots(a, _) => borrows(a),
         TKind::Seq(items) => borrows(items.last().unwrap()),
-        TKind::If(_, a, b) | TKind::Rescue(a, _, b) => [borrows(a), borrows(b)].concat(),
+        TKind::If(_, a, b) | TKind::Rescue(a, _, b, _) => [borrows(a), borrows(b)].concat(),
         _ => vec![],
     }
 }
@@ -3763,7 +3766,7 @@ pub fn scan(e: &TExpr, f: &mut impl FnMut(&TExpr)) {
             scan(a, f);
             scan(b, f);
         }),
-        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) | TKind::Rescue(a, _, b) | TKind::Reraise(a, b) => {
+        TKind::Range(a, b, _) | TKind::Index(a, b) | TKind::HashGet(a, b) | TKind::Bin(_, a, b) | TKind::While(a, b, _) | TKind::Rescue(a, _, b, _) | TKind::Reraise(a, b) => {
             scan(a, f);
             scan(b, f);
         }

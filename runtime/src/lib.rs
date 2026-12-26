@@ -37,6 +37,7 @@ pub mod natives;
 mod png;
 #[cfg(not(target_family = "wasm"))]
 mod process;
+mod room;
 mod shape;
 mod time;
 pub use evacuate::*;
@@ -76,6 +77,7 @@ impl Chunk {
 impl Drop for Chunk {
     fn drop(&mut self) {
         poison(self.range());
+        room::give(self.size);
         unsafe { dealloc(self.base, Layout::from_size_align_unchecked(self.size, 16)) }
     }
 }
@@ -226,24 +228,49 @@ impl Ctx {
     }
     /// Makes room for something large. False if there is not enough memory.
     fn room(&mut self, size: usize) -> bool {
-        self.ptr.checked_add(size).is_some_and(|end| end <= self.end) || self.try_chunk(size).is_ok()
+        self.ptr.checked_add(size).is_some_and(|end| end <= self.end) || self.try_chunk(size, false).is_ok()
     }
     #[cold]
     fn add_chunk(&mut self, size: usize) {
-        if let Err(layout) = self.try_chunk(size) {
+        if let Err(layout) = self.try_chunk(size, true) {
             std::alloc::handle_alloc_error(layout.expect("allocation too large"));
         }
     }
-    /// The error has what did not fit, or nothing if no memory could have it.
-    fn try_chunk(&mut self, size: usize) -> Result<(), Option<Layout>> {
+    /// Without memory, the next check of the stack fails. This way no other is needed.
+    fn no_memory(&mut self) {
+        self.stack_limit = usize::MAX;
+    }
+    /// After freeing some.
+    fn check_memory(&mut self) {
+        if self.stack_limit == usize::MAX && room::left() > 0 {
+            self.stack_limit = stack_limit();
+        }
+    }
+    /// For what can be large. When it does not fit, the program has to look at `stack_limit`
+    /// before it uses the result.
+    fn fits(&mut self, size: usize) -> bool {
+        let fits = size <= MAX_CHUNK || self.room(size);
+        if !fits {
+            self.no_memory();
+        }
+        fits
+    }
+    /// The error has what did not fit, or nothing if no memory could have it. What has to go
+    /// on does it for as long as the system gives it something.
+    fn try_chunk(&mut self, size: usize, goes_on: bool) -> Result<(), Option<Layout>> {
         let chunk = match self.spare.pop() {
             Some(c) if c.size >= size => c,
             _ => {
                 let size = size.max(self.next_size);
                 let layout = Layout::from_size_align(size, 16).map_err(|_| None)?;
-                let base = unsafe { alloc(layout) };
+                let fits = room::take(size);
+                let base = if fits || goes_on { unsafe { alloc(layout) } } else { std::ptr::null_mut() };
                 if base.is_null() {
+                    room::give(size);
                     return Err(Some(layout));
+                }
+                if !fits {
+                    self.no_memory();
                 }
                 self.next_size = (self.next_size * 2).min(max_chunk());
                 Chunk { base, size }
@@ -334,7 +361,14 @@ pub unsafe extern "C" fn rt_alloc(ctx: &mut Ctx, bytes: usize) -> *mut u8 {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_new(ctx: &mut Ctx, cap: usize, slots: usize) -> *mut Array {
+    new_array(ctx, cap, slots, |_, _| true)
+}
+/// Null if it does not fit. What is large starts its chunk, so that loops do not have to move it.
+unsafe fn new_array(ctx: &mut Ctx, cap: usize, slots: usize, fits: fn(&mut Ctx, usize) -> bool) -> *mut Array {
     let header = ctx.alloc(size_of::<Array>()) as *mut Array;
+    if !fits(ctx, cap * slots * 8) {
+        return std::ptr::null_mut();
+    }
     let data = ctx.alloc(cap * slots * 8) as *mut u64;
     header.write(Array::of(0, cap, data));
     header
@@ -342,30 +376,50 @@ pub unsafe extern "C" fn rt_array_new(ctx: &mut Ctx, cap: usize, slots: usize) -
 /// `rt_array_new` for any size. It is null if there is not enough memory.
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_try(ctx: &mut Ctx, cap: i64, slots: usize) -> *mut Array {
-    let bytes = usize::try_from(cap).ok().and_then(|n| n.checked_mul(slots * 8)?.checked_add(size_of::<Array>()));
-    if bytes.is_some_and(|n| ctx.room(n)) { rt_array_new(ctx, cap as usize, slots) } else { std::ptr::null_mut() }
+    let possible = usize::try_from(cap).is_ok_and(|n| n.checked_mul(slots * 8).is_some());
+    if possible { new_array(ctx, cap as usize, slots, Ctx::room) } else { std::ptr::null_mut() }
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_grow(ctx: &mut Ctx, a: &mut Array, slots: usize) {
+    grow(ctx, a, slots, true);
+}
+/// False if there is not enough memory for something that `can_fail`.
+unsafe fn grow(ctx: &mut Ctx, a: &mut Array, slots: usize, can_fail: bool) -> bool {
     let cap = (a.cap * 2).max(4);
     let old_end = a.data as usize + a.cap * slots * 8;
     let extra = (cap - a.cap) * slots * 8;
     // Extend in place when the buffer is the last thing in the arena.
     if a.cap > 0 && old_end == ctx.ptr && ctx.ptr + extra <= ctx.end {
         ctx.ptr += extra;
+    } else if can_fail && !ctx.fits(cap * slots * 8) {
+        return false;
     } else {
         let data = ctx.alloc(cap * slots * 8) as *mut u64;
         std::ptr::copy_nonoverlapping(a.data, data, a.len * slots);
         a.data = data;
     }
     a.cap = cap;
+    true
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_copy(ctx: &mut Ctx, a: &Array, slots: usize) -> *mut Array {
+    fill(ctx, a.len, slots, |to| std::ptr::copy_nonoverlapping(a.data, to, a.len * slots))
+}
+/// For the runtime, which cannot stop there.
+unsafe fn array_copy(ctx: &mut Ctx, a: &Array, slots: usize) -> *mut Array {
     let copy = rt_array_new(ctx, a.len, slots);
     std::ptr::copy_nonoverlapping(a.data, (*copy).data, a.len * slots);
     (*copy).len = a.len;
     copy
+}
+/// A list with `len` elements that `write` puts there, or null if it does not fit.
+unsafe fn fill(ctx: &mut Ctx, len: usize, slots: usize, write: impl FnOnce(*mut u64)) -> *mut Array {
+    let out = new_array(ctx, len, slots, Ctx::fits);
+    if !out.is_null() {
+        write((*out).data);
+        (*out).len = len;
+    }
+    out
 }
 
 /// The positions of a slice, where negative ones count from the end.
@@ -382,19 +436,17 @@ pub unsafe extern "C" fn rt_array_slice(ctx: &mut Ctx, a: &Array, from: i64, to:
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_concat(ctx: &mut Ctx, a: &Array, b: &Array, slots: usize) -> *mut Array {
-    let out = rt_array_new(ctx, a.len + b.len, slots);
-    std::ptr::copy_nonoverlapping(a.data, (*out).data, a.len * slots);
-    std::ptr::copy_nonoverlapping(b.data, (*out).data.add(a.len * slots), b.len * slots);
-    (*out).len = a.len + b.len;
-    out
+    fill(ctx, a.len + b.len, slots, |to| {
+        std::ptr::copy_nonoverlapping(a.data, to, a.len * slots);
+        std::ptr::copy_nonoverlapping(b.data, to.add(a.len * slots), b.len * slots);
+    })
 }
 unsafe fn pick(ctx: &mut Ctx, a: &Array, order: impl Iterator<Item = usize>, slots: usize) -> *mut Array {
-    let out = rt_array_new(ctx, a.len, slots);
-    for (to, from) in order.enumerate() {
-        std::ptr::copy_nonoverlapping(a.data.add(from * slots), (*out).data.add(to * slots), slots);
-    }
-    (*out).len = a.len;
-    out
+    fill(ctx, a.len, slots, |out| {
+        for (to, from) in order.enumerate() {
+            std::ptr::copy_nonoverlapping(a.data.add(from * slots), out.add(to * slots), slots);
+        }
+    })
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_array_reverse(ctx: &mut Ctx, a: &Array, slots: usize) -> *mut Array {
@@ -439,7 +491,7 @@ unsafe fn new_bytes<T: AsRef<[u8]>>(ctx: &mut Ctx, parts: &[T]) -> *mut usize {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_concat(ctx: &mut Ctx, a: *const usize, b: *const usize) -> *mut usize {
-    new_bytes(ctx, &[bytes_ref(a), bytes_ref(b)])
+    if ctx.fits(8 + *a + *b) { new_bytes(ctx, &[bytes_ref(a), bytes_ref(b)]) } else { std::ptr::null_mut() }
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_str_eq(a: *const usize, b: *const usize) -> i64 {
@@ -481,7 +533,7 @@ pub unsafe extern "C" fn rt_buf_str(ctx: &mut Ctx, s: *const usize, quoted: i64)
 #[no_mangle]
 pub unsafe extern "C" fn rt_buf_finish(ctx: &mut Ctx) -> *mut usize {
     let s = ctx.buffers.pop().expect("string buffer");
-    new_str(ctx, &[&s])
+    if ctx.fits(8 + s.len()) { new_str(ctx, &[&s]) } else { std::ptr::null_mut() }
 }
 #[no_mangle]
 pub extern "C" fn rt_buf_print(ctx: &mut Ctx) {
@@ -514,6 +566,10 @@ pub extern "C" fn rt_error(ctx: &mut Ctx, kind: i64, line: i64, a: i64, b: i64) 
         0 => "integer overflow".to_string(),
         1 => "division by zero".to_string(),
         2 => format!("index {a} out of bounds for array of size {b}"),
+        3 if ctx.stack_limit == usize::MAX => {
+            ctx.stack_limit = stack_limit();
+            "there is not enough memory".to_string()
+        }
         3 => "stack overflow".to_string(),
         4 => "array is empty".to_string(),
         5 => format!("cannot shift {a} bits: it has to be between 0 and 63"),

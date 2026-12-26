@@ -38,6 +38,14 @@ done < errors.txt
 awk 'BEGIN { printf "c = 1\nputs c == 0"; for (i = 1; i < 300; i++) printf " || c == %d", i; print "" }' > "$tmp/long.lume"
 awk 'BEGIN { print "x = 0"; for (i = 0; i < 3000; i++) print "x += 1"; print "puts x == 3000" }' >> "$tmp/long.lume"
 printf 'true\ntrue\n' > "$tmp/want"; $lume run "$tmp/long.lume" > "$tmp/got" 2>&1; check "long programs" "$tmp/want" "$tmp/got"
+# In the debug mode, loops free on every turn, which takes too long here.
+if [ -z "$LUME_ARENA_DEBUG" ]; then
+  export LUME_MEMORY=100
+  $lume run memory/full.lume > "$tmp/got" 2>&1; check "no memory (jit)" memory/full.out "$tmp/got"
+  $lume build memory/full.lume -o "$tmp/full" && "$tmp/full" > "$tmp/got" 2>&1; check "no memory (binary)" memory/full.out "$tmp/got"
+  $lume repl < memory/console.txt 2>&1 | tail -n +2 > "$tmp/got"; check "no memory (console)" memory/console.out "$tmp/got"
+  unset LUME_MEMORY
+fi
 echo "deep.lume: line 1: this has more than 1000 levels, one inside of another" > "$tmp/want"
 for open in '(' '[' '!' '1 + ' '-> { '; do
   awk -v open="$open" 'BEGIN { printf "x = "; for (i = 0; i < 5000; i++) printf "%s", open; print "1" }' > "$tmp/deep.lume"

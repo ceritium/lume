@@ -76,7 +76,8 @@ The console colors the code and its results, and Tab completes names: those of t
 methods that a value has, also inside of a block or a function that is not finished.
 `NO_COLOR=1` turns the colors off, and there are none outside of a terminal.
 
-`LUME_THREADS=n` limits the number of cores. `LUME_ARENA_DEBUG=1` overwrites
+`LUME_THREADS=n` limits the number of cores, and `LUME_MEMORY=n` the memory of the arenas,
+in megabytes: by default, what the machine or the container has. `LUME_ARENA_DEBUG=1` overwrites
 freed memory and makes loops free theirs on every turn, to expose bugs.
 
 ## How memory works
@@ -98,6 +99,9 @@ freed memory and makes loops free theirs on every turn, to expose bugs.
 - This is why there are no classes: an object that several parts of a program can change
   would need a garbage collector, and tasks could get in each other's way.
   [`site/docs/design.md`](site/docs/design.md) has the reasons of the rest of the design.
+- Without memory left there is an error with its line, before the system ends the program
+  (`runtime/src/room.rs`). What is large does not start, and the rest stops at the next call or
+  turn of a loop. `rescue` frees what the code that failed had made.
 - `par_map` and `spawn` give each task its own arena. Memory that results point
   to moves to the caller without copying; the rest is freed.
 
@@ -671,6 +675,7 @@ Open work is in `docs/tasks/`. Agents should start with `AGENTS.md`.
 - `client/src/net.rs`, `cli/std/net.lume`: connections with TCP and TLS
 - `runtime/src/crypto.rs`, `cli/std/crypto.lume`: passwords, tokens and signatures
 - `runtime/src/evacuate.rs`: frees the garbage of long loops
+- `runtime/src/room.rs`: how much memory is left
 
 ## License
 
