@@ -1,8 +1,15 @@
 # What `validates` asks. Except for `missing?`, nil is always right: `presence` is who refuses it.
 struct Rule
-  # Only spaces are nothing too.
+  # Only spaces are nothing too, and lists and hashes without anything.
   def self.missing?(value: T?) -> Bool
-    if value == nil then true else "#{value}".strip.empty? end
+    return true if value == nil
+    # Inside of a list a text has quotes, so "[]" is not an empty list.
+    "#{value}".strip.empty? || ["[[]]", "[{}]"].include?("#{[value]}")
+  end
+
+  # The text of `message`, if there is one and something is wrong.
+  def self.instead(wrong: String?, message: String?) -> String?
+    if wrong then message || wrong else nil end
   end
 
   def self.none?(value: T?) -> Bool

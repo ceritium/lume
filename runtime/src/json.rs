@@ -302,7 +302,7 @@ impl<'a> Reader<'a> {
         self.items([b'{', b'}'], |r, _| {
             let name = r.string()?;
             r.need(b':')?;
-            let Some(i) = fields.iter().position(|f| f.0 == name).filter(|_| !(tag && name == "type")) else {
+            let Some(i) = fields.iter().position(|f| f.0 == name && !matches!(f.1, Shape::Memo)).filter(|_| !(tag && name == "type")) else {
                 return r.ignore(0);
             };
             seen[i] = true;

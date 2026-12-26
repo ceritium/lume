@@ -40,8 +40,15 @@ struct Evacuation<'a> {
     tail: Range<usize>,
     live: usize,
     moved: usize,
-    /// The numbers of the structs that it finds, if any has results.
-    found: Option<HashSet<u64>>,
+    /// If any struct has results.
+    found: Option<Found>,
+}
+#[derive(Default)]
+struct Found {
+    /// The numbers of the structs that are alive.
+    ids: HashSet<u64>,
+    /// The functions that it looked into, as many values can share one.
+    functions: HashSet<usize>,
 }
 
 impl Evacuation<'_> {
@@ -88,7 +95,7 @@ impl Evacuation<'_> {
             Pointer::List(l) => (self.array(p, l), true),
             Pointer::Fn => self.function(p),
             Pointer::Memo => {
-                self.found.iter_mut().for_each(|f| _ = f.insert(p as u64));
+                self.found.iter_mut().for_each(|f| _ = f.ids.insert(p as u64));
                 (p, false)
             }
             _ => (self.string(p), false),
@@ -102,7 +109,7 @@ impl Evacuation<'_> {
         }
         let mut left = self.ctx.memo.order.split_off(count.min(self.ctx.memo.order.len()));
         loop {
-            let (alive, rest): (Vec<_>, _) = left.into_iter().partition(|k| k.0 < id || self.found.as_ref().unwrap().contains(&k.0));
+            let (alive, rest): (Vec<_>, _) = left.into_iter().partition(|k| k.0 < id || self.found.as_ref().unwrap().ids.contains(&k.0));
             left = rest;
             if alive.is_empty() {
                 break;
@@ -119,10 +126,14 @@ impl Evacuation<'_> {
         }
         left.iter().for_each(|k| _ = self.ctx.memo.kept.remove(k));
     }
-    /// It never changes, so one that is older than the loop has nothing new inside.
-    /// Returns its place, and whether what it keeps has to be visited.
+    /// It never changes, so one that is older than the loop has nothing new inside, except for
+    /// structs whose results are new. Returns its place, and whether what it keeps has to be visited.
     unsafe fn function(&mut self, p: usize) -> (usize, bool) {
-        let visit = self.is_new(p) && *(p as *const u64) & MOVED == 0;
+        let visit = if self.is_new(p) {
+            *(p as *const u64) & MOVED == 0
+        } else {
+            self.found.as_mut().is_some_and(|f| f.functions.insert(p))
+        };
         (self.string(p), visit)
     }
     /// Arrays older than the loop stay, but what they point to may be new.
@@ -348,7 +359,7 @@ pub unsafe extern "C" fn rt_evacuate(ctx: &mut Ctx, l: &mut Loop, roots: *mut u6
     (ctx.ptr, ctx.end) = l.free;
     ctx.next_size = ctx.quota.min(max_chunk());
 
-    let found = (ctx.memo.order.len() > l.kept).then(HashSet::new);
+    let found = (ctx.memo.order.len() > l.kept).then(Found::default);
     let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, moved: 0, found };
     Layout::visit(roots, layout, |p, kind| e.move_to(p, kind));
     e.results(l.id, l.kept);
@@ -401,7 +412,7 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
     let Some((_, Pointer::List(List { slots, .. }))) = one.pointers(one.main).0.pop() else { unreachable!("a map gives a list") };
     // Without a capacity, its elements stay where they are.
     let mut new = Array::of(results.len - l.done, 0, results.data.add(l.done * slots));
-    let found = (ctx.memo.order.len() > l.kept).then(HashSet::new);
+    let found = (ctx.memo.order.len() > l.kept).then(Found::default);
     let mut e = Evacuation { ctx, from, tail: tail.clone(), live: 0, moved: 0, found };
     Layout::visit(&mut (&raw mut new as u64), layout, |p, kind| e.move_to(p, kind));
     e.results(l.id, l.kept);
@@ -418,4 +429,6 @@ pub unsafe extern "C" fn rt_harvest(ctx: &mut Ctx, l: &mut Loop, results: &Array
     ctx.ptr = ctx.end;
     ctx.quota = if debug() { FIRST_CHUNK } else { MIN_QUOTA };
     (l.chunks, l.ptr, l.limit) = (ctx.chunks.len(), ctx.ptr, ctx.next_chunk_limit());
+    // The next pass only looks at the values that come after these, which stay.
+    (l.id, l.kept) = (ctx.ids.mark(), ctx.memo.order.len());
 }

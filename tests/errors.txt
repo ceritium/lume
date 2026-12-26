@@ -337,3 +337,7 @@ macro v(field, most)\ndef r -> Bool\ngiven?(most) && field > most\nend\nend\nstr
 puts :a~line 1: expected a type, found 'a'
 puts (1..3).include?("a")~line 1: 
 puts (1..3).include?~line 1: include? takes one number
+struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nif u.t\n[1].par_map do |x|\nif u.t then puts x end\nu.t.size\nend\nend~line 10: this String? may be nil: 't' runs again in each task
+struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nif u.t\nf = -> {\nif u.t then puts 1 end\nu.t.size\n}\nend~line 10: this String? may be nil: 't' runs again in each task
+struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nn = parallel do\nspawn if u.t == nil then raise "a" else 3 end\nend\nputs u.t.size~line 10: this String? may be nil
+def f(a: Int, **b: Int)\nend\nf(a: 1)~line 3: 'a' of f goes without its name, because **b takes all the names

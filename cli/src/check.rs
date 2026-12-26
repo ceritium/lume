@@ -634,6 +634,11 @@ impl Program {
         err(u.line, format!("unknown macro '{}': {hint}", u.name))
     }
 }
+/// Goes in `known` with the number of a path while the task that checked it goes on. Another one
+/// computes its own memo methods, with maybe another result.
+fn here(id: Var) -> Var {
+    id - 1
+}
 /// What a condition on `given?` gives, which is known when the macro is used.
 fn decided(cond: &Expr) -> Option<bool> {
     match &cond.kind {
@@ -687,9 +692,6 @@ struct Frame {
     /// The same for others such as `page.notice`: the number that each one has in `known`, which is
     /// of no variable, and the variables in it.
     paths: BTreeMap<String, (Var, Vec<Var>)>,
-    /// What was in `known` before the task: another one computes its own memo methods, with
-    /// maybe another result.
-    before_task: BTreeSet<Var>,
     /// The message and the line of the error, inside of a rescue.
     rescued: Option<[Var; 2]>,
     /// The parameter with the block of the function.
@@ -1472,10 +1474,9 @@ impl<'a> Checker<'a> {
     fn learn_path(&mut self, e: &Expr) {
         let mut roots = vec![];
         if let Some(path) = self.path(e, &mut roots) {
-            let next = Var::MAX - self.f.paths.len();
+            let next = Var::MAX - 2 * self.f.paths.len();
             let id = self.f.paths.entry(path).or_insert((next, roots)).0;
-            self.f.known.insert(id);
-            self.f.before_task.remove(&id);
+            self.f.known.extend([id, here(id)]);
         }
     }
     /// A text that is the same for the same variable, fields and indexes. It can be that of a method
@@ -1605,7 +1606,7 @@ impl<'a> Checker<'a> {
         if !matches!(ty, Ty::Opt(_)) {
             return Ok(());
         }
-        let asked = self.path(from, &mut vec![]).and_then(|p| self.f.paths.get(&p)).is_some_and(|p| self.f.before_task.contains(&p.0) && self.f.known.contains(&p.0));
+        let asked = self.path(from, &mut vec![]).and_then(|p| self.f.paths.get(&p)).is_some_and(|p| self.f.known.contains(&p.0) && !self.f.known.contains(&here(p.0)));
         match &from.kind {
             Kind::Name(n) | Kind::Call { name: n, .. } if asked && self.asked(from, None).is_ok_and(|v| has_memo(&v)) => {
                 err(line, format!("this {ty} may be nil: '{n}' runs again in each task, so check it with 'if' here too, or store it in a variable before"))
@@ -1828,7 +1829,7 @@ impl<'a> Checker<'a> {
         let v = self.asked(e, expected)?;
         if matches!(v.ty, Ty::Opt(_)) && !self.f.paths.is_empty() {
             let known = self.path(e, &mut vec![]).and_then(|p| self.f.paths.get(&p)).map(|p| p.0).filter(|id| self.f.known.contains(id));
-            if known.is_some_and(|id| stays(&v) && !(self.f.before_task.contains(&id) && has_memo(&v))) {
+            if known.is_some_and(|id| stays(&v) && (self.f.known.contains(&here(id)) || !has_memo(&v))) {
                 return Ok(unwrap(v));
             }
         }
@@ -2007,6 +2008,7 @@ impl<'a> Checker<'a> {
             Kind::If(c, a, b) if decided(c).is_some() => match b {
                 _ if decided(c) == Some(true) => self.body(a, expected),
                 Some(b) => self.body(b, expected),
+                None if matches!(expected, Some(Ty::Opt(_))) => ok(Ty::Null, TKind::Empty),
                 None => ok(Ty::Nil, TKind::Nil),
             },
             Kind::If(c, a, b) => {
@@ -2418,11 +2420,12 @@ impl<'a> Checker<'a> {
         let base = self.f.vars.len();
         let saved = (self.f.task_base.replace(base), std::mem::take(&mut self.f.captures), self.f.spawns.take());
         let turns = std::mem::take(&mut self.f.turns);
-        let before = std::mem::replace(&mut self.f.before_task, self.f.known.clone());
+        let before = self.f.known.clone();
+        self.f.known.retain(|id| *id < Var::MAX / 2 || id % 2 == 1);
         self.f.scopes.push(HashMap::new());
         let body = f(self);
         self.f.scopes.pop();
-        self.f.before_task = before;
+        self.f.known = &self.f.known & &before;
         let captures = std::mem::replace(&mut self.f.captures, saved.1);
         self.f.task_base = saved.0;
         self.f.spawns = saved.2;
@@ -2557,10 +2560,15 @@ impl<'a> Checker<'a> {
     /// `of` is where the default values of the parameters are.
     #[allow(clippy::too_many_arguments)]
     fn args(&mut self, line: u32, what: &str, of: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool, types: &mut Types) -> Res<Vec<TExpr>> {
-        // With `**names: String` at the end, that parameter takes those whose names are of no other.
+        // With `**names: String` at the end, that parameter takes all the names, as in Ruby. If one
+        // could go to another, a column called `condition` would be SQL.
         if let Some(((rest, ty), first)) = params.split_last().filter(|p| p.0 .0.starts_with("**")) {
-            let is_rest = |n: &str| n == "**" || n != "*" && first.iter().all(|p| p.0 != n);
+            let is_rest = |n: &str| n != "*";
             let (others, own_args): (Vec<_>, Vec<_>) = args.iter().cloned().partition(|a| a.0.as_deref().is_some_and(is_rest));
+            let named = |p: &&(String, Ty)| others.iter().any(|a| a.0.as_ref() == Some(&p.0)) && !self.prog.defs.contains_key(&default_key(of, &p.0));
+            if let Some((name, _)) = first.iter().skip(own_args.len()).find(named) {
+                return err(line, format!("'{name}' of {what} goes without its name, because {rest} takes all the names"));
+            }
             let mut out = self.args(line, what, of, first, &own_args, own, types)?;
             if let Some((_, e)) = others.iter().find(|a| a.0.as_deref() == Some("**")) {
                 if others.len() > 1 {
@@ -3001,6 +3009,7 @@ impl<'a> Checker<'a> {
             f => f,
         };
         if !std::path::Path::new(&folder).is_dir() {
+            crate::load::wait_for(std::path::Path::new(&folder));
             return err(line, format!("there is no folder {folder}"));
         }
         args[0].kind = TKind::Folder(folder);
