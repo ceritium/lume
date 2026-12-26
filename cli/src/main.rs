@@ -326,6 +326,7 @@ const USAGE: &str = "usage: lume repl                  open the console
        lume fmt [FILES...]        write them in the only style, or all those in this folder:
                                   [--check] only lists them, - goes from the input to the output
        lume expand FILE           show the code that macros add to its structs
+       lume check FILE            look for errors without running it
        lume touches FILE          list the functions that reach files, the network and so on
 
 in a project, which has a lume.toml:
@@ -335,7 +336,7 @@ in a project, which has a lume.toml:
        lume repl                  open it after running src/console.lume, if there is one
        lume build                 create build/NAME
        lume test [FILE]           run the tests in the folder tests
-       lume check                 look for errors without running
+       lume check                 look for errors in the project
        lume touches               what its functions and its packages reach outside of it
        lume add NAME              use a package: [--version 1.2] [--as OTHER_NAME] [--git URL | --path DIR]
        lume exec NAME [ARGS...]   run the command that a package brings
@@ -345,6 +346,10 @@ in a project, which has a lume.toml:
        lume publish               tag this version of a library";
 
 fn main() {
+    // The compiler calls itself for each level of a program.
+    rt::with_big_stack(command)
+}
+fn command() {
     if let Some(fd) = std::env::var(dev::SOCKET).ok().and_then(|fd| fd.parse().ok()) {
         // What this program starts is not part of it.
         unsafe { std::env::remove_var(dev::SOCKET) };
@@ -496,6 +501,10 @@ fn main() {
             for (used, lines) in fmt::added(&read(file), Path::new(file), true).unwrap_or_else(|e| fail(format!("error: {file}: {e}"))) {
                 println!("# {used}\n{}\n", lines.join("\n"));
             }
+        }
+        ["check", file] if file.ends_with(".lume") => {
+            let mut files = Loader::new(packages(&folder(file)));
+            compile_file(&mut jit(), Path::new(file), &read(file), &mut files).unwrap_or_else(|e| fail(show(Path::new(file), &e, &files)));
         }
         ["check"] => {
             let (m, files) = entries();

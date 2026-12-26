@@ -111,6 +111,7 @@ def f(n: Int, **a: Int)\n1\nend\nf(x: 1)~is missing 'n: Int'
 enum E\nA(*n: Int)\nend~only functions can take blocks or any number
 import sql\nsql.open("x")~starts with sqlite:
 import sql\ndb = sql.open("sqlite::memory:")\ndb.query("select ?", [1])~sql.Value cannot be made from [Int]
+import sql\nenum S\n  A\nend\ndb = sql.open("sqlite::memory:")\ndb.query("select ?", S.A)~sql.Value cannot be made from S: .to_json gives its text
 import sql\ndb = sql.open("sqlite::memory:")\n\ndb.query("nope")~line 4: sql: near "nope"
 Runtime.sql_close(1)~unknown type Runtime
 import sql\nsql.open("sqlite:/nope/x.db")~unable to open database file

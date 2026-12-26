@@ -50,3 +50,6 @@ while i < 60_000
   i += 1
 end
 puts text
+# braces in the texts inside of the code of a text
+names = ["a", "b"]
+puts "#{names.join("}")} #{names.join("{")} #{"<#{names.join("\"}")}>"}"

@@ -34,6 +34,17 @@ while IFS='~' read -r code want; do
   $lume run "$tmp/e.lume" < /dev/null > "$tmp/got" 2>&1
   if grep -qF -- "$want" "$tmp/got"; then echo "ok    $want"; else echo "FAIL  $code"; echo "  want: $want"; cat "$tmp/got"; bad=1; fi
 done < errors.txt
+# Without end, but not without an answer.
+awk 'BEGIN { printf "c = 1\nputs c == 0"; for (i = 1; i < 300; i++) printf " || c == %d", i; print "" }' > "$tmp/long.lume"
+awk 'BEGIN { print "x = 0"; for (i = 0; i < 3000; i++) print "x += 1"; print "puts x == 3000" }' >> "$tmp/long.lume"
+printf 'true\ntrue\n' > "$tmp/want"; $lume run "$tmp/long.lume" > "$tmp/got" 2>&1; check "long programs" "$tmp/want" "$tmp/got"
+echo "deep.lume: line 1: this has more than 1000 levels, one inside of another" > "$tmp/want"
+for open in '(' '[' '!' '1 + ' '-> { '; do
+  awk -v open="$open" 'BEGIN { printf "x = "; for (i = 0; i < 5000; i++) printf "%s", open; print "1" }' > "$tmp/deep.lume"
+  (cd "$tmp" && "$OLDPWD/$lume" check deep.lume) > "$tmp/got" 2>&1; check "deep $open" "$tmp/want" "$tmp/got"
+done
+printf '\357\273\277puts 1\n' > "$tmp/mark.lume"; echo 1 > "$tmp/want"; $lume run "$tmp/mark.lume" > "$tmp/got" 2>&1; check "invisible start" "$tmp/want" "$tmp/got"
+$lume check "$tmp/mark.lume" > "$tmp/got" 2>&1; : > "$tmp/want"; check "check does not run" "$tmp/want" "$tmp/got"
 # Templates that do not compile, with the line of each error.
 while IFS='~' read -r code want; do
   printf '%b\n' "$code" > "$tmp/t.html.elume"
