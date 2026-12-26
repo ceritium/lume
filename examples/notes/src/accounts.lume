@@ -16,7 +16,7 @@ end
 
 # Nothing if somebody has that name.
 def sign_up(name: String, password: String) -> User?
-  User.create_new(User.new(name: name, password: crypto.hash_password(password)))
+  User.table.insert_new(User.new(name: name, password: crypto.hash_password(password)))
 end
 
 def log_in(name: String, password: String) -> User?

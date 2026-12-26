@@ -186,7 +186,7 @@ def test_lines(source: String, r: Resource) -> String
   before.push!("visitor(app)") if File.exists?("src/models/user.lume")
   before = before + samples(parent) if parent
   others = [
-    "  eva = start_session(User.new(email: \"eva@example.com\", password: \"\").save || raise(\"there is no user\"))",
+    "  eva = start_session(User.create!(email: \"eva@example.com\", password: \"\"))",
     "  assert answer(app, app.request(\"GET\", \"PATH/1\", session: eva)).status == 404",
     "  assert answer(app, app.request(\"POST\", \"PATH/1\", form: {\"_method\" => \"DELETE\"}, session: eva)).status == 404",
   ].join("\n") + "\n"
@@ -297,7 +297,7 @@ def accounts_visitor(source: String) -> String
   changed(source, "def visitor(app: web.App) -> {String => String}\n  {}\n", <<~CODE, "tests/support/ask.lume")
     def visitor(app: web.App) -> {String => String}
       email = "visitor@example.com"
-      user = User.first(email: email) || User.new(email: email, password: "").save || raise("there is no user")
+      user = User.first(email: email) || User.create!(email: email, password: "")
       start_session(user)
   CODE
 end

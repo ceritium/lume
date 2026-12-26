@@ -51,6 +51,6 @@ test "a model that only has an id" do
   cart = Cart.new.save
   assert cart.id == 1
   assert cart.save == cart
-  assert Cart.create_new(Cart.new) == Cart.find(2)
+  assert Cart.create(Cart.new) == Cart.find(2)
   assert Cart.count == 2
 end

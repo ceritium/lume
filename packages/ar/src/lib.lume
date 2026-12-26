@@ -112,9 +112,15 @@ interface Model
     Model.table.insert(record)
   end
 
-  # Nothing if there is one that a `unique` of the table does not allow to repeat.
-  def self.create_new(record: Model) -> Model?
-    Model.table.insert_new(record)
+  # As in Rails: the first with these values, or a new one with them. The table needs a `unique` so
+  # that two at once do not make two rows.
+  def self.find_or_create_by(**fields: Value) -> Model
+    Model.table.find_or_create_by(**fields)
+  end
+
+  # The other way around, for those that are almost always new.
+  def self.create_or_find_by(**fields: Value) -> Model
+    Model.table.create_or_find_by(**fields)
   end
 
   # With an id of 0 it is a new row. Gives it back as it was saved.

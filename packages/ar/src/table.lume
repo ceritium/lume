@@ -51,6 +51,33 @@ struct Table[Record]
     if row then Record.from_row(row) else nil end
   end
 
+  # The first with these values, or a new one with them. Two at once do not make two rows if the
+  # table has a `unique`.
+  def find_or_create_by(**fields: Value) -> Record
+    # So that what is missing is an error also when there is one.
+    self.build(**fields)
+    self.first(**fields) || self.create_or_find_by(**fields)
+  end
+
+  # The other way around, for those that are almost always new. It needs a `unique`.
+  def create_or_find_by(**fields: Value) -> Record
+    record = self.build(**fields)
+    self.insert_new(record) || self.first(**fields) || raise("#{name}: a row with other values does not let this one be")
+  end
+
+  # What is not here has the value that `new` gives to it. It is not in the table yet.
+  def build(**fields: Value) -> Record
+    row = Record.defaults
+    fields.each do |field, value|
+      type = Record.fields[field]&.type || raise("#{Record.name} has no field #{field}")
+      text = text_of(as_column(type, value))
+      if text then row[field] = text else row.delete!(field) end
+    end
+    lost = Record.fields.find { |field, f| !f.optional && !row.key?(field) }
+    raise "#{Record.name} needs a value for #{lost[0]}" if lost
+    Record.from_row(row)
+  end
+
   def add(record: Record, ending: String) -> {String => String}?
     row = record.to_row
     fields = Record.fields.select { |name, f| name != "id" || row["id"] != "0" }

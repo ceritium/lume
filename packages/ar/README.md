@@ -37,8 +37,8 @@ ar.migrate([
   "create table comments (id #{ar.id}, post_id bigint not null references posts (id) on delete cascade, text text not null)",
 ])
 
-post = Post.new(title: "Hello").save              # with its new id
-post.comments.create(Comment.new(text: "First"))  # puts post_id itself
+post = Post.create(title: "Hello")                # with its new id
+post.comments.create(text: "First")               # puts post_id itself
 post.comments.count
 Post.where(title: "Hello").to_a                   # [Post]
 Post.where("title like ?", "H%").order("title").each { |p| puts p.title }
@@ -49,9 +49,12 @@ post.delete
   `postgres://user@host/blog`, or that of `ar.connect("sqlite:blog.db")` when the program
   starts. A model in another one says it with `def self.database -> sql.Db`.
 - **The table** of `BlogPost` is `blog_posts`. With another name, `def self.table_name -> String`.
-- **The type** has `all`, `find`, `first`, `where`, `count`, `create`, `transaction` and
-  `create_new`, which gives nil if a `unique` of the table refuses the row. See
-  the conditions below.
+- **The type** has `all`, `find`, `first`, `where`, `count`, `create`, `transaction`,
+  `find_or_create_by` and `create_or_find_by`. See the conditions below.
+- **`Tag.find_or_create_by(name: "new")`** gives the first with that name, or a new one with the
+  default values in the rest. `create_or_find_by` tries to create it first, for those that are almost
+  always new. Without a `unique` in the table, two at once can make two rows. With fields that are not
+  for the search: `User.first(email: email) || User.create(email: email, name: "Ana")`.
 - **Each value** has `save`, which gives it back as it was saved, and `delete`. `save` writes all
   the fields, so the last one to save wins.
 - **`has_many`**, **`has_one`** and **`belongs_to`** are macros of `ar.Model`. `lume fmt` writes below
@@ -63,7 +66,7 @@ post.delete
   query, as `{Int => [Comment]}` by the id of the post. `has_many` adds it. With `post.comments` in a
   loop, each post asks the database.
 - **`ar.Many`** has `all`, `find`, `first`, `where`, `count`, `query`, `empty?`, `create`, `delete_all`,
-  `each` and `map`, and never reaches the rows of others. Each call asks the database.
+  `find_or_create_by`, `create_or_find_by`, `each` and `map`, and never reaches the rows of others. Each call asks the database.
 - A list or a struct inside of another is a column of text with JSON.
 
 ## Conditions
@@ -115,7 +118,7 @@ Session.where("expires < ?", now).delete_all
 ## Models of your own
 
 A package with its own way to save starts from `ar.Stored`, which is `ar.Model` without `save`,
-`create` and `create_new`. That is what [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc)
+`create` and those that use it. That is what [`mvc`](https://github.com/ceritium/lume/tree/main/packages/mvc)
 does, for models that check themselves.
 
 What all the models of a program share goes in an interface that includes `ar.Model`.
@@ -145,8 +148,8 @@ end
 
 ```ruby
 Post.transaction do
-  post = Post.new(title: "Both").save
-  post.comments.create(Comment.new(text: "or none"))
+  post = Post.create(title: "Both")
+  post.comments.create(text: "or none")
 end
 ```
 
@@ -154,5 +157,5 @@ An error undoes everything that the block did. One transaction inside of another
 what is its own.
 
 `ar.Table[Post].new(db, "posts")` does the same for a database that you give it, also with
-structs that are not models: `insert`, `update`, `delete`, `find`, `where`, and `insert_new`,
-which gives nil if a `unique` of the table refuses the row.
+structs that are not models: `insert`, `update`, `delete`, `find`, `where`, `find_or_create_by`, and
+`insert_new`, which gives nil if a `unique` of the table refuses the row.

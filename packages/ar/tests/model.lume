@@ -123,7 +123,7 @@ end
 
 test "what belongs to another row" do
   post = Post.new(title: "mine").save
-  other = Post.new(title: "other").save
+  other = Post.new(title: "never seen").save
   comment = post.comments.create(Comment.new(text: "one"))
   post.comments.create(Comment.new(text: "two", post_id: other.id))
   theirs = other.comments.create(Comment.new(text: "theirs"))
@@ -187,9 +187,35 @@ end
 
 test "rows that cannot repeat, and orders" do
   ar.database.script("create unique index titles on posts (title)")
-  assert Post.create_new(Post.new(title: "only")) != nil
-  assert Post.create_new(Post.new(title: "only")) == nil
-  assert Post.all(order: "id desc").first == Post.where("title = $1", "only").first
+  only = Post.create(title: "only")
+  assert failure { Post.create(title: "only") } != ""
+  assert Post.all(order: "id desc").first == only
+  assert Post.find_or_create_by(title: "only") == only && Post.create_or_find_by(title: "only") == only
+  count = Post.count
+  found = Post.find_or_create_by(title: "not there yet")
+  assert found.id > only.id && Post.find_or_create_by(title: "not there yet") == found
+  assert Post.create_or_find_by(title: "third").id > found.id
+  assert Post.count == count + 2
+  # There is one with that title, and it is not this one.
+  assert failure { Post.create_or_find_by(title: "third", id: 9999) }.include?("a row with other values")
+end
+
+test "find_or_create_by among the rows of another" do
+  one = Post.create(title: "one of two")
+  two = Post.create(title: "two of two")
+  first = one.comments.find_or_create_by(text: "same")
+  assert first.post_id == one.id && one.comments.find_or_create_by(text: "same") == first
+  # It cannot reach those of others.
+  assert two.comments.find_or_create_by(text: "same", post_id: one.id).post_id == two.id
+  assert one.comments.count == 1 && two.comments.count == 1
+end
+
+test "what find_or_create_by needs is an error also when there is one" do
+  post = Post.create(title: "needs")
+  assert failure { Post.find_or_create_by(id: post.id) }.include?("Post needs a value for title")
+  assert failure { Post.find_or_create_by(id: post.id, title: nil) }.include?("Post needs a value for title")
+  assert failure { Post.find_or_create_by(titel: "a") }.include?("Post has no field titel")
+  assert failure { Comment.find_or_create_by(text: "a", post_id: [post.id]) }.include?("a list is for `where`")
 end
 
 test "names of tables" do

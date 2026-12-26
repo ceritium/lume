@@ -98,7 +98,8 @@ post.errors                    # {"title" => ["is missing"]}
 post.save                      # nil, and nothing is saved
 post.title = "Hello"
 post.save!                     # now post.id has its number
-post.comments.create(Comment.new(text: "First"))
+post.comments.create(text: "First")
+Post.create!(title: "Another")
 ```
 
 ## Saving
@@ -107,14 +108,18 @@ post.comments.create(Comment.new(text: "First"))
 | --- | --- | --- |
 | `post.save` | The post as it was saved | nil |
 | `post.save!` | The same, and the variable changes too | An error with what is wrong |
-| `Post.create(post)`, `post.comments.create(comment)` | The row as it was saved | nil |
-| `Post.create_new(post)` | The post, or nil if there is one already | An error |
+| `Post.create(title: "a")`, `post.comments.create(text: "b")` | The row as it was saved | nil |
+| `Post.create!(title: "a")`, `post.comments.create!(text: "b")` | The same | An error with what is wrong |
+| `Tag.find_or_create_by(name: "a")` | The first with that name, or a new one | nil |
+| `Tag.create_or_find_by(name: "a")` | The same, but it tries to create it first | nil |
 
 - The compiler asks for a check before using what `save` gives. It says nothing if nobody uses it.
 - `save!` changes its variable, so it needs one: `Post.new(title: "a").save!` does not compile.
 - Saving a row that is not in the table any more is always an error.
 - `post.write` saves without asking whether it is valid.
-- `create_new` gives nil when there is one already, for `uniqueness` or for a `unique` of the table.
+- `create` also takes a post that is already made: `Post.create(post)`.
+- `find_or_create_by` and `create_or_find_by` give the default values to the rest of the fields, and with
+  `!` they are an error if it is not valid. Without a `unique` in the table, two at once can make two rows.
 
 ## Rules
 

@@ -9,6 +9,8 @@ struct User
   id: Int = 0
   email: String
   password: String
+
+  validates email, uniqueness: true
 end
 
 struct Session
@@ -26,7 +28,7 @@ end
 
 # Nothing if somebody has that email.
 def sign_up(email: String, password: String) -> User?
-  User.create_new(User.new(email: email.downcase, password: crypto.hash_password(password)))
+  User.create(email: email.downcase, password: crypto.hash_password(password))
 end
 
 def log_in(email: String, password: String) -> User?
