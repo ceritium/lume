@@ -346,6 +346,13 @@ list(per_page: 50)
 Options.new(size: 3)
 ```
 
+When the last parameter is a struct, its fields can go in the call:
+
+```ruby
+def paint(shape: String, options: Options)
+paint("circle", size: 3)           # paint("circle", Options.new(size: 3))
+```
+
 A capital letter in the parameters is a type that each call decides:
 
 ```ruby

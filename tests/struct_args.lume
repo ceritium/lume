@@ -1,0 +1,62 @@
+struct Point
+  x: Int
+  y: Int = 7
+  tags: [String] = []
+
+  memo def far -> Int
+    x * x + y * y
+  end
+end
+
+struct Many[T]
+  all: [T] = []
+  notes: [T] = []
+
+  def add!(item: T) -> T
+    self.all.push!(item)
+    item
+  end
+end
+
+interface Kept
+  def self.keep(times: Int, record: Kept) -> [Kept]
+    (1..times).map { |i| record }
+  end
+end
+
+struct Name
+  include Kept
+
+  text: String
+  # A name of its own, which the function that takes it has too.
+  times: Int = 0
+end
+
+def draw(color: String, point: Point = Point.new(1), &block: Int -> Nil)
+  yield point.far
+  puts "#{color} #{point}"
+end
+
+def list(names: Many[String], limit: Many[Int]) -> Int
+  names.all.size + limit.all.size
+end
+
+def first(point: Point, x: Int = 0) -> Int
+  point.x + x
+end
+
+# The names that no parameter has are fields of the last one.
+draw("red", x: 2, y: 3) { |far| puts far }
+draw(x: 3, tags: ["a"], color: "blue") { |far| puts far }
+draw("green") { |far| puts far }
+draw("white", Point.new(5)) { |far| puts far }
+puts first(Point.new(1), x: 2)
+
+many: Many[Point] = Many.new
+many.add!(x: 1)
+kept = many.add!(x: 2, y: 2)
+kept.x = 9
+puts many.all.map(&.x)
+puts Name.keep(2, text: "ana")
+puts Name.keep(times: 1, text: "eva")
+puts list(Many.new(["a"]), all: [1, 2])

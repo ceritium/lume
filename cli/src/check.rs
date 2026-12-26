@@ -1283,7 +1283,23 @@ impl<'a> Checker<'a> {
         let mut params = params.split_off(usize::from(on_core || d.owner.is_some() && !d.on_type));
         let wanted = params.pop_if(|p| matches!(p.1, Ty::Block(..)));
 
-        all.extend(self.args(line, name, key, &params, args, changes.is_some(), &mut types)?);
+        // When the last one is a struct, the names that no parameter has are its fields.
+        let is_field = |a: &&(Option<String>, Expr)| a.0.as_ref().is_some_and(|n| !n.starts_with('*') && params.iter().all(|p| p.0 != *n));
+        let fields: Vec<_> = args.iter().filter(is_field).cloned().collect();
+        let others: Vec<_> = args.iter().filter(|a| !is_field(a)).collect();
+        let free = |name: &String| others.len() < params.len() && others.iter().all(|a| a.0.as_ref() != Some(name));
+        let made = params.last().filter(|p| !fields.is_empty() && free(&p.0)).map(|p| p.1.with(&types));
+        let own = changes.is_some();
+        if let Some(ty) = made.filter(|ty| matches!(ty, Ty::Struct(..)) && ty.unknown(&types).is_none()) {
+            let others: Vec<_> = others.into_iter().cloned().collect();
+            all.extend(self.args(line, name, key, &params[..params.len() - 1], &others, own, &mut types)?);
+            let id = ty.id().unwrap();
+            let mut known = self.prog.structs[id.base()].params.iter().cloned().zip(id.args().iter().cloned()).collect();
+            let new = self.new_struct(line, &ty, &fields, &mut known)?;
+            all.push(t(ty, line, new));
+        } else {
+            all.extend(self.args(line, name, key, &params, args, own, &mut types)?);
+        }
         match (wanted, block) {
             (Some((_, Ty::Block(takes, gives))), Some(b)) => {
                 let b = self.block(line, name, (&takes, &gives), b, &mut types)?;
@@ -2683,6 +2699,14 @@ impl<'a> Checker<'a> {
         let v = self.expr(e, Some(&elem))?;
         self.wrap(v, &elem)
     }
+    fn new_struct(&mut self, line: u32, ty: &Ty, args: &[(Option<String>, Expr)], types: &mut Types) -> Res<TKind> {
+        let Ty::Struct(n, fields) = ty else { unreachable!() };
+        let memo = number(ty).map(|_| t(Ty::Memo, line, TKind::NewMemo));
+        let fields: Vec<_> = own_fields(fields).iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
+        let mut args = self.args(line, &format!("{}.new", n.base()), n.base(), &fields, args, true, types)?;
+        args.extend(memo);
+        Ok(TKind::Group(args))
+    }
     /// `of` is where the default values of the parameters are.
     #[allow(clippy::too_many_arguments)]
     fn args(&mut self, line: u32, what: &str, of: &str, params: &[(String, Ty)], args: &[(Option<String>, Expr)], own: bool, types: &mut Types) -> Res<Vec<TExpr>> {
@@ -2749,7 +2773,7 @@ impl<'a> Checker<'a> {
             };
             let Some(at) = at else {
                 return match name {
-                    Some(n) => err(line, format!("{what} has no parameter '{n}'")),
+                    Some(n) => err(line, format!("{what} has no parameter '{n}'{}", near(n, params.iter().map(|p| p.0.clone())))),
                     None => err(line, format!("{what} takes {} arguments, found {}", params.len(), args.len())),
                 };
             };
@@ -2972,15 +2996,11 @@ impl<'a> Checker<'a> {
                 let args = self.args(line, &key, &key, &fields, args, true, &mut types)?;
                 return ok(made(self, types)?, TKind::Variant(tag, args));
             }
-            let Ty::Struct(_, fields) = &ty else { unreachable!() };
             if name != "new" {
                 return err(line, format!("{n} has no function '{name}'{}", near(name, on_type(self.prog, n))));
             }
-            let memo = number(&ty).map(|_| t(Ty::Memo, line, TKind::NewMemo));
-            let fields: Vec<_> = own_fields(fields).iter().map(|(n, t)| (n.clone().unwrap(), t.clone())).collect();
-            let mut args = self.args(line, &format!("{n}.new"), n, &fields, args, true, &mut types)?;
-            args.extend(memo);
-            return ok(made(self, types)?, TKind::Group(args));
+            let new = self.new_struct(line, &ty, args, &mut types)?;
+            return ok(made(self, types)?, new);
         }
         if name.ends_with('!') {
             let p = self.place(recv)?;
