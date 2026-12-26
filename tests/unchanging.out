@@ -1,0 +1,11 @@
+Row(text: "new")
+3
+Row(text: "too")
+[Row(text: "two"), Row(text: "two")]
+3
+Row(text: "maybe")
+nil
+it is not valid: Row(text: "bad")
+["1", "2", "3"]
+Row(text: "row 1000")
+1000
