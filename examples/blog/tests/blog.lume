@@ -24,7 +24,7 @@ test "only the author writes" do
   assert ask(app, "GET", "/posts/new", session: author).body.include?("type=\"checkbox\" checked")
   assert ask(app, "POST", "/posts", post, author).headers["location"] == "/posts/1"
   assert ask(app, "GET", "/posts/1").body.include?("Hello\n&lt;b&gt;")
-  wrong = ask(app, "POST", "/posts/1", {"_method" => "PATCH", "text" => "x", "status" => "Other"}, author)
+  wrong = ask(app, "POST", "/posts/1", {"_method" => "PATCH", "title" => "", "text" => "x", "status" => "Other"}, author)
   assert wrong.status == 422
   assert wrong.body.include?("is missing") && wrong.body.include?("is not one of the options")
 end
@@ -59,7 +59,7 @@ test "the language of the visitor" do
   spanish.headers["accept-language"] = "es-MX,en;q=0.5"
   assert answer(app, spanish).body.include?("0 comentarios")
   assert ask(app, "GET", "/posts", session: {"language" => "es"}).body.include?("<html lang=\"es\">")
-  assert ask(app, "POST", "/posts/1", {"_method" => "PATCH"}, author.merge({"language" => "es"})).body.include?("falta")
+  assert ask(app, "POST", "/posts/1", {"_method" => "PATCH", "title" => ""}, author.merge({"language" => "es"})).body.include?("falta")
   assert ask(app, "POST", "/language/es", session: author).status == 303
   assert ask(app, "POST", "/language/fr").status == 404
 end

@@ -97,6 +97,15 @@ test "only the fields that the program says" do
   assert failure { form.field("titel", "Title") } == "Book has no field titel"
 end
 
+test "a field that does not come stays as it was" do
+  book = Book.new(title: "Emma", notes: "mine", pages: 300, rating: 4, sold: true, cover: Cover.Soft)
+  form = filled(app, {"title" => "Persuasion"}, book)
+  # Except a box, since without a check it is not sent.
+  assert form.record == Book.new(title: "Persuasion", notes: "mine", pages: 300, rating: 4, cover: Cover.Soft)
+  assert form.ok? && form.value("notes") == "mine" && form.value("pages") == "300"
+  assert filled(app, {"pages" => "2"}).errors == {"title" => ["is missing"]}
+end
+
 test "something that the model does not know" do
   form = filled(app, {"title" => "a", "pages" => "1", "price" => "1", "cover" => "Hard"})
   assert form.ok?

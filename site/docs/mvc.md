@@ -205,7 +205,7 @@ end
 ```
 
 - Without `only`, `form_for` shows the record as it is.
-- With it, `form_for` reads those fields from the request, and checks them with the rules of the model. The rest of what a visitor sends does nothing.
+- With it, `form_for` reads those fields from the request, and checks them with the rules of the model. The rest of what a visitor sends does nothing, such as an `admin`. One that does not come stays as it was, except a `Bool`: a box without a check is not sent.
 - `save` gives nil if something is wrong, and the page shows the form again with what they wrote. After that line, the compiler knows that there is a post.
 
 And this is the page, `src/posts/form.html.elume`:
