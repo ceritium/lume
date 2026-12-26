@@ -120,6 +120,25 @@ Good morning, Ana
 
 Parameters are read-only.
 
+When the last one is a struct, its fields can go in the call:
+
+```lume
+struct Options
+  host: String = "localhost"
+  port: Int = 80
+end
+
+def connect(name: String, options: Options)
+  puts "#{name}: #{options.host}:#{options.port}"
+end
+
+connect("web", port: 3000) # as connect("web", Options.new(port: 3000))
+```
+
+```output
+web: localhost:3000
+```
+
 With `*` the last parameter takes any number of values, as a list. With `**` it takes those with a name, as a hash, and then the others go by position:
 
 ```lume

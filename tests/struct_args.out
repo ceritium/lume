@@ -1,0 +1,13 @@
+13
+red Point(x: 2, y: 3, tags: [])
+58
+blue Point(x: 3, y: 7, tags: ["a"])
+50
+green Point(x: 1, y: 7, tags: [])
+74
+white Point(x: 5, y: 7, tags: [])
+3
+[1, 2]
+[Name(text: "ana", times: 0), Name(text: "ana", times: 0)]
+[Name(text: "eva", times: 0)]
+3

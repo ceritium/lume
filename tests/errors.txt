@@ -415,3 +415,7 @@ struct P\n  attr_reader :a\nend~the fields of a struct are written as a: Int
 interface N\n  def label -> String\n    "a"\n  end\nend\nstruct A\n  include N\n  label: Int = 3\nend~its field hides the method of N, so one of them needs another name
 return 3~line 1: nothing takes the value of this return, so write it without one
 puts 1\n[1].each { |x| return x }~line 2: nothing takes the value of this return
+struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf(titel: "a")~line 8: P.new has no parameter 'titel': did you mean 'title'?
+struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf(size: 2)~line 8: P.new is missing 'title: String'
+struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf(P.new("a"), title: "b")~line 8: f has no parameter 'title'
+struct P\n  title: String\n  size: Int = 1\nend\ndef f(p: P)\n  puts p\nend\nf~line 8: f is missing 'p: P'
