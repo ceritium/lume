@@ -3,6 +3,10 @@
 Reads, changes and writes PNG and JPEG images, for Lume. It is all in Lume and needs no
 other program.
 
+```sh
+lume add image
+```
+
 ```ruby
 import image
 
@@ -21,7 +25,7 @@ small = image.open(upload.path, max: 20_000_000).fit(800, 800).to_jpeg
 | `resize(w, h)`, `crop(x, y, w, h)` | Exactly that |
 | `rotate`, `flip`, `gray` | |
 | `draw(other, x, y)` | Puts another image on top |
-| `at(x, y)`, `pixels`, `map` | Pixels are numbers, `0xRRGGBBAA` |
+| `at(x, y)`, `pixels`, `map` | Pixels are numbers, `0xRRGGBBAA`. Those of `png`, which comes with Lume, are `0xRRGGBB` |
 | `row(y)` | The bytes of a row, 4 for each pixel. `pixels` takes much more memory |
 | `image.from_pixels(w, h, pixels)`, `image.blank(w, h, color)` | A new image |
 | `to_png`, `to_jpeg(quality:)`, `save(path, quality:)` | |

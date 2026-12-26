@@ -29,6 +29,18 @@ struct Context
     web.Form.new(base.req.form, words)
   end
 
+  def under?(path: String) -> Bool
+    base.under?(path)
+  end
+
+  def limited?(to: Int, within: Int, by: String? = nil, scope: String? = nil, name: String? = nil) -> Bool
+    base.limited?(to: to, within: within, by: by, scope: scope, name: name)
+  end
+
+  def too_many_requests -> http.Response
+    base.too_many_requests
+  end
+
   def asset(name: String) -> String
     base.asset(name)
   end

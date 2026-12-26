@@ -2,6 +2,10 @@
 
 Writes emails and gives them to a server with SMTP, for Lume.
 
+```sh
+lume add mail
+```
+
 ```ruby
 import mail
 

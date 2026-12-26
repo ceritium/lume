@@ -15,7 +15,7 @@ struct Client
 
   # Any command, with its arguments apart: they can have spaces and lines.
   def command(*words: String) -> Reply
-    result(ask([words])[0])
+    result(pipeline([words])[0])
   end
 
   # As `command`, for what is not text.
@@ -24,14 +24,14 @@ struct Client
   end
 
   # Many commands without waiting for each answer.
-  def ask(commands: [[String]]) -> [Reply]
+  def pipeline(commands: [[String]]) -> [Reply]
     exchange(commands.map { |words| encode(words.map(&.bytes)) }.join, commands.size)
   end
 
   # Without anybody else in between. One that fails does not undo the others: it is a `Failure`
   # in the list. With one that Redis does not understand, none runs.
   def transaction(commands: [[String]]) -> [Reply]
-    all = ask([["MULTI"]] + commands + [["EXEC"]])
+    all = pipeline([["MULTI"]] + commands + [["EXEC"]])
     # Before the last one, which only says that something was wrong.
     all.each { |r| result(r) }
     case all[-1]
@@ -149,8 +149,12 @@ struct Client
   end
 end
 
-# Closes it at the end, also after an error. With only a `password`, the user is `default`.
-def open(host: String = "localhost", port: Int = 6379, password: String = "", user: String = "", tls: Bool = false, database: Int = 0, timeout: Float = 30.0, &block: Client -> T) -> T
+# Closes it at the end, also after an error. A connection with another machine is secure, or it is
+# an error: only `insecure` sends the password and the data as they are. With only a `password`,
+# the user is `default`.
+def open(host: String = "localhost", port: Int = 6379, user: String = "", password: String = "", tls: Bool = false, insecure: Bool = false, database: Int = 0, timeout: Float = 30.0, &block: Client -> T) -> T
+  open = !tls && !insecure && !["localhost", "127.0.0.1", "::1"].include?(host)
+  raise "a connection with #{host} needs tls: true, or insecure: true if nobody can listen to it" if open
   net.open(host, port, tls: tls, timeout: timeout) do |c|
     r = Client.new(c)
     if !user.empty?

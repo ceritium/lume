@@ -45,7 +45,12 @@ redis.open(port: port, user: "ana", timeout: 0.3) do |r|
   try(r, "late")
   try(r, "other")
 end
-redis.open(port: port, password: "x") do |r|
+begin
+  redis.open("redis.example.com", password: "x") { |r| puts "open" }
+rescue => e
+  puts e
+end
+redis.open("127.0.0.1", port, password: "x") do |r|
   try(r, "deep")
   try(r, "other")
 end
@@ -57,6 +62,7 @@ found = r.stdout + r.stderr
 want = '''Redis: ERR se�or
 it took too long
 this connection is closed
+a connection with redis.example.com needs tls: true, or insecure: true if nobody can listen to it
 the reply of Redis has too many lists inside of others
 this connection is closed
 '''
@@ -93,7 +99,7 @@ redis.open(port: port, password: "sécret", database: 2) do |r|
   r.set_field("h", "y", "2")
   puts r.fields("h")
   puts r.command("PING")
-  puts r.ask((1..1000).map { |i| ["INCR", "many"] })[-1]
+  puts r.pipeline((1..1000).map { |i| ["INCR", "many"] })[-1]
   puts r.transaction([["SET", "t", "1"], ["INCR", "t"]])
   fails { r.transaction([["SET", "t", "9"], ["NOPE"]]) }
   puts r.get("t") || ""

@@ -11,7 +11,7 @@ struct AccountsController
   c: mvc.Context
 
   def routes -> http.Response
-    return not_found if c.base.under?("/account/new") && User.count > 0
+    return not_found if c.under?("/account/new") && User.count > 0
     r = c.router
     return form(c.form, false) if r.match!("GET /account/login")
     return form(c.form, true) if r.match!("GET /account/new")
@@ -28,7 +28,7 @@ struct AccountsController
   # With a new account or with one that exists.
   def enter(new: Bool) -> http.Response
     # Enough for anybody, and too few to guess a password.
-    return redirect(c.req.path, notice: t.account.later) if c.base.limited?(to: 10, within: 3 * 60)
+    return redirect(c.req.path, notice: t.account.later) if c.limited?(to: 10, within: 3 * 60)
     sent = c.form
     email = sent.text!("email")
     sent.wrong!("email", t.account.not_email) if !email.include?("@")

@@ -20,7 +20,7 @@ struct Many[Model]
     rows.all(order)
   end
 
-  def where(condition: String? = nil, *values: sql.Value, **fields: ar.Value) -> [Model]
+  def where(condition: String? = nil, *values: sql.Value, **fields: ar.Value) -> ar.Query[Model]
     rows.where(condition, *values, **fields)
   end
 

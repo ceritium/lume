@@ -41,11 +41,7 @@ struct Comment
   #=> post_id: Int = 0
   #=> def post -> Post?
 
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("text", text, min: 2)
-    e
-  end
+  validates text, presence: true, length: 2..255
 end
 
 struct Note
@@ -64,7 +60,7 @@ struct Note
 
   def validate -> mvc.Errors
     e = mvc.Errors.new
-    e.wrong!("text", "is repeated") if !Note.query.where(post_id: post_id, text: text).where("id <> ?", id).empty?
+    e.wrong!("text", "is repeated") if !Note.where(post_id: post_id, text: text).where("id <> ?", id).empty?
     e
   end
 end
@@ -244,7 +240,7 @@ test "save! puts the id in the variable, or stops" do
   assert post.id > 0 && same == post
   post.title = "two"
   post.save!
-  assert Post.where("id = $1", post.id) == [post]
+  assert Post.where("id = $1", post.id).to_a == [post]
   post.stars = 9
   assert failure { post.save! } == "Post is not valid: stars has to be 5 or less"
   post.stars = 1
@@ -266,7 +262,7 @@ test "what belongs to another row is valid too" do
   assert post.comments.all == [comment]
   assert post.comments.first == comment
   assert post.comments.find(comment.id) == comment
-  assert post.comments.where("text = $1", "first") == [comment]
+  assert post.comments.where("text = $1", "first").to_a == [comment]
   assert post.comments.map(&.text) == ["first"]
   assert post.comments.count == 1 && other.comments.count == 0
   assert post.cover == nil
@@ -283,13 +279,15 @@ test "the rows of many at once" do
   end
   found = Post.comments_of(posts)
   assert posts.map { |p| (found[p.id] || []).map(&.text) } == [[], ["b1", "b2"], ["c1"]]
-  assert Comment.by("post_id", posts.map(&.id)) == found
+  assert Comment.grouped_by("post_id", posts.map(&.id)) == found
   assert Post.comments_of([]).empty?
 end
 
 test "rows that cannot repeat" do
   assert Tag.create_new(Tag.new(name: "new")) != nil
   assert Tag.create_new(Tag.new(name: "new")) == nil
+  assert Label.create(Label.new(name: "first"))&.id == 1
+  assert Label.create(Label.new(name: "first")) == nil && Label.create(Label.new(name: "")) == nil
   assert failure { Post.create_new(Post.new(title: "")) }.include?("title is missing")
 end
 

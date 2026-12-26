@@ -2,6 +2,10 @@
 
 Reads and writes CSV, for Lume.
 
+```sh
+lume add csv
+```
+
 ```ruby
 import csv
 

@@ -7,34 +7,29 @@ struct Many[Record]
   id: Int
 
   def all(order: String = "id") -> [Record]
-    table.where("#{quoted(key)} = $1 order by #{order}", id)
+    self.query.order(order).to_a
   end
 
   # To go on from these: post.comments.query.merge(Comment.approved)
   def query -> Query[Record]
-    table.query.where("#{quoted(key)} = $1", id)
+    table.where("#{quoted(key)} = ?", id)
   end
 
-  # The condition cannot reach the rows of others, whatever it says.
-  def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> [Record]
-    c = table.condition(condition, values, fields)
-    [Record].from_rows(table.db.query("select * from #{mine} where #{by_id(condition, c)}", *c.values))
+  # The condition cannot reach the rows of others.
+  def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> Query[Record]
+    self.query.where(condition, *values, **fields)
   end
 
   def first(condition: String? = nil, *values: sql.Value, **fields: Value) -> Record?
-    c = table.condition(condition, values, fields)
-    row = table.db.first("select * from #{mine} where #{one_by_id(condition, c)}", *c.values)
-    if row then Record.from_row(row) else nil end
+    self.query.first(condition, *values, **fields)
   end
 
   def find(row_id: Int) -> Record?
-    self.first("id = $1", row_id)
+    self.query.find(row_id)
   end
 
   def count(condition: String? = nil, *values: sql.Value, **fields: Value) -> Int
-    c = table.condition(condition, values, fields)
-    row = table.db.first("select count(*) as n from #{mine} where #{c.text}", *c.values)
-    if row then (row["n"] || "0").to_i || 0 else 0 end
+    self.query.count(condition, *values, **fields)
   end
 
   def empty? -> Bool
@@ -50,7 +45,7 @@ struct Many[Record]
 
   # Returns how many there were.
   def delete_all -> Int
-    table.db.exec("delete from #{quoted(table.name)} where #{quoted(key)} = $1", id)
+    self.query.delete_all
   end
 
   def each(&block: Record -> Nil)
@@ -59,9 +54,5 @@ struct Many[Record]
 
   def map(&block: Record -> T) -> [T]
     self.all.map { |r| yield r }
-  end
-
-  def mine -> String
-    "(select * from #{quoted(table.name)} where #{quoted(key)} = #{id}) as mine"
   end
 end
