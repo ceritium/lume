@@ -272,4 +272,11 @@ struct Pair
   most b, than: 1 + 1
 end
 Pair.new(2, 3).rules { |name| puts name }
+late: Int? = nil
+late ||= 3
+late = 5
+if other = [1, 2].last
+  other * 3
+end
+other
 :quit

@@ -29,6 +29,7 @@ pub const NATIVES: &[Native] = &[
     n("String", "lines", &[], "[String]", "rt_n_lines"),
     n("String", "chars", &[], "[String]", "rt_n_chars"),
     n("String", "split", &["String"], "[String]", "rt_n_split"),
+    n("String", "split", &[], "[String]", "rt_n_words"),
     n("String", "starts_with?", &["String"], "Bool", "rt_n_starts_with"),
     n("String", "ends_with?", &["String"], "Bool", "rt_n_ends_with"),
     n("String", "include?", &["String"], "Bool", "rt_n_include"),
@@ -75,6 +76,8 @@ pub const NATIVES: &[Native] = &[
     n("File", "mkdir", &["String"], "Nil", "rt_n_file_mkdir"),
     n("File", "rename", &["String", "String"], "Nil", "rt_n_file_rename"),
     n("[String]", "join", &["String"], "String", "rt_n_join"),
+    // The bytes of texts one after another are a text.
+    n("[String]", "join", &[], "String", "rt_n_bytes_join"),
     n("File", "read", &["String"], "String", "rt_n_file_read"),
     n("File", "write", &["String", "String"], "Nil", "rt_n_file_write"),
     n("File", "append", &["String", "String"], "Nil", "rt_n_file_append"),
@@ -176,9 +179,11 @@ pub fn ty(s: &str) -> Ty {
         _ => unreachable!("{s}"),
     }
 }
-pub fn find(on: &Ty, name: &str) -> Option<&'static Native> {
+/// The one that takes so many values, if there are several.
+pub fn find(on: &Ty, name: &str, args: usize) -> Option<&'static Native> {
     let on = on.to_string();
-    NATIVES.iter().find(|n| n.name == name && n.on == on)
+    let all = || NATIVES.iter().filter(|n| n.name == name && n.on == on);
+    all().find(|n| n.params.len() == args).or_else(|| all().next())
 }
 pub fn function(name: &str) -> Option<&'static Native> {
     NATIVES.iter().find(|n| n.name == name && n.on.is_empty())

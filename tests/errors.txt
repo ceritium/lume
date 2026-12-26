@@ -376,8 +376,24 @@ $a = 1~there are no global variables
 puts "a".match?(/b/)~there are no regular expressions
 puts ["a"].map(&:upcase)~: write map(&.name)
 puts :a~there are no symbols
-x = 1\nx ||= 2~line 2: expected an expression, found '=': there is no ||=, so write y = x || other
-if x = 3\nend~a condition cannot give a value to a variable
+x = 1\nx ||= 2~line 2: this is never nil, so ||= does nothing: its type is Int
+x: Int? = 1\nx ||= "a"~line 2: expected Int?, found String
+x = 1\nputs x || 3~line 2: this Int is never nil, so || does nothing
+x: Bool? = nil\nx = false\nputs 1 if x~line 3: this Bool? can be nil or false
+x = true\nx &&= false~there is no &&=
+if x = 3\nend~line 1: this Int is never nil, so there is nothing to ask: to compare, write ==
+while x = 3\nend~line 1: this is never nil: its type is Int
+puts 1 if x = [1].first~only if x = value, elsif and while can give a value to a variable
+if x = [1].first\nend\nputs x~line 3: unknown name 'x'
+def f(n: Int) -> Int?\n  if n > 0 then n else nil end\nend\nx: Int? = 1\nx = f(0)\nputs x + 1~line 6: this Int? may be nil
+x: Int? = nil\nx = 3\n[1].each { |n| x = nil }\nputs x + 1~line 4: this Int? may be nil
+x: Int? = nil\nx = 3\ni = 0\nwhile i < 2\nputs x + 1\nx = nil\ni += 1\nend~line 5: this Int? may be nil
+x: Int? = nil\nbegin\nputs [1][1]\nx = 3\nrescue\nputs 1\nend\nputs x + 1~line 8: this Int? may be nil
+x: Int? = nil\nwhile true\nbreak if true\nx = 3\nend\nputs x + 1~line 6: this Int? may be nil
+h: {String => Int} = {}\nk = "a"\nh[k] ||= 1\nk = "b"\nputs h[k] + 1~line 5: this Int? may be nil
+h: {String => Int} = {}\nh["a"] ||= 1\nh.delete!("a")\nputs h["a"] + 1~line 4: this Int? may be nil
+struct P\n  a: String?\n  def wipe!\n    self.a = nil\n  end\n  def go! -> Int\n    if a\n      wipe!\n      return a.size\n    end\n    0\n  end\nend~line 9: this String? may be nil
+struct P\n  a: String?\n  def wipe!\n    self.a = nil\n  end\n  def go!\n    return if a == nil\n    [1, 2].each do |i|\n      puts a.size\n      wipe!\n    end\n  end\nend~line 9: this String? may be nil
 x = 1\nx++~there is no ++, so write x += 1
 puts 2 ** 3~there is no **, so write x.pow(y) with Float
 puts 1 <=> 2~there is no <=>, so use sort_by

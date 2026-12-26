@@ -1,0 +1,153 @@
+# What the compiler knows after giving a value, `||=` and `if x = value`.
+struct User
+  name: String
+  age: Int?
+
+  def birthday!
+    self.age ||= 0
+    self.age += 1
+  end
+
+  def forget!
+    self.age = nil
+  end
+end
+
+def find(users: [User], name: String) -> User?
+  users.find { |u| u.name == name }
+end
+
+def loud(text: String) -> String?
+  puts "asked #{text}"
+  if text == "" then nil else text.upcase end
+end
+
+# Only when it is nil, and without running the rest.
+name: String? = nil
+name ||= loud("ana") || "nobody"
+puts name.size
+other: String? = if name.size > 100 then "a" else nil end
+other = loud("bo")
+other ||= loud("never") || "x"
+puts other.size
+flag = false
+flag ||= name.size == 3
+flag ||= loud("not asked") == nil
+puts flag
+
+# After a value that is there.
+n: Int? = nil
+n = 4
+puts n + 1
+n += 1
+puts n * 2
+if name.size > 1
+  n = nil
+end
+puts n == nil
+if n == nil
+  n = 7
+end
+puts n + 1
+last: Int? = nil
+(1..3).each do |i|
+  last = i
+  puts last + 10
+end
+puts last || 0
+
+# Asking again for what is known is not a mistake.
+n = 3
+n ||= 5
+puts n || 0, n == nil, n&.abs || 0
+if n
+  puts n + 1 if n
+  puts 0 if !n
+  about = case n
+  when nil then "nothing"
+  when 3 then "three"
+  else "other"
+  end
+  puts about
+end
+puts n + 1
+sure: Bool? = nil
+sure = false
+puts sure || true, sure == nil
+
+# In a hash, a list and the fields of a struct.
+counts: {String => Int} = {}
+"b a b c b".split.each do |word|
+  counts[word] ||= 0
+  counts[word] += 1
+end
+puts counts
+lists: {String => [Int]} = {}
+lists["a"] ||= []
+puts lists["a"].size, lists
+puts lists["a"] == nil, (lists["a"] || [4]).size, lists["a"]&.size || 9
+places: [Int?] = [nil, 2]
+places[1] ||= 9
+places[0] ||= 9
+puts places[0] + 1, places
+ana = User.new("Ana", nil)
+ana.birthday!
+ana.birthday!
+puts ana
+ana.age = 40
+puts ana.age + 1
+ana.forget!
+ana.age ||= 30
+puts ana.age + 1
+
+# The position is only calculated once.
+def next_one(name: String) -> String
+  puts "position #{name}"
+  name
+end
+
+counts[next_one("z")] ||= 5
+rows = [[1, 2], [3]]
+rows[next_one("b").size][0] *= 7
+puts counts, rows
+
+# A condition that keeps what it asks for.
+users = [User.new("Ana", 31), User.new("Bo", nil)]
+["Ana", "Bo", "Cid"].each do |who|
+  if user = find(users, who)
+    if age = user.age
+      puts "#{user.name} #{age + 1}"
+    else
+      puts "#{user.name} has no age"
+    end
+  elsif first = loud(who)
+    puts "nobody is #{first}"
+  end
+end
+size = if text = loud("") then text.size elsif text = loud("abcd") then text.size * 2 else 0 end
+puts size
+found: User? = nil
+if found = find(users, "Bo")
+  puts found.name
+end
+puts found&.name
+
+# In a loop, with memory that goes away in each turn.
+left = ["one", "two", "three", ""]
+at = 0
+while word = loud(left[at])
+  at += 1
+  next if at == 2
+  puts word, word.chars.reverse.join
+end
+puts at
+queue = [[3, 2], [1]]
+while list = queue.last
+  queue.pop!
+  puts list.map { |i| i * 2 }.sum
+end
+
+# Without a separator.
+puts "  a  b\tc ".split, ["a", "é", "b"].join, ["1", "2"].join("-")
+none: [String] = []
+puts none.join == "", "".split.size

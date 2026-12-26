@@ -225,12 +225,12 @@ pub fn syntax(toks: &[Token], at: usize, wanted: &str) -> Option<(u32, String)> 
     let (before, here, next) = (at.checked_sub(1), Some(at), Some(at + 1));
     let has = |k: &str| (0..at).rev().take_while(|i| toks[*i].tok != Tok::Newline).any(|i| matches!(&toks[i].tok, Tok::Ident(s) if s == k));
     let value = matches!(toks[at].tok, Tok::Str(_) | Tok::Int(_) | Tok::Float(_) | Tok::Ident(_));
-    let how = if op(here, "=") && op(before, "||") {
-        "there is no ||=, so write y = x || other, or h[key] = h[key] || other"
+    let how = if op(here, "=") && op(before, "&&") {
+        "there is no &&=, so write x = other if x"
     } else if op(here, "=") && has("def") {
         "a function has its body in the next lines, and an end"
     } else if op(here, "=") && ["if", "elsif", "unless", "while"].iter().any(|k| has(k)) {
-        "a condition cannot give a value to a variable, so do it in the line before"
+        "only if x = value, elsif and while can give a value to a variable, and nothing goes after it"
     } else if (op(here, "+") && op(before, "+")) || (op(here, "-") && op(before, "-")) {
         "there is no ++, so write x += 1"
     } else if op(here, "*") && op(before, "*") {

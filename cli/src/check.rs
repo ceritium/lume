@@ -809,7 +809,8 @@ impl<'a> Checker<'a> {
         for (i, e) in body.iter().enumerate() {
             let mut v = self.expr(e, None)?;
             if console && i == body.len() - 1 {
-                if let (TKind::Let(var, _), _) | (TKind::Set(Place { root: var, .. }, _), _) = (&v.kind, 0) {
+                let stored = if let Kind::Assign(a, _) = &e.kind { root(a).and_then(|n| self.lookup(n)) } else { None };
+                if let (Some(var), _) | (_, TKind::Let(var, _)) = (stored.as_ref(), &v.kind) {
                     let var = *var;
                     items.push(v);
                     v = t(self.f.vars[var].ty.clone(), e.line, TKind::Local(var));
@@ -1535,12 +1536,26 @@ impl<'a> Checker<'a> {
         }
     }
     /// A Bool, or an optional that counts as true when it has a value.
+    /// Asking for nil again is fine, so `e`, which gives `v`, is an optional here if it was declared as one.
+    fn maybe(&mut self, e: &Expr, v: TExpr) -> Res<TExpr> {
+        let var = if let Kind::Name(n) = &e.kind { self.lookup(n) } else { None };
+        let id = var.or_else(|| self.path(e, &mut vec![]).and_then(|p| self.f.paths.get(&p)).map(|p| p.0));
+        let Some(id) = id.filter(|id| !matches!(v.ty, Ty::Opt(_)) && self.f.known.contains(id)) else { return Ok(v) };
+        let known = self.f.known.clone();
+        self.f.known.remove(&id);
+        let v = self.asked(e, None);
+        self.f.known = known;
+        v
+    }
     fn cond(&mut self, e: &Expr) -> Res<TExpr> {
         if let Kind::Bin(op @ ("&&" | "||"), a, b) = &e.kind {
             let a2 = self.cond(a)?;
             return self.logic(e.line, op, a, a2, b);
         }
-        let v = self.asked(e, None)?;
+        let mut v = self.asked(e, None)?;
+        if v.ty != Ty::Bool {
+            v = self.maybe(e, v)?;
+        }
         match &v.ty {
             Ty::Opt(t) if **t == Ty::Bool => err(e.line, "this Bool? can be nil or false, so compare it with nil"),
             Ty::Opt(_) => Ok(has_value(v)),
@@ -1629,6 +1644,7 @@ impl<'a> Checker<'a> {
     /// `value&.name`, which is nil when the value is.
     fn safe(&mut self, line: u32, value: &Expr, call: &Expr) -> Res<TExpr> {
         let v = self.asked(value, None)?;
+        let v = self.maybe(value, v)?;
         if !matches!(v.ty, Ty::Opt(_)) {
             return err(line, format!("this {} is never nil: use . instead of &.", v.ty));
         }
@@ -1786,6 +1802,58 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `target += other`, and the same with the rest of `UPDATES`.
+    fn update(&mut self, target: &Expr, op: &str, other: &Expr) -> Res<TExpr> {
+        let line = target.line;
+        let e = |kind| Expr { line, kind };
+        let (mut now, mut first) = (Box::new(target.clone()), vec![]);
+        self.once(&mut now, &mut first)?;
+        let op = match op {
+            "||=" => {
+                let v = self.asked(&now, None)?;
+                let none = match self.maybe(&now, v)?.ty {
+                    Ty::Opt(_) => Kind::Bin("==", now.clone(), Box::new(e(Kind::Nil))),
+                    Ty::Bool => Kind::Not(now.clone()),
+                    ty => return err(line, format!("this is never nil, so ||= does nothing: its type is {ty}")),
+                };
+                let store = e(Kind::Assign(now, Box::new(other.clone())));
+                first.push(self.expr(&e(Kind::If(Box::new(e(none)), vec![store], None)), None)?);
+                return Ok(after(first, t(Ty::Nil, line, TKind::Nil)));
+            }
+            "+=" => "+",
+            "-=" => "-",
+            "*=" => "*",
+            "/=" => "/",
+            _ => "%",
+        };
+        let sum = e(Kind::Bin(op, now.clone(), Box::new(other.clone())));
+        let set = self.expr(&e(Kind::Assign(now, Box::new(sum))), None)?;
+        Ok(after(first, set))
+    }
+    /// Stores the positions of `xs[next!].total` that do more than read a variable, to run them once.
+    fn once(&mut self, target: &mut Expr, first: &mut Vec<TExpr>) -> Res<()> {
+        match &mut target.kind {
+            Kind::Call { recv: Some(r), .. } => self.once(r, first),
+            Kind::Index(a, i) => {
+                self.once(a, first)?;
+                let plain = match &i.kind {
+                    Kind::Int(_) => true,
+                    Kind::Name(n) => self.lookup(n).is_some(),
+                    Kind::Str(parts) => parts.iter().all(|p| matches!(p, StrPart::Lit(_))),
+                    _ => false,
+                };
+                if !plain {
+                    let v = self.owned(i, None)?;
+                    let name = format!("(at {})", self.f.vars.len());
+                    let id = self.new_var(&name, v.ty.clone(), VarKind::Local);
+                    first.push(t(Ty::Nil, i.line, TKind::Let(id, bx(v))));
+                    i.kind = Kind::Name(name);
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
     fn assign(&mut self, target: &Expr, value: &Expr) -> Res<TExpr> {
         let line = target.line;
         if let Kind::Name(n) = &target.kind {
@@ -1825,6 +1893,9 @@ impl<'a> Checker<'a> {
         let v = self.owned(value, Some(&p.ty))?;
         if p.steps.is_empty() {
             self.f.known.remove(&p.root);
+            if has(&p.ty, &v) {
+                self.f.known.insert(p.root);
+            }
         }
         Ok(t(Ty::Nil, line, TKind::Set(p, bx(v))))
     }
@@ -1843,8 +1914,17 @@ impl<'a> Checker<'a> {
     fn asked(&mut self, e: &Expr, expected: Option<&Ty>) -> Res<TExpr> {
         let v = self.value(e, expected)?;
         match &e.kind {
-            Kind::Assign(a, _) => root(a).into_iter().for_each(|n| self.forget_paths(n)),
+            Kind::Assign(_, value) if matches!(value.kind, Kind::Bin(op, ..) if UPDATES.contains(&op)) => {}
+            Kind::Assign(a, _) => {
+                root(a).into_iter().for_each(|n| self.forget_paths(n));
+                match &v.kind {
+                    TKind::Set(p, v) if !p.steps.is_empty() && has(&p.ty, v) => self.learn_path(a),
+                    TKind::HashSet(_, _, v) if v.ty != Ty::Bool => self.learn_path(a),
+                    _ => {}
+                }
+            }
             Kind::Destructure(names, _) => names.iter().for_each(|n| self.forget_paths(n)),
+            Kind::Name(n) if n.ends_with('!') => self.forget_paths("self"),
             Kind::Call { recv, name, .. } if name.ends_with('!') => {
                 recv.as_deref().map_or(Some("self"), root).into_iter().for_each(|n| self.forget_paths(n));
             }
@@ -2016,6 +2096,20 @@ impl<'a> Checker<'a> {
                 None if matches!(expected, Some(Ty::Opt(_))) => ok(Ty::Null, TKind::Empty),
                 None => ok(Ty::Nil, TKind::Nil),
             },
+            // `if x = value`, whose x is only for this `if` when there was no other.
+            Kind::If(c, a, b) if matches!(c.kind, Kind::Assign(..)) => {
+                let Kind::Assign(name, _) = &c.kind else { unreachable!() };
+                self.f.scopes.push(HashMap::new());
+                let first = self.asked(c, None)?;
+                let ty = self.asked(name, None)?.ty;
+                if !matches!(ty, Ty::Opt(_)) {
+                    return err(line, format!("this {ty} is never nil, so there is nothing to ask: to compare, write =="));
+                }
+                let rest = self.expr(&Expr { line, kind: Kind::If(name.clone(), a.clone(), b.clone()) }, expected)?;
+                // The console keeps the variables whose name anybody can write.
+                self.f.scopes.pop().unwrap().values().for_each(|v| self.f.vars[*v].name.insert(0, '('));
+                ok(rest.ty.clone(), TKind::Seq(vec![first, rest]))
+            }
             Kind::If(c, a, b) => {
                 let test = c;
                 let c = self.cond(test)?;
@@ -2080,7 +2174,10 @@ impl<'a> Checker<'a> {
                 let id = self.new_var(n, ty, VarKind::Local);
                 ok(Ty::Nil, TKind::Let(id, bx(v)))
             }
-            Kind::Assign(a, b) => self.assign(a, b),
+            Kind::Assign(a, b) => match &b.kind {
+                Kind::Bin(op, _, other) if UPDATES.contains(op) => self.update(a, op, other),
+                _ => self.assign(a, b),
+            },
             Kind::Destructure(names, v) => {
                 let v = self.owned(v, None)?;
                 let Ty::Tuple(items) = v.ty.clone() else {
@@ -2200,7 +2297,10 @@ impl<'a> Checker<'a> {
 
     fn case(&mut self, line: u32, subject: &Expr, arms: &[Arm], other: Option<&Body>, expected: Option<&Ty>) -> Res<TExpr> {
         let name = subject;
-        let subject = self.asked(subject, None)?;
+        let mut subject = self.asked(subject, None)?;
+        if arms.iter().any(|a| a.patterns.iter().any(is_nil)) {
+            subject = self.maybe(name, subject)?;
+        }
         let ty = subject.ty.clone();
         let inner = without_nil(&ty).clone();
         if !matches!(inner, Ty::Enum(..) | Ty::Int | Ty::Float | Ty::Str | Ty::Bool) && inner == ty {
@@ -2462,8 +2562,14 @@ impl<'a> Checker<'a> {
             return self.logic(line, op, a, a2, b);
         }
         if op == "||" {
-            let a2 = self.asked(a, None)?;
+            let mut a2 = self.asked(a, None)?;
+            if a2.ty != Ty::Bool {
+                a2 = self.maybe(a, a2)?;
+            }
             let Ty::Opt(inner) = a2.ty.clone() else {
+                if a2.ty != Ty::Never && self.coerce(a2.clone(), &Ty::Bool).is_err() {
+                    return err(line, format!("this {} is never nil, so || does nothing", a2.ty));
+                }
                 let a2 = self.coerce(a2, &Ty::Bool)?;
                 return self.logic(line, op, a, a2, b);
             };
@@ -2479,7 +2585,9 @@ impl<'a> Checker<'a> {
             return Ok(t(ty, line, TKind::Seq(vec![first, e])));
         }
         if let ("==" | "!=", Kind::Nil, other) | ("==" | "!=", other, Kind::Nil) = (op, &a.kind, &b.kind) {
-            let v = self.asked(&Expr { line, kind: other.clone() }, None)?;
+            let other = Expr { line, kind: other.clone() };
+            let v = self.asked(&other, None)?;
+            let v = self.maybe(&other, v)?;
             if !matches!(v.ty, Ty::Opt(_)) {
                 return err(line, format!("this is never nil: its type is {}", v.ty));
             }
@@ -2930,7 +3038,7 @@ impl<'a> Checker<'a> {
             return ok(Ty::Str, TKind::ToStr(bx(r)));
         }
         let no_block = args.is_empty() && block.is_none();
-        if let (Some(n), None) = (natives::find(&r.ty, name), block) {
+        if let (Some(n), None) = (natives::find(&r.ty, name, args.len()), block) {
             return self.native(line, n, vec![r], args);
         }
         if let Some(key) = core(&r.ty).map(|on| format!("core.{on}_{name}")).filter(|k| self.prog.defs.contains_key(k)) {
@@ -3345,6 +3453,18 @@ fn has_memo(e: &TExpr) -> bool {
     let mut found = false;
     scan(e, &mut |e| found |= matches!(e.kind, TKind::Memo(..)));
     found
+}
+/// Whether `ty` is an optional and `e`, which goes in it, is never nil. A `Bool?` does not count, as
+/// `||` is another thing with a `Bool`.
+fn has(ty: &Ty, e: &TExpr) -> bool {
+    match &e.kind {
+        _ if !matches!(ty, Ty::Opt(t) if **t != Ty::Bool) => false,
+        TKind::Some(_) => true,
+        TKind::Copy(a) | TKind::Region(a) => has(ty, a),
+        TKind::Seq(all) => all.last().is_some_and(|e| has(ty, e)),
+        TKind::If(_, a, b) => has(ty, a) && has(ty, b),
+        _ => !matches!(e.ty, Ty::Opt(_) | Ty::Null | Ty::Nil),
+    }
 }
 /// Only valid where an optional is known to have a value.
 fn unwrap(e: TExpr) -> TExpr {
