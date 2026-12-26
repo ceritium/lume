@@ -71,3 +71,30 @@ puts Note.from_row(row).text, full.text
 puts (1..1000).par_map { |i| Note.new(i, "n#{i}", nil, i % 2 == 0, ["#{i}"], nil, Color.Red).to_row.size }.sum
 rows = (1..3).map { |i| Pair[String].new("x#{i}", nil).to_row }
 puts rows
+
+# What `new` puts on its own, for a row that only has some of the columns.
+struct Post
+  id: Int = 0
+  title: String
+  rate: Float = 0.5
+  open: Bool = true
+  note: String? = nil
+  other: String? = "x"
+  color: Color = Color.Custom(3)
+  place: Place = Place.new("Oleiros")
+end
+
+struct Page[T]
+  items: [T] = []
+  size: Int = 20
+end
+
+def filled(record: Record, row: {String => String}) -> Record
+  all = Record.defaults
+  row.each { |name, value| all[name] = value }
+  Record.from_row(all)
+end
+
+puts Post.defaults
+puts filled(Post.new(title: "a"), {"title" => "b", "open" => "0"})
+puts [Page[Int].defaults, Empty.defaults, Place.defaults]

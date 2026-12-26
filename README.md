@@ -465,6 +465,8 @@ def lines(record: Record) -> [String]
 end
 ```
 
+`Note.defaults` is a row with what `new` puts when nobody gives a value.
+
 A constant has its whole name in capitals, and any function of any file sees it. Its value is
 a number, a text, `true` or `false`, or operations with them:
 

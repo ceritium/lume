@@ -181,4 +181,4 @@ puts lines(Note.new(3, "milk", nil))
 ["id (Int): 3", "text (String): milk", "price (Float): nothing"]
 ```
 
-To change a field by its name, change the row and read it: `Note.from_row(row)`. `true` is `"1"`, as in the rows of SQLite, and lists and structs are JSON.
+To change a field by its name, change the row and read it: `Note.from_row(row)`. `Note.defaults` is a row with what `new` puts when nobody gives a value, for those that only have some of the columns. `true` is `"1"`, as in the rows of SQLite, and lists and structs are JSON.

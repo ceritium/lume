@@ -1293,8 +1293,7 @@ impl<'a> Checker<'a> {
         if let Some(ty) = made.filter(|ty| matches!(ty, Ty::Struct(..)) && ty.unknown(&types).is_none()) {
             let others: Vec<_> = others.into_iter().cloned().collect();
             all.extend(self.args(line, name, key, &params[..params.len() - 1], &others, own, &mut types)?);
-            let id = ty.id().unwrap();
-            let mut known = self.prog.structs[id.base()].params.iter().cloned().zip(id.args().iter().cloned()).collect();
+            let mut known = self.types_in(&ty);
             let new = self.new_struct(line, &ty, &fields, &mut known)?;
             all.push(t(ty, line, new));
         } else {
@@ -2786,18 +2785,21 @@ impl<'a> Checker<'a> {
         let prog = self.prog;
         for (v, (n, ty)) in out.iter_mut().zip(params).filter(|p| p.0.is_none()) {
             let key = default_key(of, n);
-            let Some(d) = prog.defs.get(&key) else {
+            if !prog.defs.contains_key(&key) {
                 return err(line, format!("{what} is missing '{n}: {ty}'"));
-            };
-            let vars = self.type_vars(d)?;
-            if let Some(n) = vars.iter().find(|n| !types.contains_key(*n)) {
-                return err(line, format!("nothing in this call to {what} says what {n} is"));
             }
-            let mine: Types = vars.into_iter().map(|n| (n.clone(), types[&n].clone())).collect();
-            let sig = self.func(&key, &mine, line)?;
-            *v = Some(t(sig.ret, line, TKind::Call(version(&key, &mine), vec![])));
+            *v = Some(self.default_value(line, what, &key, types)?);
         }
         Ok(out.into_iter().flatten().collect())
+    }
+    fn default_value(&mut self, line: u32, what: &str, key: &str, types: &Types) -> Res<TExpr> {
+        let vars = self.type_vars(&self.prog.defs[key])?;
+        if let Some(n) = vars.iter().find(|n| !types.contains_key(*n)) {
+            return err(line, format!("nothing in this call to {what} says what {n} is"));
+        }
+        let mine: Types = vars.into_iter().map(|n| (n.clone(), types[&n].clone())).collect();
+        let sig = self.func(key, &mine, line)?;
+        Ok(t(sig.ret, line, TKind::Call(version(key, &mine), vec![])))
     }
 
     fn no_method<T>(&self, line: u32, ty: &Ty, name: &str) -> Res<T> {
@@ -2931,6 +2933,12 @@ impl<'a> Checker<'a> {
             if !self.prog.defs.contains_key(&format!("{}.fields", of(self, n))) {
                 let ty = self.ty(&type_named(recv).unwrap(), line)?;
                 return self.fields(line, &ty);
+            }
+        }
+        if let ("defaults", Kind::Const(n) | Kind::Generic(n, _), [], None) = (name, &recv.kind, args, block) {
+            if !self.prog.defs.contains_key(&format!("{}.defaults", of(self, n))) {
+                let ty = self.ty(&type_named(recv).unwrap(), line)?;
+                return self.defaults(line, &ty);
             }
         }
         if let ("name", Kind::Const(n) | Kind::Generic(n, _), [], None) = (name, &recv.kind, args, block) {
@@ -3202,6 +3210,35 @@ impl<'a> Checker<'a> {
         let params: Vec<_> = n.params.iter().map(|p| ("value".to_string(), natives::ty(p))).collect();
         all.extend(self.args(line, n.name, "", &params, args, false, &mut Types::new())?);
         Ok(t(natives::ty(n.ret), line, TKind::Native(n.symbol, detach_all(all))))
+    }
+    /// What T is in a Page[Int].
+    fn types_in(&self, ty: &Ty) -> Types {
+        let id = ty.id().unwrap();
+        self.prog.structs[id.base()].params.iter().cloned().zip(id.args().iter().cloned()).collect()
+    }
+    /// What `new` puts in the fields that nobody gives, as a row.
+    fn defaults(&mut self, line: u32, of: &Ty) -> Res<TExpr> {
+        let mut row = vec![];
+        match of {
+            Ty::Struct(id, fields) => {
+                if let Some(bad) = no_json(self.prog, of, &mut vec![]) {
+                    return err(line, format!("{bad} cannot be written in a row"));
+                }
+                let types = self.types_in(of);
+                for (name, _) in own_fields(fields) {
+                    let key = default_key(id.base(), name.as_ref().unwrap());
+                    if self.prog.defs.contains_key(&key) {
+                        row.push((name.clone(), self.default_value(line, "defaults", &key, &types)?));
+                    }
+                }
+            }
+            Ty::Var(n) if self.prog.is_record(n) => {}
+            _ => return err(line, format!("{of} is not a struct, so it has no fields")),
+        }
+        let text = Ty::Hash(bx2(Ty::Str), bx2(Ty::Str));
+        let ty = Ty::Tuple(row.iter().map(|(n, v)| (n.clone(), v.ty.clone())).collect());
+        let made = t(ty, line, TKind::Group(row.into_iter().map(|r| r.1).collect()));
+        Ok(t(text, line, TKind::Convert("rt_to_row", bx(made))))
     }
     /// The type of each field, by its name.
     fn fields(&mut self, line: u32, of: &Ty) -> Res<TExpr> {
