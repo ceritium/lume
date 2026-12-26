@@ -157,7 +157,7 @@ expect("unknown command", fails("exec nope", "x"), "there is no package 'nope' i
 ["web", "sql", "end", "a__b"].each { |name| fails("exec mvc new #{name}", "x") }
 expect("new site", lume("exec mvc new blog", "x"), "Created blog")
 raise "lume exec left a lock outside of a project" if File.exists?("#{tmp}/x/lume.lock")
-expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.3\"")
+expect("version of the site", read("x/blog/lume.toml"), "mvc = \"0.4\"")
 expect("resource", lume("exec mvc generate blog_post title:String text:Text order:Int price:Float public:Bool", "x/blog"), "http://localhost:3000/blog_posts")
 raise "the pages are not next to their controller" if !read("x/blog/src/blog_posts/controller.lume").include?("page(render(\"index\", blog_posts: ")
 expect("no accounts", fails("exec mvc generate reply text:Text user:User", "x/blog"), "there are no users yet")
