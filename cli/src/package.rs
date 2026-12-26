@@ -102,6 +102,9 @@ pub struct Manifest {
     lume: Option<Version>,
     dependencies: BTreeMap<String, Dependency>,
 }
+/// The page has the way for each way of installing it.
+const UPDATE_LUME: &str = "update Lume as in https://ceritium.github.io/lume/docs/start";
+
 /// The version of this program.
 fn this_lume() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
@@ -407,7 +410,7 @@ fn resolve(root: &Manifest, update: Option<&[String]>) -> Res<Packages> {
             }
             if let Some(lume) = manifest.lume.filter(|v| *v > this_lume()) {
                 let or = if chosen.contains_key(&id) { format!(", or try lume update {}", manifest.name) } else { String::new() };
-                return Err(format!("{} {} needs Lume {lume}, and this is {}: update Lume{or}", manifest.name, manifest.version, this_lume()));
+                return Err(format!("{} {} needs Lume {lume}, and this is {}: {UPDATE_LUME}{or}", manifest.name, manifest.version, this_lume()));
             }
             let mut names = BTreeMap::new();
             for (alias, Dependency { package, wanted, source }) in &manifest.dependencies {
@@ -529,7 +532,7 @@ fn choose(
             newer.get_or_insert(format!("{name} {v} needs Lume {lume}, and this is {}", this_lume()));
         }
         if let (Some(why), None) = (&newer, found) {
-            return Err(format!("{why}: update Lume"));
+            return Err(format!("{why}: {UPDATE_LUME}"));
         }
         let Some((version, commit)) = found else {
             let who: Vec<String> = group.iter().map(|w| format!("{} wants {}", w.by, w.wanted.text)).collect();
