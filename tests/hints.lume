@@ -1,0 +1,43 @@
+# What cli/src/hints.rs recommends has to work.
+import time
+
+struct Order
+  id: Int
+  seen: Bool = false
+
+  def see!
+    self.seen = true
+  end
+end
+
+names: [String] = []
+names.push!("b")
+names.push!("a")
+ages: {String => Int} = {}
+ages["ana"] = 31
+names.push!("c") if !names.empty?
+maybe: Int? = nil
+x = maybe || 4
+ages["eva"] = ages["eva"] || 2
+puts names.take(2), names.drop(names.size - 1), names[0..1], names.map(&.upcase), ages["ana"] || 0, ages["bo"] == nil, ages
+puts !names.any? { |n| n == "z" }, names.sort_by { |n| n }, names.par_map { |n| n.size }
+puts x == 4, x % 2 == 0, x % 2 != 0, 2.0.pow(3.0), 9.sqrt, "#{3.14159.fixed(2)}", "7".rjust(3, "0")
+inside = if x < 1 then 1 elsif x > 3 then 3 else x end
+puts inside
+(1..2).each { |i| puts i }
+while !(x == 6)
+  x += 1
+end
+puts x, random(1), arguments.size < 2, env("NOBODY_HAS_THIS") == nil, time.now.unix > 0
+order = Order.from_json("{\"id\": 3, \"seen\": false}")
+order.see!
+puts order.to_json, "#{"a"}#{1}"
+add = ->(n: Int) { n + 1 }
+puts add.call(2)
+begin
+  raise "what happened"
+rescue => e
+  puts e
+end
+return
+puts "never here"

@@ -3,6 +3,7 @@ mod codegen;
 mod dev;
 mod editor;
 mod fmt;
+mod hints;
 mod html;
 mod load;
 mod natives;

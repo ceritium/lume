@@ -7,6 +7,8 @@ mod check;
 mod codegen;
 #[path = "../../cli/src/fmt.rs"]
 mod fmt;
+#[path = "../../cli/src/hints.rs"]
+mod hints;
 #[path = "../../cli/src/html.rs"]
 mod html;
 #[path = "../../cli/src/load.rs"]
