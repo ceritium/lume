@@ -139,7 +139,7 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
         Shape::Float => _ = write!(out, "{:?}", f64::from_bits(*v)),
         Shape::Bool => out.push_str(if *v != 0 { "true" } else { "false" }),
         Shape::Str => _ = write!(out, "{:?}", str_ref(*v as *const usize)),
-        Shape::Range => _ = write!(out, "{}...{}", *v as i64, *v.add(1) as i64),
+        Shape::Range => _ = write!(out, "{}..{}", *v as i64, (*v.add(1) as i64).wrapping_sub(1)),
         Shape::Fn(name) => out.push_str(name),
         Shape::Bytes => {
             let bytes = bytes_ref(*v as *const usize);

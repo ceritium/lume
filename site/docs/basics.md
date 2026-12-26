@@ -189,4 +189,4 @@ odd 3
 odd 5
 ```
 
-A range is a value too: `(1..10).include?(n)`, `.first`, `.last`, `.size` and what loops use, such as `map`.
+A range is a value too: `(1..10).include?(n)`, `.first`, `.last`, `.size` and what loops use, such as `map`. As text it ends with its last number: `3...10` prints `3..9`.

@@ -7,3 +7,6 @@ def inside?(r: Range, n: Int) -> Bool
 end
 
 puts inside?(1..9, 9), (1..2).map { |i| (0..i).include?(2) }
+
+# As text it ends with its last number.
+puts 3..5, 3...5, "#{[1..2, -3..-1]}", 5.times, {when: 1..2}

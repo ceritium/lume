@@ -1,9 +1,9 @@
-["title is missing", "title has 0 of 3...11", "note goes with what is published"]
+["title is missing", "title has 0 of 3..10", "note goes with what is published"]
 ["title shouts", "stars is more than 5"]
 []
 ["title is wrong"]
 []
-["title has 4 of 0...4"]
+["title has 4 of 0..3"]
 []
 Tally(apples_count: 3, pears_count: 6, figs_count: 9)
 9

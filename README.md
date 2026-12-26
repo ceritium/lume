@@ -152,7 +152,7 @@ end
 ```
 
 `100.times { |i| puts i }` repeats a block, and `5.times.map { |i| i * 2 }` starts
-from the same numbers, the range `0...5`.
+from the same numbers, the range `0..4`.
 
 ## Hashes
 

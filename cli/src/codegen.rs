@@ -1114,8 +1114,9 @@ impl<M: Module> Gen<'_, '_, M> {
             }
             Ty::Range => {
                 self.show(&Ty::Int, &v[..1], true, limit);
-                self.text("...");
-                self.show(&Ty::Int, &v[1..], true, limit);
+                self.text("..");
+                let last = self.b.ins().iadd_imm_s(v[1], -1);
+                self.show(&Ty::Int, &[last], true, limit);
             }
             Ty::Tuple(items) | Ty::Struct(_, items) => {
                 let (open, close) = if let Ty::Struct(n, _) = ty { (format!("{}(", n.base().rsplit('.').next().unwrap()), ")") } else { ("{".into(), "}") };
