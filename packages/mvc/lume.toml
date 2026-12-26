@@ -1,8 +1,8 @@
 [package]
 name = "mvc"
-version = "0.2.1"
+version = "0.3.0"
 lume = "0.1.5"
 
 [dependencies]
 ar = "0.2.3"
-web = "0.3"
+web = "0.4"

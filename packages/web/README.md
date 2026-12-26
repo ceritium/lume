@@ -76,6 +76,8 @@ def spanish(problem: web.Problem) -> String
   when Small(min) then "tiene que ser #{min} o más"
   when Large(max) then "tiene que ser #{max} o menos"
   when NotOption then "no es una de las opciones"
+  when NotEmail then "no es una dirección de correo"
+  when Taken then "ya está cogido"
   end
 end
 

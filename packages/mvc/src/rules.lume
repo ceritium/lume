@@ -1,0 +1,40 @@
+# What `validates` asks. Except for `missing?`, nil is always right: `presence` is who refuses it.
+struct Rule
+  # Only spaces are nothing too.
+  def self.missing?(value: T?) -> Bool
+    if value == nil then true else "#{value}".strip.empty? end
+  end
+
+  def self.none?(value: T?) -> Bool
+    value == nil
+  end
+
+  def self.short?(text: String?, sizes: Range) -> Bool
+    if text then text.size < sizes.first else false end
+  end
+
+  def self.long?(text: String?, sizes: Range) -> Bool
+    if text then text.size > sizes.last else false end
+  end
+
+  def self.small?(number: Int?, range: Range) -> Bool
+    if number then number < range.first else false end
+  end
+
+  def self.large?(number: Int?, range: Range) -> Bool
+    if number then number > range.last else false end
+  end
+
+  def self.option?(value: T?, options: [T]) -> Bool
+    if value then options.include?(value) else true end
+  end
+
+  # Whether it looks like one. Only a message that arrives can tell more.
+  def self.email?(text: String?) -> Bool
+    return true if text == nil
+    parts = text.split("@")
+    return false if parts.size != 2 || text != text.strip || text.split(" ").size != 1
+    host = parts[1]
+    !parts[0].empty? && host.include?(".") && host.split(".").all? { |part| !part.empty? }
+  end
+end

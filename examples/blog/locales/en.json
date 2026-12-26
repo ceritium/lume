@@ -40,6 +40,8 @@
     "number": "has to be a number",
     "small": "has to be %{min} or more",
     "large": "has to be %{max} or less",
-    "option": "is not one of the options"
+    "option": "is not one of the options",
+    "email": "is not an email address",
+    "taken": "is already taken"
   }
 }

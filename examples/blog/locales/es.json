@@ -40,6 +40,8 @@
     "number": "tiene que ser un número",
     "small": "tiene que ser %{min} o más",
     "large": "tiene que ser %{max} o menos",
-    "option": "no es una de las opciones"
+    "option": "no es una de las opciones",
+    "email": "no es un correo",
+    "taken": "ya está cogido"
   }
 }

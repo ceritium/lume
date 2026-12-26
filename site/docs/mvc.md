@@ -66,18 +66,54 @@ struct Post
 
   has_many comments: Comment
 
-  def validate -> mvc.Errors
-    e = mvc.Errors.new
-    e.required!("title", title, max: 100)
-    e.between!("stars", stars, 0, 5)
-    e
-  end
+  validates title, presence: true, length: 3..100
+  validates stars, range: 0..5
 end
 
 post = Post.new(title: "")
 post.valid?      # false
-post.errors      # {"title" => "is missing"}
+post.errors      # {"title" => ["is missing"]}
 post.save        # nil, and nothing is saved
+```
+
+### Rules
+
+`validates` has the name of a field and what it asks from it:
+
+| | |
+| --- | --- |
+| `presence: true` | Something. Only spaces are nothing, and what is missing has no other problem |
+| `length: 3..100` | The characters of a text |
+| `range: 0..5` | An `Int` |
+| `inclusion: ["text", "photo"]` | One of the list |
+| `email: true` | It looks like an address |
+| `uniqueness: true` | No other row has it |
+| `with: shouting` | Anything else: a `String?` with what is wrong, or nil |
+| `if: !draft` | Only then |
+| `message: "who are you?"` | Instead of the text of any of them |
+
+- A field that can be nil is right without a value, except for `presence`.
+- The compiler knows the fields and their types: `validates titel` or the `length` of an `Int` do not compile.
+- `uniqueness` asks the database. Another request can take the same value a moment later, so the table needs a `unique` too. If it refuses the row then, `save` gives nil.
+
+`with` takes any expression, such as a method of the model:
+
+```ruby
+validates title, with: shouting
+
+def shouting -> String?
+  if title == title.upcase then "cannot shout" else nil end
+end
+```
+
+For what depends on several fields, a model can also have a method `validate`:
+
+```ruby
+def validate -> mvc.Errors
+  e = mvc.Errors.new
+  e.wrong!("ends", "is before it starts") if ends < starts
+  e
+end
 ```
 
 ## Routes and controllers
