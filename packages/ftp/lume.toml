@@ -1,4 +1,4 @@
 [package]
 name = "ftp"
-version = "0.2.0"
-lume = "0.1.7"
+version = "0.2.1"
+lume = "0.1.9"
