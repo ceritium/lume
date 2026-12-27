@@ -6,3 +6,6 @@ edition = "2021"
 name = "lume_runtime"
 [dependencies]
 libc = "0.2"
+# Only programs that use `sql` have it inside.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libsqlite3-sys = { version = "0.41", features = ["bundled"] }

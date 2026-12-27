@@ -1,6 +1,5 @@
-//! Queries for the `sql` package, with the SQLite and PostgreSQL libraries of the
-//! machine. They are loaded when a program opens a database, so other programs do
-//! not need them.
+//! Queries for the `sql` package. SQLite is inside of the programs that use it, and the
+//! PostgreSQL library is that of the machine, loaded when a program opens a database.
 use crate::natives::Call;
 use crate::tasks::waiting;
 use crate::{new_str, rt_array_new, hash_entry, rt_hash_new, Ctx, INTERRUPTED};
@@ -30,6 +29,23 @@ fn dlsym(_: Ptr, _: *const c_char) -> Ptr {
 }
 
 macro_rules! library {
+    ($lib:ident, inside, $($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
+        #[allow(non_snake_case)]
+        struct $lib { $($name: unsafe extern "C" fn($($arg),*) $(-> $ret)?),* }
+        impl $lib {
+            #[cfg(not(target_family = "wasm"))]
+            fn get() -> Res<&'static $lib> {
+                use libsqlite3_sys as _;
+                extern "C" { $(fn $name($(_: $arg),*) $(-> $ret)?;)* }
+                static LIB: $lib = $lib { $($name),* };
+                Ok(&LIB)
+            }
+            #[cfg(target_family = "wasm")]
+            fn get() -> Res<&'static $lib> {
+                Err("this is not possible in a browser".into())
+            }
+        }
+    };
     ($lib:ident, $title:literal, [$($file:literal),*], $($name:ident($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         #[allow(non_snake_case)]
         struct $lib { $($name: unsafe extern "C" fn($($arg),*) $(-> $ret)?),* }
@@ -51,7 +67,7 @@ macro_rules! library {
         }
     };
 }
-library! { Sqlite, "the SQLite library", [c"libsqlite3.so.0", c"libsqlite3.dylib", c"/usr/lib/libsqlite3.dylib", c"libsqlite3.so"],
+library! { Sqlite, inside,
     sqlite3_open_v2(*const c_char, *mut Ptr, c_int, *const c_char) -> c_int;
     sqlite3_close_v2(Ptr) -> c_int;
     sqlite3_errmsg(Ptr) -> *const c_char;

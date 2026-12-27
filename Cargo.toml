@@ -6,3 +6,7 @@ resolver = "2"
 opt-level = 3
 panic = "abort"
 debug = false
+
+# 650 KB less in each program with `sql`, and as fast as the library of macOS.
+[profile.release.package.libsqlite3-sys]
+opt-level = "s"
