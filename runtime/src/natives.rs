@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::tasks::waiting;
-use crate::{new_str, rt_array_new, str_ref, Ctx, Failure};
+use crate::{files, new_str, rt_array_new, str_ref, Ctx, Failure};
 
 pub type Native = unsafe extern "C" fn(&mut Ctx, *const u64, *mut u64, i64) -> i64;
 
@@ -609,6 +609,15 @@ natives! {
         let done = crate::sql::run(c.ctx, id, sql, &values);
         match crate::sql::answer(&mut c, done) { Ok((_, changed)) => c.set(0, changed as u64), Err(e) => e }
     }
+    rt_n_file_open(c) { let path = c.str(0); let r = waiting(|| files::open(path, c.int(1) != 0)); match c.io(path, r) { Ok(id) => c.set(0, id as u64), Err(e) => e } }
+    rt_n_file_close(c) { files::close(c.int(0)); 0 }
+    rt_n_file_read_at(c) { let r = files::read(c.ctx, c.int(0), c.int(2), c.int(3)); match c.io(c.str(1), r) { Ok(b) => c.set(0, b as u64), Err(e) => e } }
+    rt_n_file_write_at(c) { let r = files::write(c.int(0), c.int(2), c.bytes(3)); c.io(c.str(1), r).err().unwrap_or(0) }
+    rt_n_file_length(c) { match c.io(c.str(1), files::size(c.int(0))) { Ok(n) => c.set(0, n), Err(e) => e } }
+    rt_n_file_truncate(c) { let r = files::truncate(c.int(0), c.int(2)); c.io(c.str(1), r).err().unwrap_or(0) }
+    rt_n_file_fsync(c) { let r = waiting(|| files::fsync(c.int(0), c.str(1))); c.io(c.str(1), r).err().unwrap_or(0) }
+    rt_n_file_lock(c) { let r = waiting(|| files::lock(c.int(0), c.int(2) != 0, f64::from_bits(c.int(3) as u64))); c.io(c.str(1), r).err().unwrap_or(0) }
+    rt_n_file_unlock(c) { let r = files::unlock(c.int(0)); c.io(c.str(1), r).err().unwrap_or(0) }
     rt_n_file_within(c) {
         let (folder, path) = (c.str(0), c.str(1));
         let file = within(folder, path);

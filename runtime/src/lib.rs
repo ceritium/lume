@@ -24,6 +24,7 @@ pub mod deflate;
 pub mod embed;
 mod entities;
 mod evacuate;
+mod files;
 mod hash;
 #[cfg(not(target_family = "wasm"))]
 mod http;

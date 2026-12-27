@@ -65,7 +65,7 @@ $lume < console.txt 2>&1 | head -1 > "$tmp/got"; echo "usage: lume repl         
 printf 'def half(n: Int) -> Int\n  n / 2\nend\nten = 10\nputs "loaded"\n' > "$tmp/c.lume"
 echo 'half(ten)' | $lume repl "$tmp/c.lume" 2>&1 | tail -n +2 > "$tmp/got"
 printf 'loaded\n=> 5\n' > "$tmp/want"; check "console with a file" "$tmp/want" "$tmp/got"
-for t in fmt touches editor interrupt shutdown children dev png texts web client net mail ftp redis deflate zip databases site; do
+for t in fmt touches editor interrupt shutdown children dev png locks texts web client net mail ftp redis deflate zip databases site; do
   if python3 $t.py > "$tmp/got" 2>&1; then echo "ok    $t"; else echo "FAIL  $t"; cat "$tmp/got"; bad=1; fi
 done
 mkdir "$tmp/packages"

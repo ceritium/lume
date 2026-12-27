@@ -1,6 +1,63 @@
 # Methods of the basic types that are written in Lume. Every program has them, and
 # array_take is the method take of an array.
 
+# An open file, as in Ruby. A copy of it is the same one.
+struct File
+  id: Int
+  path: String
+
+  # Closes it at the end, also after an error. With `write` it can be read too, and it is created
+  # if it does not exist.
+  def self.open(path: String, write: Bool = false, &block: File -> T) -> T
+    f = File.new(Runtime.file_open(path, write), path)
+    begin
+      result = yield f
+      Runtime.file_close(f.id)
+      result
+    rescue => e
+      Runtime.file_close(f.id)
+      raise
+    end
+  end
+
+  # Fewer bytes only at the end of the file.
+  def read_at(at: Int, size: Int) -> Bytes
+    Runtime.file_read_at(id, path, at, size)
+  end
+
+  # After the end of the file, there are zeros in between.
+  def write_at(at: Int, data: Bytes)
+    Runtime.file_write_at(id, path, at, data)
+  end
+
+  def size -> Int
+    Runtime.file_length(id, path)
+  end
+
+  def truncate(size: Int)
+    Runtime.file_truncate(id, path, size)
+  end
+
+  # Waits until what is written is in the disk, where a power cut does not lose it.
+  def fsync
+    Runtime.file_fsync(id, path)
+  end
+
+  # Nobody else that asks for the lock has it at the same time: neither tasks nor other programs.
+  # With `shared`, only those that share it. It does not stop who does not ask.
+  def lock(shared: Bool = false, timeout: Float = 30.0, &block: -> T) -> T
+    Runtime.file_lock(id, path, shared, timeout)
+    begin
+      result = yield
+      Runtime.file_unlock(id, path)
+      result
+    rescue => e
+      Runtime.file_unlock(id, path)
+      raise
+    end
+  end
+end
+
 def array_take(list: [T], n: Int) -> [T]
   list[0...at_least_0(n)]
 end
