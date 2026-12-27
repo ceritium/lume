@@ -588,6 +588,12 @@ natives! {
         let id = crate::sql::shared(c.str(0));
         match crate::sql::answer(&mut c, id) { Ok(id) => c.set(0, id), Err(e) => e }
     }
+    rt_n_sql_zone(c) {
+        if !c.str(0).is_empty() {
+            *crate::json::ZONE.write().unwrap() = c.str(0).into();
+        }
+        c.ret_str(&crate::json::zone())
+    }
     rt_n_sql_main(c) { let id = crate::sql::main(c.int(0)); c.set(0, id) }
     rt_n_sql_enter(c) { let (pool, pinned) = (c.int(0), c.int(1)); crate::sql::enter(c.ctx, pool, pinned); 0 }
     rt_n_sql_leave(c) { crate::sql::leave(c.ctx); 0 }

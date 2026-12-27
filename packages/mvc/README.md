@@ -204,7 +204,7 @@ The same template is good to change a post: give `form_for` the one of the table
 
 | | |
 | --- | --- |
-| `form.field("title", "Title")` | A text, a number or a box to check: the type in the model decides |
+| `form.field("title", "Title")` | A text, a number, a date and hour or a box to check: the type in the model decides |
 | `form.field("email", "Email", type: "email")` | Another type of HTML. That of a password never shows what was sent |
 | `form.area("text", "Text")` | A text of several lines |
 | `form.select("cover", "Cover", {"Hard" => "Hard cover"})` | One of a list, such as the names of an enum |

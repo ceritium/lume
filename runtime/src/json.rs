@@ -3,6 +3,7 @@ use crate::natives::Call;
 use crate::shape::{variant, Shape, Shapes, DEEPEST};
 use crate::{new_str, rt_array_new, hash_entry, rt_hash_new, str_ref, Array, Ctx};
 use std::fmt::Write;
+use std::sync::RwLock;
 
 const TOO_DEEP: &str = "there are too many values inside of others";
 
@@ -476,6 +477,15 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The zone of the times that come from a row, which is UTC if it is empty.
+pub(crate) static ZONE: RwLock<String> = RwLock::new(String::new());
+/// In a row it is its seconds since 1970.
+const TIME: &str = "time.Time";
+
+pub(crate) fn zone() -> String {
+    let zone = ZONE.read().unwrap();
+    if zone.is_empty() { "UTC".into() } else { zone.clone() }
+}
 /// A row is a hash of texts, where null columns are missing.
 unsafe fn read_row(ctx: &mut Ctx, all: &Shapes, shape: &Shape, row: u64, out: *mut u64) -> Read<()> {
     let Shape::Fields(_, fields) = all.get(shape) else { return Err("a row can only become a struct".into()) };
@@ -499,6 +509,11 @@ unsafe fn read_row(ctx: &mut Ctx, all: &Shapes, shape: &Shape, row: u64, out: *m
                     Shape::Float => s.parse::<f64>().ok().map(f64::to_bits),
                     // SQLite has 0 and 1, and PostgreSQL t and f.
                     Shape::Bool => ["0", "1", "f", "t"].iter().position(|x| *x == s).map(|i| (i % 2) as u64),
+                    // Older programs wrote it as the rest of the structs.
+                    Shape::Fields(TIME, _) if !s.starts_with('{') => {
+                        *to.add(1) = new_str(ctx, &[&zone()]) as u64;
+                        s.parse::<i64>().ok().map(|n| n as u64)
+                    }
                     // Columns with JSON.
                     _ => {
                         let mut r = Reader { ctx, all, text: s, at: 0, depth: 0 };
@@ -543,6 +558,7 @@ unsafe fn write_row(ctx: &mut Ctx, all: &Shapes, mut v: *const u64) -> Result<u6
                     match kind {
                         Shape::Float => _ = write!(text, "{:?}", f64::from_bits(*at)),
                         Shape::Bool => _ = write!(text, "{}", *at),
+                        Shape::Fields(TIME, _) => _ = write!(text, "{}", *at as i64),
                         _ => write_value(all, 0, kind, at, &mut text)?,
                     }
                     new_str(ctx, &[&text]) as u64

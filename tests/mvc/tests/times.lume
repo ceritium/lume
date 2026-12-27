@@ -1,0 +1,37 @@
+import ar
+import mvc
+import time
+import web
+
+struct Meeting
+  include mvc.Model
+
+  id: Int = 0
+  title: String
+  starts: time.Time
+  ends: time.Time? = nil
+end
+
+ar.connect(env("DATABASE_URL") || "sqlite::memory:", zone: "Europe/Madrid")
+app = web.app
+noon = Meeting.new(title: "Noon", starts: time.date(2026, 7, 1, 12))
+
+def sent(app: web.App, record: Meeting, values: {String => String}) -> mvc.Form[Meeting]
+  empty: {String => String} = {}
+  mvc.form_for(mvc.context(web.Context.new(app.request("POST", "/", form: values), app, empty, nil)), record, only: ["starts", "ends"])
+end
+
+test "a form has the clocks of the connection" do
+  form = sent(app, noon, {"starts" => "2026-07-01T14:30", "ends" => ""})
+  assert form.ok?
+  assert form.record.starts.unix == noon.starts.unix + 1800
+  assert form.record.ends == nil
+  assert sent(app, noon, {}).field("starts", "Starts").include?("type=\"datetime-local\" value=\"2026-07-01T14:00:00\"")
+end
+
+test "a time that cannot be read" do
+  form = sent(app, noon, {"starts" => "", "ends" => "tomorrow"})
+  assert form.errors == {"starts" => ["is missing"], "ends" => ["is not one of the options"]}
+  assert form.value("ends") == "tomorrow"
+  assert form.record.starts.same?(noon.starts)
+end

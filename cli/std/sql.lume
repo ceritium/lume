@@ -1,5 +1,7 @@
 # SQLite and PostgreSQL. The queries run in runtime/src/sql.rs.
 
+import time
+
 # What a query can receive. Arguments of these types are converted on their own,
 # and nil is Null.
 enum Value
@@ -8,6 +10,8 @@ enum Value
   Real(value: Float)
   Truth(value: Bool)
   Text(value: String)
+  # Its seconds since 1970, as in the rows.
+  Moment(value: time.Time)
 end
 
 # A copy of a Db uses the same connections.
@@ -116,6 +120,7 @@ def encode(values: [Value]) -> [String]
     when Real(x) then "f#{x}"
     when Truth(b) then b ? "b1" : "b0"
     when Text(s) then "s#{s}"
+    when Moment(t) then "i#{t.unix}"
     end
   end
 end
@@ -126,8 +131,12 @@ def shared(address: String) -> Db
 end
 
 # Opens the database of the program, which `main` gives from then on. Once, when it starts.
-def connect(address: String) -> Db
+# The times of the rows will have the clocks of `zone`, such as Europe/Madrid.
+def connect(address: String, zone: String = "UTC") -> Db
+  # Also finds out whether the zone exists.
+  time.at(0, zone)
   db = shared(address)
+  Runtime.sql_zone(zone)
   # Negative for PostgreSQL.
   Runtime.sql_main(db.postgres ? -db.id : db.id)
   db
@@ -138,6 +147,11 @@ def main -> Db
   id = Runtime.sql_main(0)
   return connect(env("DATABASE_URL") || raise("there is no database: use connect, or DATABASE_URL, for example sqlite:site.db")) if id == 0
   Db.new(id.abs, id < 0)
+end
+
+# That of the times that come from a row.
+def zone -> String
+  Runtime.sql_zone("")
 end
 
 # The address is sqlite:path, sqlite::memory: or postgres://user@host/name.

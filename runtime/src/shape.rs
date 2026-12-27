@@ -23,7 +23,7 @@ pub(crate) enum Shape<'a> {
     Array(Box<Shape<'a>>),
     /// Whether the keys are strings, and the values.
     Hash(bool, Box<Shape<'a>>),
-    /// The name is empty in tuples.
+    /// The name has its package, and is empty in tuples.
     Fields(&'a str, Vec<(&'a str, Shape<'a>)>),
     /// Without names: an array in JSON.
     Tuple(Vec<Shape<'a>>),
@@ -170,7 +170,7 @@ unsafe fn show(all: &Shapes, shape: &Shape, mut v: *const u64, limit: usize, dep
             out.push([']', '}'][key]);
         }
         Shape::Fields(name, fields) => {
-            out.push_str(name);
+            out.push_str(name.rsplit('.').next().unwrap());
             out.push(if name.is_empty() { '{' } else { '(' });
             for (i, (n, t)) in fields.iter().filter(|f| !matches!(f.1, Shape::Memo)).enumerate() {
                 _ = write!(out, "{}{n}: ", if i > 0 { ", " } else { "" });

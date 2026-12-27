@@ -1,5 +1,6 @@
 # Conditions with their values, and queries that are made of parts.
 import sql
+import time
 
 # What a condition with a name can receive. Arguments of these types are converted on their own.
 enum Value
@@ -8,6 +9,7 @@ enum Value
   Real(value: Float)
   Truth(value: Bool)
   Text(value: String)
+  Moment(value: time.Time)
   Integers(values: [Int])
   Texts(values: [String])
 end
@@ -20,6 +22,7 @@ def text_of(value: Value) -> String?
   when Real(v) then v.to_s
   when Truth(v) then v ? "1" : "0"
   when Text(v) then v
+  when Moment(v) then v.unix.to_s
   when Integers(_), Texts(_) then raise "a list is for `where`: a new row needs one value for each column"
   end
 end
@@ -37,6 +40,7 @@ struct Condition
     when Real(v) then self.add!(sql.Value.Real(v))
     when Truth(v) then self.add!(sql.Value.Truth(v))
     when Text(v) then self.add!(sql.Value.Text(v))
+    when Moment(v) then self.add!(sql.Value.Moment(v))
     # Without any, null is equal to nothing.
     when Integers(all) then all.empty? ? "null" : all.map(&.to_s).join(", ")
     when Texts(all)

@@ -133,9 +133,10 @@ interface Model
 end
 
 # Says where the tables are, when the program starts: sqlite:blog.db or
-# postgres://user@host/name. Without it, DATABASE_URL does.
-def connect(address: String) -> sql.Db
-  sql.connect(address)
+# postgres://user@host/name. Without it, DATABASE_URL does. The times of the rows will have the
+# clocks of `zone`, such as Europe/Madrid.
+def connect(address: String, zone: String = "UTC") -> sql.Db
+  sql.connect(address, zone: zone)
 end
 
 def database -> sql.Db
