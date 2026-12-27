@@ -105,7 +105,7 @@ fn build(path: &Path, src: &str, out: &Path, files: &mut Loader) -> Result<(), S
         if near.exists() { near } else { near.parent().unwrap().with_file_name("lib").join("liblume_client.a") }
     });
     let flags: &[&str] = if cfg!(target_os = "macos") {
-        &["-Wl,-dead_strip", "-lpthread", "-lm"]
+        &["-Wl,-dead_strip", "-Wl,-x", "-lpthread", "-lm"]
     } else {
         &["-Wl,--gc-sections", "-s", "-lpthread", "-ldl", "-lm"]
     };

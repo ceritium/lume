@@ -1,6 +1,6 @@
 # Databases
 
-The package `sql` works with SQLite and PostgreSQL.
+The package `sql` works with SQLite and PostgreSQL. SQLite goes inside of the programs that import `sql`, so they need nothing else. For PostgreSQL the machine needs its library, `libpq`.
 
 ```lume
 import sql
