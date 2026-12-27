@@ -499,7 +499,31 @@ fn arrange(items: &[Item], change: &[usize]) -> Vec<Item> {
     let mut kept: Vec<Item> = out.into_iter().zip(&drop).filter(|(_, d)| !**d).map(|(i, _)| i).collect();
     kept.iter_mut().for_each(|i| i.pair = i.pair.map(|(p, k)| (places[p], k)));
     separate(&mut kept);
+    after_returns(&mut kept);
     kept
+}
+
+/// Leaves a blank line after a `return`, or after the last one of several together.
+fn after_returns(items: &mut [Item]) {
+    for i in 0..items.len() {
+        if !items[i].is("return") || i > 0 && items[i].breaks == 0 {
+            continue;
+        }
+        let mut next = i + 1;
+        while let Some(item) = items.get(next) {
+            match item.pair {
+                Some((end, _)) if end < next => break,
+                _ if item.breaks > 0 && !carries_on(items, next, previous(items, next)) => break,
+                Some((end, _)) => next = end + 1,
+                None => next += 1,
+            }
+        }
+        let Some(code) = (next..items.len()).find(|n| !items[*n].comment) else { continue };
+        let closes = items[code].pair.is_some_and(|p| p.0 < code) || items[code].any(&["else", "elsif", "when", "rescue"]);
+        if !closes && !items[code].is("return") {
+            items[next].breaks = items[next].breaks.max(2);
+        }
+    }
 }
 
 /// Leaves a blank line around each definition of several lines.

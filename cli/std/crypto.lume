@@ -60,6 +60,7 @@ end
 # The text, if the signature is right.
 def verify(signed: String, secret: String) -> String?
   return nil if signed.size < 65
+
   text = signed[65..-1]
   same?(signed[0...65], hmac(text, secret) + ".") ? text : nil
 end

@@ -76,6 +76,7 @@ def index_of(list: [T], wanted: T) -> Int?
   i = 0
   while i < list.size
     return i if list[i] == wanted
+
     i += 1
   end
   nil

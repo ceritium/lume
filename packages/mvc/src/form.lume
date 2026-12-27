@@ -38,6 +38,7 @@ struct Form[Model]
   def field(name: String, label: String, type: String? = nil) -> String
     kind = self.type_of(name)
     return render("views/check", id: self.id(name), name: name, label: label, checked: self.value(name) != "", error: self.error(name)) if kind == "Bool"
+
     number = kind == "Int" || kind == "Float"
     as_type = type || (number ? "number" : kind == "time.Time" ? "datetime-local" : "text")
     value = as_type == "password" ? "" : self.value(name)
@@ -82,6 +83,7 @@ def fill(c: Context, record: Model, only: [String]) -> Form[Model]
   values: {String => String} = {}
   Model.fields.each { |name, f| values[name] = shown(f.type, row[name] || "") }
   return Form.new(record, values) if only.empty?
+
   problems = Errors.new
   filled = record
   only.each do |name|
@@ -118,10 +120,12 @@ end
 # What is wrong with a number or a time, before the rules of the model.
 def missing(type: String, optional: Bool, sent: String) -> web.Problem?
   return nil if !["Int", "Float", "time.Time"].include?(type)
+
   blank = sent.strip.empty?
   return nil if blank && optional
   return web.Problem.Missing if blank
   return time.parse_iso(sent.strip) ? nil : web.Problem.NotOption if type == "time.Time"
+
   valid = type == "Int" ? sent.to_i != nil : sent.to_f != nil
   valid ? nil : web.Problem.NotNumber
 end
@@ -129,6 +133,7 @@ end
 # What a visitor sent, as a column. Nothing is nil where the field can be nil.
 def written(type: String, optional: Bool, sent: String) -> String?
   return nil if optional && sent.strip.empty? && type != "Bool"
+
   case type
   when "Int", "Float" then sent.strip
   when "Bool" then sent.empty? ? "0" : "1"
@@ -145,5 +150,6 @@ def shown(type: String, column: String) -> String
   return "" if type == "Bool"
   return time.at(column.to_i || 0, zone: sql.zone).format("%FT%T") if type == "time.Time" && column != ""
   return column if ["Int", "Float", "String"].include?(type) || !column.starts_with?("\"")
+
   String.from_json(column)
 end

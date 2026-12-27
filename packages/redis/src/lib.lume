@@ -90,6 +90,7 @@ struct Client
   # The first one, waiting up to `seconds` for it. Nothing if none arrives.
   def shift(list: String, seconds: Int = 0) -> String?
     return text(command("LPOP", list)) if seconds == 0
+
     raise "to wait #{seconds} seconds, open the client with a larger timeout" if seconds.to_f >= connection.timeout
     case command("BLPOP", list, seconds.to_s)
     when List(items) then text(items[1])
@@ -136,11 +137,13 @@ struct Client
     when "$"
       size = rest.to_i || 0
       return Reply.Nothing if size < 0
+
       value = connection.read_bytes(size + 2)
       Reply.Text(value[0...size])
     when "*"
       count = rest.to_i || 0
       return Reply.Nothing if count < 0
+
       items: [Reply] = []
       count.times { |_| items.push!(reply(deep + 1)) }
       Reply.List(items)

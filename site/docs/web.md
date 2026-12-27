@@ -30,6 +30,7 @@ def handle(req: http.Request) -> http.Response
   r = http.router(req)
   return http.text("home") if r.match!("GET /")
   return http.text("article #{r.param("slug")}") if r.match!("GET /news/:slug")
+
   http.not_found
 end
 
@@ -98,6 +99,7 @@ def create(c: web.Context) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return c.html(render("views/new", c: c, form: form), 422) if !form.ok?
+
   Note.new(text: text).save
   c.redirect("/", notice: "Saved")
 end

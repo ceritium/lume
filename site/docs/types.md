@@ -335,6 +335,7 @@ A macro can take only a name, without a type, and options after it. Whoever uses
 macro validates(field, presence, length, if: condition)
   def rules(&found: String, String -> Nil)
     return if given?(condition) && !condition
+
     yield :field, "is missing" if given?(presence) && field.empty?
     if given?(length)
       yield :field, "is too short or too long" if !length.include?(field.size)

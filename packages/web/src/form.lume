@@ -58,6 +58,7 @@ struct Form
   def text!(name: String, max: Int = 255, min: Int = 1, optional: Bool = false) -> String
     text = self.value(name).strip
     return text if text.empty? && optional
+
     if text.empty?
       self.problem!(name, Problem.Missing)
     elsif text.size < min

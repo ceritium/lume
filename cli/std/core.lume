@@ -85,17 +85,20 @@ end
 
 def array_max(list: [Comparable]) -> Comparable?
   return nil if list.empty?
+
   list.reduce(list[0]) { |best, x| x > best ? x : best }
 end
 
 def array_min(list: [Comparable]) -> Comparable?
   return nil if list.empty?
+
   list.reduce(list[0]) { |best, x| x < best ? x : best }
 end
 
 # The first one, if many have the same.
 def array_max_by(list: [T], &block: T -> Comparable) -> T?
   return nil if list.empty?
+
   keys = list.map { |x| yield x }
   best = 0
   (1...keys.size).each { |i| best = i if keys[i] > keys[best] }
@@ -104,6 +107,7 @@ end
 
 def array_min_by(list: [T], &block: T -> Comparable) -> T?
   return nil if list.empty?
+
   keys = list.map { |x| yield x }
   best = 0
   (1...keys.size).each { |i| best = i if keys[i] < keys[best] }
@@ -166,6 +170,7 @@ def array_index(list: [T], item: T) -> Int?
   i = 0
   while i < list.size
     return i if list[i] == item
+
     i += 1
   end
   nil
@@ -175,6 +180,7 @@ def array_find_index(list: [T], &block: T -> Bool) -> Int?
   i = 0
   while i < list.size
     return i if yield list[i]
+
     i += 1
   end
   nil

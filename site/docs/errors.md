@@ -7,6 +7,7 @@
 ```lume
 def nickname(user: String) -> String?
   return "Moncho" if user == "Ramón"
+
   nil
 end
 

@@ -3,6 +3,7 @@ struct Rule
   # Only spaces are nothing too, and lists and hashes without anything.
   def self.missing?(value: T?) -> Bool
     return true if value == nil
+
     # Inside of a list a text has quotes, so "[]" is not an empty list.
     "#{value}".strip.empty? || ["[[]]", "[{}]"].include?("#{[value]}")
   end
@@ -39,8 +40,10 @@ struct Rule
   # Whether it looks like one. Only a message that arrives can tell more.
   def self.email?(text: String?) -> Bool
     return true if text == nil
+
     parts = text.split("@")
     return false if parts.size != 2 || text != text.strip || text.split(" ").size != 1
+
     host = parts[1]
     !parts[0].empty? && host.include?(".") && host.split(".").all? { |part| !part.empty? }
   end

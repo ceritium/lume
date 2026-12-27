@@ -49,6 +49,7 @@ struct Request
   def login?(user: String, password: String) -> Bool
     header = headers["authorization"] || ""
     return false if header[0...6].downcase != "basic "
+
     given = Runtime.base64_decode(header[6..-1].strip) || ""
     # Takes the same time however much of it is right.
     Runtime.crypto_same(given, "#{user}:#{password}")
@@ -152,9 +153,11 @@ struct Router
     at = route.index(" ") || raise("a route is a verb and a path, for example GET /news/:slug")
     wanted = route[0...at]
     return false if wanted != verb && !(wanted == "GET" && verb == "HEAD")
+
     names = route[at + 1..-1].split("/")
     rest = names[-1][0...1] == "*"
     return false if names.size > parts.size || !rest && names.size < parts.size
+
     found: {String => String} = {}
     i = 0
     while i < names.size
@@ -162,6 +165,7 @@ struct Router
       case names[i][0...1]
       when ":"
         return false if parts[i].empty?
+
         found[name] = parts[i]
       when "*" then found[name] = parts[i..-1].join("/")
       else
@@ -190,9 +194,11 @@ def compressed(req: Request, &block: -> Response) -> Response
   kinds = ["text/", "application/json", "application/xml", "application/rss+xml", "application/atom+xml", "image/svg+xml"]
   return response if response.file || response.content.size > 0 || response.headers["content-encoding"]
   return response if !kinds.any? { |k| type.starts_with?(k) } || response.body.bytes.size < 1000
+
   old = response.headers["vary"]
   response.headers["vary"] = old ? "#{old}, accept-encoding" : "accept-encoding"
   return response unless gzip?(req.headers["accept-encoding"] || "")
+
   response.content = Runtime.zlib_compress(response.body.bytes, "gzip")
   response.body = ""
   response.headers["content-encoding"] = "gzip"
@@ -348,6 +354,7 @@ def sniff(path: String) -> String?
   known.each { |bytes, type| return type if start.starts_with?(bytes) }
   return "image/webp" if start.starts_with?("52494646") && start.ends_with?("57454250")
   return "image/avif" if start.ends_with?("6674797061766966")
+
   nil
 end
 

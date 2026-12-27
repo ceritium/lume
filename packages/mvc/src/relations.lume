@@ -88,6 +88,7 @@ def with_child(source: String, r: Resource, p: Parent, file: String) -> String
       heading,
       "    #{p.row} = #{find(p.rows, p.type, p.owned, p.above, "id")}",
       "    return nil if #{p.row} == nil",
+      "",
       "    nil",
       "  end",
     ]
@@ -97,12 +98,14 @@ def with_child(source: String, r: Resource, p: Parent, file: String) -> String
   length = lines.drop(start).index("  end") || raise("#{file}: `inside` has no end")
   at = start + length - 1
   raise "#{file}: `inside` has to end with a line `    nil`, to add this one before it" if lines[at] != "    nil"
-  added: [String] = []
+  # A blank line goes after each return, as lume fmt leaves it.
+  added = lines[at - 1] == "" ? no_lines : [""]
   asks = "    return nil if current_user(c) == nil"
-  added.push!(asks) if r.owned && !p.owned && !lines.take(at).drop(start).include?(asks)
+  added += [asks, ""] if r.owned && !p.owned && !lines.take(at).drop(start).include?(asks)
   one = p.above ? "\#{path}/\#{id}" : "\#{Site.#{p.rows}_path(id)}"
   added.push!("    #{r.rows} = \"#{one}/#{r.rows}\"")
   added.push!("    return #{controller(r.rows)}.new(c, #{p.row}, #{r.rows}).resources(#{r.rows}) if c.under?(#{r.rows})")
+  added.push!("")
   [lines.take(at), added, lines.drop(at)].flatten.join("\n")
 end
 
@@ -170,6 +173,7 @@ end
 
 def sample(type: String, file: String) -> String
   return "nil" if type.ends_with?("?")
+
   case type
   when "Int" then "1"
   when "Float" then "1.0"
@@ -182,6 +186,7 @@ end
 # Where the test finds the rows, with all of its parents being the first one.
 def test_path(rows: String, above: String?) -> String
   return "/#{rows}" if above == nil
+
   p = read_parent(above, camel(above))
   "#{test_path(p.rows, p.above)}/1/#{rows}"
 end

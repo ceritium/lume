@@ -13,19 +13,23 @@ struct CommentsController
 
   def before(action: String) -> http.Response?
     return nil if action != "destroy" || author?
+
     redirect(AccountRoutes.login_path)
   end
 
   def create -> http.Response
     return not_found if !post.open
+
     form = form_for(Comment.new(post_id: post.id), only: ["name", "text"])
     return PostsController.new(c).with_comments(post, form, 422) if form.save == nil
+
     redirect(Site.posts_path(post.id), notice: t.saved)
   end
 
   def destroy(id: Int) -> http.Response
     comment = post.comments.find(id)
     return not_found if comment == nil
+
     comment.delete
     redirect(Site.posts_path(post.id), notice: t.deleted)
   end

@@ -56,6 +56,7 @@ end
 
 def maybe(n: Int) -> String?
   return nil if n < 0
+
   if n == 0
     return "zero"
   elsif !(n > 5) && n != 3
@@ -125,3 +126,32 @@ size = a > 1 ?
   1 :
   2
 puts size
+
+def guards(n: Int) -> String
+  return "none" if n == 0
+
+  return "one" if n == 1
+  return "two" if n == 2
+
+  # After a comment too.
+  found = n > 9 ? "many" : "some"
+  while found == "many"
+    return "many"
+      .upcase
+
+    puts n
+  end
+  [1].each do |x|
+    return "x" if x == n
+  end
+  case n
+  when 3
+    return [
+      "three"
+    ].join("")
+  when 4 then return "four"
+  end
+  found
+end
+
+puts guards(3)

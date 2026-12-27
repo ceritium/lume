@@ -185,6 +185,7 @@ def create -> http.Response
   form = form_for(Post.new(title: ""), only: ["title", "stars"])
   post = form.save
   return page(render("form", form: form), status: 422) if post == nil
+
   redirect(Site.posts_path(post.id), notice: "Saved")
 end
 ```
@@ -245,6 +246,7 @@ struct PostsController
 
   def before(action: String) -> http.Response?
     return nil if action == "index" || c.session["user"] != nil
+
     redirect("/login")
   end
 
@@ -255,6 +257,7 @@ struct PostsController
   def destroy(id: Int) -> http.Response
     post = Post.find(id)
     return not_found if post == nil
+
     post.delete
     redirect(Site.posts_path, notice: "Deleted")
   end
@@ -325,6 +328,7 @@ There the other controller can have more fields, such as its parent:
 def inside(id: Int) -> http.Response?
   post = Post.find(id)
   return nil if post == nil
+
   CommentsController.new(c, post).resources("#{Site.posts_path(id)}/comments")
 end
 ```

@@ -206,6 +206,7 @@ struct Document
   # Takes the lines such as [name]: https://example.com "Title" from the start.
   def define!(text: String) -> String
     return text if !text.starts_with?("[")
+
     cs = text.chars
     at = 0
     while at < cs.size && cs[at] == "["
@@ -284,6 +285,7 @@ end
 # in the whole line, which had `column` columns before.
 def indent(line: String, column: Int = 0) -> Int
   return 0 if !line.starts_with?(" ") && !line.starts_with?("\t")
+
   at = column
   cs = line.chars
   i = 0
@@ -300,12 +302,14 @@ def dedent(line: String, n: Int, column: Int = 0) -> String
   return line if space == 0 || n == 0
   return strip_left(line) if space <= n
   return line[n..-1] if line.starts_with?(" " * space)
+
   " " * (space - n) + strip_left(line)
 end
 
 def strip_left(text: String) -> String
   size = text.strip.size
   return "" if size == 0
+
   cs = text.chars
   i = 0
   while blank?(cs[i])
@@ -326,6 +330,7 @@ end
 def heading(line: String) -> Int
   text = line.strip
   return 0 if !text.starts_with?("#")
+
   cs = text.chars
   n = run(cs, 0)
   n < 7 && (n == cs.size || blank?(cs[n])) ? n : 0
@@ -343,14 +348,17 @@ end
 
 def underline(line: String) -> Int
   return 0 if indent(line) >= 4
+
   text = line.strip
   return 1 if text == "=" * text.size
+
   text == "-" * text.size ? 2 : 0
 end
 
 def rule?(line: String) -> Bool
   text = line.replace(" ", "").replace("\t", "")
   return false if text.size < 3 || indent(line) >= 4
+
   text == "-" * text.size || text == "*" * text.size || text == "_" * text.size
 end
 
@@ -365,10 +373,12 @@ end
 def fence(line: String) -> Fence?
   text = line.strip
   return nil if !text.starts_with?("```") && !text.starts_with?("~~~")
+
   space = indent(line)
   size = run(text.chars, 0)
   info = text[size..-1].strip
   return nil if space >= 4 || text.starts_with?("`") && info.include?("`")
+
   Fence.new(text[0], size, space, info)
 end
 
@@ -380,9 +390,11 @@ end
 def marker(line: String) -> Marker?
   space = indent(line)
   return nil if space >= 4
+
   text = strip_left(line)
   cs = text[0...11].chars
   return nil if cs.empty?
+
   n = 0
   if !"-+*".include?(cs[0])
     while n < cs.size && digit?(cs[n])
@@ -392,6 +404,7 @@ def marker(line: String) -> Marker?
   end
   rest = text[n + 1..-1]
   return nil if !rest.empty? && !rest.starts_with?(" ") && !rest.starts_with?("\t")
+
   number = n > 0 ? text[0...n].to_i : nil
   before = space + n + 1
   gap = indent(rest, before)
@@ -403,8 +416,10 @@ end
 def interrupts?(line: String) -> Bool
   return false if indent(line) >= 4
   return true if heading(line) > 0 || quote?(line) || rule?(line) || fence(line)
+
   m = marker(line)
   return false if !m
+
   !m.text.empty? && (m.number || 1) == 1
 end
 
@@ -416,12 +431,14 @@ end
 # The code that is open after a line, if it was `open` before.
 def fence_after(open: Fence?, line: String) -> Fence?
   return fence(line) if !open
+
   closes?(line, open) ? nil : open
 end
 
 # Whether a line without the mark of a quote or a list still is in its paragraph.
 def goes_on?(lines: [String], open: Fence?, line: String) -> Bool
   return false if open != nil || lines.empty? || blank?(line) || blank?(lines[-1]) || interrupts?(line)
+
   last = lines[-1]
   while true
     m = marker(last)
@@ -439,11 +456,14 @@ end
 # The side of each column, if a table starts here.
 def table_at(lines: [String], at: Int) -> [String]?
   return nil if at + 1 >= lines.size
+
   rule = lines[at + 1].strip
   return nil if !rule.include?("-") || !rule.include?("|") && !rule.include?(":") && !lines[at].include?("|")
   return nil if marker(lines[at + 1]) || indent(lines[at + 1]) >= 4 || !rule.replace("-", "").replace("|", "").replace(":", "").replace(" ", "").replace("\t", "").empty?
+
   parts = split_row(rule)
   return nil if split_row(lines[at]).size != parts.size
+
   sides: [String] = []
   i = 0
   while i < parts.size
@@ -453,6 +473,7 @@ def table_at(lines: [String], at: Int) -> [String]?
     right = part.ends_with?(":")
     marks = left && right ? 2 : left || right ? 1 : 0
     return nil if dashes.empty? || dashes.include?(" ") || part.size != dashes.size + marks
+
     sides.push!(marks == 2 ? "center" : left ? "left" : right ? "right" : "")
     i += 1
   end
@@ -487,6 +508,7 @@ end
 
 def checkbox(text: String) -> String
   return "<input disabled=\"\" type=\"checkbox\"> " if text.starts_with?("[ ] ")
+
   text.starts_with?("[x] ") || text.starts_with?("[X] ") ? "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " : ""
 end
 
@@ -626,6 +648,7 @@ struct Inline
     opens = left && (c != "_" || !right || mark?(before))
     closes = right && (c != "_" || !left || mark?(after))
     return at + n if !opens && !closes || c == "~" && n > 2
+
     self.flush!(at)
     self.pieces.push!(Piece.new("", "", c, n, n, opens, closes))
     self.done = at + n
@@ -635,8 +658,10 @@ struct Inline
   # A ] ends a link if there is a [ and an address for it.
   def close!(at: Int) -> Int
     return at + 1 if self.brackets.empty?
+
     open = self.brackets.pop!
     return at + 1 if !open.active
+
     found = inline_target(self.cs, at + 1)
     if !found
       name = self.cs[open.from...at].join("")
@@ -653,6 +678,7 @@ struct Inline
       found = {target, to} if target
     end
     return at + 1 if !found
+
     self.flush!(at)
     inside = joined(self.pieces, open.piece + 1)
     target = found[0]
@@ -683,6 +709,7 @@ struct Inline
       i += 1
     end
     return at + 1 if i >= self.cs.size || self.cs[i] != ">"
+
     text = self.cs[at + 1...i].join("")
     colon = text.index(":") || 0
     if colon >= 2 && colon <= 32 && letter?(text[0]) && text[0...colon].chars.reject { |c| letter?(c) || digit?(c) || "+.-".include?(c) }.empty?
@@ -699,10 +726,12 @@ struct Inline
   # An address without marks around it.
   def address!(at: Int) -> Int
     return at + 1 if at > 0 && !blank?(self.cs[at - 1]) && !"*_~(".include?(self.cs[at - 1])
+
     start = self.cs[at...at + 8].join("")
     www = start.starts_with?("www.")
     from = start == "https://" ? 8 : start.starts_with?("http://") ? 7 : start.starts_with?("ftp://") ? 6 : www ? 0 : -1
     return at + 1 if from < 0 || self.brackets.any?(&.active)
+
     i = at + from
     dots = 0
     while i < self.cs.size && host?(self.cs[i])
@@ -710,6 +739,7 @@ struct Inline
       i += 1
     end
     return at + 1 if dots == 0 || i == at + from
+
     if i + 1 < self.cs.size && self.cs[i] == ":" && digit?(self.cs[i + 1])
       i += 1
       while i < self.cs.size && digit?(self.cs[i])
@@ -741,6 +771,7 @@ struct Inline
     end
     text = self.cs[from...i].join("")
     return at + 1 if !email?(text) || !text[at - from..-1].include?(".") || "-_".include?(self.cs[i - 1]) || self.brackets.any?(&.active)
+
     self.add!(from, i, "<a href=\"mailto:#{text}\">#{text}</a>", text)
     i
   end
@@ -787,6 +818,7 @@ end
 def pairs?(open: Piece, close: Piece) -> Bool
   return false if !open.opens || open.left == 0 || open.mark != close.mark
   return open.left == close.left if open.mark == "~"
+
   !((open.closes || close.opens) && (open.size + close.size) % 3 == 0 && (open.size % 3 != 0 || close.size % 3 != 0))
 end
 
@@ -806,6 +838,7 @@ def label_end(cs: [String], from: Int) -> Int
   while i < cs.size && i < from + 1000
     return i if cs[i] == "]"
     return 0 if cs[i] == "["
+
     i += cs[i] == "\\" ? 2 : 1
   end
   0
@@ -821,6 +854,7 @@ def destination(cs: [String], from: Int) -> {String, Int}?
     i += 1
     while i < cs.size && cs[i] != ">"
       return nil if cs[i] == "\n" || cs[i] == "<"
+
       i += cs[i] == "\\" ? 2 : 1
     end
     return nil if i >= cs.size
@@ -844,13 +878,16 @@ end
 
 def title(cs: [String], from: Int) -> {String, Int}?
   return nil if from >= cs.size || !"\"'(".include?(cs[from])
+
   last = cs[from] == "(" ? ")" : cs[from]
   i = from + 1
   while i < cs.size && cs[i] != last
     return nil if last == ")" && cs[i] == "("
+
     i += cs[i] == "\\" ? 2 : 1
   end
   return nil if i >= cs.size
+
   text = cs[from + 1...i].join("")
   text.include?("\n\n") ? nil : {unescape(text), i + 1}
 end
@@ -858,8 +895,10 @@ end
 # (address "title") after a link, and where it ends.
 def inline_target(cs: [String], from: Int) -> {Target, Int}?
   return nil if from >= cs.size || cs[from] != "("
+
   place = destination(cs, skip(cs, from + 1))
   return nil if !place
+
   i = skip(cs, place[1])
   name = ""
   if i > place[1]
@@ -876,11 +915,14 @@ end
 def definition(cs: [String], at: Int) -> {String, Target, Int}?
   last = label_end(cs, at)
   return nil if last < at + 2 || last + 1 >= cs.size || cs[last + 1] != ":"
+
   name = label(cs[at + 1...last].join(""))
   from = skip(cs, last + 2)
   return nil if name.empty? || from >= cs.size
+
   place = destination(cs, from)
   return nil if !place
+
   to = line_end(cs, place[1])
   text = ""
   i = skip(cs, place[1])
@@ -900,6 +942,7 @@ def line_end(cs: [String], from: Int) -> Int
   i = from
   while i < cs.size && blank?(cs[i])
     return i + 1 if cs[i] == "\n"
+
     i += 1
   end
   i == cs.size ? i : -1
@@ -930,6 +973,7 @@ end
 def email?(text: String) -> Bool
   parts = text.split("@")
   return false if parts.size != 2 || parts[0].empty? || parts[1].empty? || !host?(parts[1][-1]) || !host?(parts[1][0])
+
   parts[0].chars.all? { |c| host?(c) || "!#$%&'*+/=?^`{|}~".include?(c) } && parts[1].chars.all? { |c| host?(c) }
 end
 
@@ -976,16 +1020,19 @@ def tag_end(cs: [String], from: Int) -> Int
     i = from + 4
     while i + 2 < last
       return i + 3 if cs[i] == "-" && cs[i + 1] == "-" && cs[i + 2] == ">"
+
       i += 1
     end
     return from
   end
   i += 1 if i < last && cs[i] == "/"
   return from if i >= last || !letter?(cs[i])
+
   while i < last && (letter?(cs[i]) || digit?(cs[i]) || cs[i] == "-")
     i += 1
   end
   return from if i >= last || !blank?(cs[i]) && cs[i] != "/" && cs[i] != ">"
+
   quote = ""
   while i < last
     c = cs[i]
@@ -1005,6 +1052,7 @@ end
 
 def unescape(text: String) -> String
   return text if !text.include?("\\")
+
   cs = text.chars
   out: [String] = []
   i = 0
@@ -1044,5 +1092,6 @@ def address(text: String) -> String
   whole = safe.join("")
   start = whole[0...11].downcase
   return "" if ["javascript:", "vbscript:", "file:", "data:"].any? { |s| start.starts_with?(s) }
+
   escape(whole)
 end

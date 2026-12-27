@@ -34,6 +34,7 @@ struct PostsController
 
   def before(action: String) -> http.Response?
     return nil if ["index", "show"].include?(action) || c.session["user"] != nil
+
     redirect("/login")
   end
 
@@ -52,12 +53,14 @@ struct PostsController
   def show(id: Int) -> http.Response
     post = Post.find(id)
     return not_found if post == nil
+
     c.html(post.title)
   end
 
   def edit(id: Int) -> http.Response
     post = Post.find(id)
     return not_found if post == nil
+
     c.html(render("views/post", form: form_for(post)))
   end
 
@@ -69,6 +72,7 @@ struct PostsController
   def destroy(id: Int) -> http.Response
     post = Post.find(id)
     return not_found if post == nil
+
     post.delete
     redirect(Site.posts_path, notice: "Deleted")
   end
@@ -76,6 +80,7 @@ struct PostsController
   def inside(id: Int) -> http.Response?
     post = Post.find(id)
     return nil if post == nil
+
     CommentsController.new(c, post).resources("#{Site.posts_path(id)}/comments")
   end
 
@@ -83,6 +88,7 @@ struct PostsController
     form = form_for(post, only: ["title"])
     saved = form.save
     return c.html(render("views/post", form: form), 422) if saved == nil
+
     redirect(Site.posts_path(saved.id), notice: "Saved")
   end
 end

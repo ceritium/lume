@@ -59,12 +59,14 @@ struct Image
   def resize(to_width: Int, to_height: Int) -> Image
     raise "an image needs a width and a height" if to_width < 1 || to_height < 1
     return self if to_width == width && to_height == height
+
     piece(0, 0, width, height, to_width, to_height)
   end
 
   # A part of it with another size.
   def piece(x: Int, y: Int, wide: Int, high: Int, to_width: Int, to_height: Int) -> Image
     return from_rows(to_width, high, scale(self, x, y, wide, high, to_width)) if high == to_height
+
     turned = from_rows(to_width, high, scale(self, x, y, wide, high, to_width)).transpose
     from_rows(to_height, to_width, scale(turned, 0, 0, high, to_width, to_height)).transpose
   end
@@ -72,6 +74,7 @@ struct Image
   # The largest that fits there with its shape. It never grows.
   def fit(max_width: Int, max_height: Int) -> Image
     return self if width <= max_width && height <= max_height
+
     if width * max_height > height * max_width
       resize(max_width, at_least_1(height * max_width / width))
     else
@@ -229,6 +232,7 @@ end
 def read(data: Bytes, max: Int = 100_000_000) -> Image
   return decode_png(data, max) if png?(data)
   return decode_jpeg(data, max) if data.starts_with?([0xff, 0xd8].to_bytes)
+
   raise "this is not a PNG or JPEG image"
 end
 
@@ -249,6 +253,7 @@ def blend(under: Int, over: Int) -> Int
   a = over.bit_and(255)
   return over if a == 255
   return under if a == 0
+
   b = under.bit_and(255) * (255 - a)
   all = a * 255 + b
   part = ->(shift: Int) { (over.shift_right(shift).bit_and(255) * a * 255 + under.shift_right(shift).bit_and(255) * b + all / 2) / all }
@@ -258,6 +263,7 @@ end
 # Each row of a part of an image, with another width.
 def scale(image: Image, left: Int, top: Int, width: Int, height: Int, to: Int) -> [Bytes]
   return (0...height).map { |y| image.part(top + y, left, left + width) } if to == width
+
   # Positions have 16 bits after the point.
   step = width * 65536 / to
   (0...height).map do |y|

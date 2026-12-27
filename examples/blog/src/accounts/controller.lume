@@ -40,19 +40,23 @@ struct AccountsController
   def receive(new: Bool) -> http.Response
     # Enough for anybody, and too few to guess a password.
     return redirect(c.req.path, notice: t.account.later) if c.limited?(to: 10, within: 3 * 60)
+
     sent = c.form
     email = sent.text!("email")
     sent.wrong!("email", t.account.not_email) if !email.include?("@")
     password = sent.password!("password")
     return form(sent, new, 422) if !sent.ok?
+
     if new
       made = new_user(email, password)
       user = made.save
       return welcome(user) if user
+
       made.problems.texts(sent.words).each { |field, problems| sent.wrong!(field, problems.join(", ")) }
     else
       user = log_in(email, password)
       return welcome(user) if user
+
       sent.wrong!("email", t.account.wrong)
     end
     form(sent, new, 422)

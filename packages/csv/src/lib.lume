@@ -73,6 +73,7 @@ def parse(text: String, by: String = ",") -> [{String => String}]
   all = rows(text, by)
   out: [{String => String}] = []
   return out if all.empty?
+
   names = all[0]
   raise "a name is twice in the first row" if names.uniq.size != names.size
   all[1..-1].each_with_index do |row, i|
@@ -91,6 +92,7 @@ end
 
 def field(text: String, by: String) -> String
   return text unless [by, "\"", "\r", "\n"].any? { |c| text.include?(c) }
+
   "\"#{text.replace("\"", "\"\"")}\""
 end
 

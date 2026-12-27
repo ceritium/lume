@@ -33,6 +33,7 @@ struct Cart
   memo def first_name -> String?
     puts "first name"
     return nil if name.empty?
+
     name.split(" ")[0]
   end
 

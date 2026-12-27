@@ -66,13 +66,16 @@ interface Controller
     return self.before("index") || self.index if r.match!("GET #{path}")
     return self.before("create") || self.create if r.match!("POST #{path}")
     return self.before("new") || self.new if r.match!("GET #{path}/new")
+
     editing = r.match!("GET #{path}/:id/edit")
     one = editing || r.match!("#{c.req.verb} #{path}/:id")
     return nil if !one && !r.match!("#{c.req.verb} #{path}/:id/*rest")
+
     id = r.param("id").to_i
     return nil if id == nil
     return self.inside(id) if !one
     return self.before("edit") || self.edit(id) if editing
+
     case c.req.verb
     when "GET", "HEAD" then self.before("show") || self.show(id)
     when "PATCH" then self.before("update") || self.update(id)

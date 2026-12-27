@@ -14,6 +14,7 @@ def routes(c: web.Context) -> http.Response
   r = c.router
   return enter(c, false) if r.match!("POST /login")
   return enter(c, true) if r.match!("POST /signup")
+
   user = User.find((c.session["user"] || "").to_i || 0)
   if user == nil
     return c.html(render("views/login", c: c, form: c.form)) if r.match!("GET /")
@@ -24,6 +25,7 @@ def routes(c: web.Context) -> http.Response
   return delete(c, user, r.param("id").to_i || 0) if r.match!("POST /notes/:id/delete")
   return http.json(user.notes.all.to_json) if r.match!("GET /api/notes")
   return c.redirect("/", session: {}) if r.match!("POST /logout")
+
   c.not_found
 end
 
@@ -34,6 +36,7 @@ def enter(c: web.Context, new: Bool) -> http.Response
   if form.ok?
     user = new ? sign_up(name, password) : log_in(name, password)
     return c.redirect("/", notice: "Hello, #{user.name}", session: {"user" => user.id.to_s}) if user
+
     form.wrong!("name", new ? "is taken" : "or password are wrong")
   end
   c.html(render("views/login", c: c, form: form), 422)
@@ -47,6 +50,7 @@ def add(c: web.Context, user: User) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return notes(c, user, form, 422) if !form.ok?
+
   Note.new(user_id: user.id, text: text).save
   c.redirect("/", notice: "Saved")
 end
@@ -54,6 +58,7 @@ end
 def delete(c: web.Context, user: User, id: Int) -> http.Response
   note = user.notes.find(id)
   return c.not_found if note == nil
+
   note.delete
   c.redirect("/", notice: "Deleted")
 end

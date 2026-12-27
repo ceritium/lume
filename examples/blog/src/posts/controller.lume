@@ -12,6 +12,7 @@ struct PostsController
   # Anybody can read, and only the author can write.
   def before(action: String) -> http.Response?
     return nil if ["index", "show"].include?(action) || author?
+
     redirect(AccountRoutes.login_path)
   end
 
@@ -36,6 +37,7 @@ struct PostsController
   def edit(id: Int) -> http.Response
     post = Post.find(id)
     return not_found if post == nil
+
     page(render("form", t: t, form: form_for(post)), title: t.edit)
   end
 
@@ -47,6 +49,7 @@ struct PostsController
   def destroy(id: Int) -> http.Response
     post = Post.find(id)
     return not_found if post == nil
+
     post.delete
     redirect(Site.posts_path, notice: t.deleted)
   end
@@ -56,12 +59,14 @@ struct PostsController
     form = form_for(post, only: ["title", "text", "status", "open"])
     saved = form.save
     return page(render("form", t: t, form: form), title: t.posts.new, status: 422) if saved == nil
+
     redirect(Site.posts_path(saved.id), notice: t.saved)
   end
 
   def inside(id: Int) -> http.Response?
     post = readable(id)
     return nil if post == nil
+
     CommentsController.new(c, post).resources("#{Site.posts_path(id)}/comments")
   end
 
@@ -70,6 +75,7 @@ struct PostsController
     post = Post.find(id)
     return nil if post == nil
     return post if post.status == Status.Public || author?
+
     nil
   end
 

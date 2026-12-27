@@ -129,6 +129,7 @@ def content(m: Message) -> String
     body = m.text.empty? ? page : several("alternative", [body, page])
   end
   return body if m.attachments.empty?
+
   files = m.attachments.map do |a|
     name = "filename*=UTF-8''#{escape(a.name)}"
     "#{header("Content-Type", one_line(a.type))}#{header("Content-Disposition", "attachment; #{name}")}#{encoded(a.content)}"
@@ -148,6 +149,7 @@ def part(type: String, more: String, text: String) -> String
   body = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
   start = header("Content-Type", type) + more
   return start + encoded(body.bytes) unless plain?(body) && body.lines.all? { |l| l.size < 900 }
+
   "#{start}\r\n#{body}"
 end
 
@@ -181,6 +183,7 @@ end
 def words(text: String) -> String
   simple = plain?(one_line(text)) && !text.include?("=?") ? fold(text) : nil
   return simple if simple
+
   groups: [String] = []
   now = ""
   size = 0
@@ -202,6 +205,7 @@ def fold(text: String) -> String?
   lines: [String] = []
   text.split(" ").each do |word|
     return nil if word.size > 900
+
     if lines.empty? || lines[-1].size + word.size > 900
       lines.push!(word)
     else
@@ -218,8 +222,10 @@ end
 def mailbox(text: String) -> String
   at = one_line(text).index("<")
   return address(text) unless at
+
   name = text[0...at].replace("\"", "").replace("\\", "").strip
   return "<#{address(text)}>" if name.empty?
+
   name = plain?(name) ? "\"#{name}\"" : words(name)
   "#{name} <#{address(text)}>"
 end
