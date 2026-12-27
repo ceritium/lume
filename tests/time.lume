@@ -27,7 +27,7 @@ puts time.date(2026, 7, 1, zone: "Asia/Kolkata").iso
 puts time.at(-1).iso
 
 def show(t: time.Time?)
-  text = if t then t.iso else "no" end
+  text = t ? t.iso : "no"
   puts text
 end
 

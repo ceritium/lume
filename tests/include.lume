@@ -9,7 +9,7 @@ interface Priced
 
   def cheaper(other: Priced) -> Priced
     best: Priced? = nil
-    best = if other.price < price then other else self end
+    best = other.price < price ? other : self
     best || self
   end
 

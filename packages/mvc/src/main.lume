@@ -14,7 +14,7 @@ def command(arguments: [String])
   when "generate"
     raise "usage: lume exec mvc generate note title:String text:Text" if arguments.size < 3 && arguments.drop(1) != ["accounts"]
     raise "run it in the folder of a site, which has src/routes.lume" if !File.exists?("src/routes.lume")
-    if arguments[1] == "accounts" then add_accounts else add_resource(parse_resource(arguments[1], arguments.drop(2))) end
+    arguments[1] == "accounts" ? add_accounts : add_resource(parse_resource(arguments[1], arguments.drop(2)))
   else
     puts "lume exec mvc new NAME                           creates a site"
     puts "lume exec mvc generate NAME FIELD:TYPE...        adds a table and its pages to it"
@@ -36,7 +36,7 @@ end
 # Sites from before it existed do not have it.
 def helper -> String
   path = "tests/support/ask.lume"
-  if File.exists?(path) then File.read(path) else template("site/#{path}") end
+  File.exists?(path) ? File.read(path) : template("site/#{path}")
 end
 
 def add_resource(r: Resource)
@@ -59,7 +59,7 @@ def add_resource(r: Resource)
     changes["src/routes.lume"] = with_resource(File.read("src/routes.lume"), r)
   end
   add(new_resource(r), changes)
-  puts "Next: lume dev, and #{if parent then "the page of a #{parent.row}" else "http://localhost:3000/#{r.rows}" end}"
+  puts "Next: lume dev, and #{parent ? "the page of a #{parent.row}" : "http://localhost:3000/#{r.rows}"}"
   if r.owned
     puts "Each user only sees their own."
   elsif parent

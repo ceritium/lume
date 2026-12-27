@@ -207,14 +207,14 @@ struct Client
     end
     c.close
     # The end of the file can be still on its way, and then this answer is the last one to come.
-    patience = if problem.empty? then 10.0 else 1.0 end
+    patience = problem.empty? ? 10.0 : 1.0
     Client.new(net.Connection.new(control.id, control.host, control.timeout * patience), tls).finish(problem)
   end
 
   # The server answers also when a file was cut, and it can know why.
   def finish(problem: String)
     a = answer
-    said = if a.code / 100 == 2 then "" else "the FTP server said: #{a.code} #{a.lines[0]}" end
+    said = a.code / 100 == 2 ? "" : "the FTP server said: #{a.code} #{a.lines[0]}"
     all = [problem, said].reject(&.empty?)
     raise all.join("; ") unless all.empty?
   end
@@ -258,12 +258,12 @@ def open(host: String, port: Int = 21, user: String = "anonymous", password: Str
 end
 
 def with_path(name: String, path: String) -> String
-  if path.empty? then name else "#{name} #{path}" end
+  path.empty? ? name : "#{name} #{path}"
 end
 
 # A name can start or end with spaces.
 def lines(data: Bytes) -> [String]
   out = data.text
   raise "the FTP server gave names that are not UTF-8" unless out
-  out.split("\n").map { |l| if l.ends_with?("\r") then l[0...-1] else l end }.reject(&.empty?)
+  out.split("\n").map { |l| l.ends_with?("\r") ? l[0...-1] : l }.reject(&.empty?)
 end

@@ -28,7 +28,7 @@ If you forget the check, the program does not compile. Take the `if name` out an
 
 ```lume
 def nickname(user: String) -> String?
-  if user == "Ramón" then "Moncho" else nil end
+  user == "Ramón" ? "Moncho" : nil
 end
 
 if name = nickname("Ramón")

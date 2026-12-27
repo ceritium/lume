@@ -26,6 +26,8 @@ struct Item {
     /// Whether the author left a space, where that changes the meaning.
     space: bool,
     comment: bool,
+    /// The `?` or the `:` of `x ? a : b`.
+    choice: bool,
     /// The lines of a `<<~NAME` text.
     body: Option<Vec<String>>,
     /// The other end of its pair.
@@ -208,7 +210,7 @@ fn items(src: &str) -> Res<Vec<Item>> {
                 let text = text.trim_end();
                 let glued = text[1..].starts_with(|c: char| c.is_alphanumeric());
                 let text = if glued { format!("# {}", &text[1..]) } else { text.into() };
-                out.push(Item { text, tok: Tok::Newline, breaks, space: true, comment: true, body: None, pair: None });
+                out.push(Item { text, tok: Tok::Newline, breaks, space: true, comment: true, choice: false, body: None, pair: None });
                 (at, breaks) = (end, 0);
             } else {
                 at += 1;
@@ -225,7 +227,7 @@ fn items(src: &str) -> Res<Vec<Item>> {
         // `:field`, the name of a field in a macro, is one word.
         let own = |p: &Item, before: Option<&Item>| p.is(":") && (p.space || p.breaks > 0 || before.is_none_or(|b| b.any(&["(", "[", "{", ","])));
         if let ([.., p], Tok::Ident(_), false, 0) = (&out[..], &t.tok, t.space, breaks) {
-            if own(p, out.len().checked_sub(2).map(|i| &out[i])) {
+            if own(p, out.len().checked_sub(2).map(|i| &out[i])) && !chooses(&out) {
                 let p = out.last_mut().unwrap();
                 p.text += &text;
                 p.tok = Tok::Str(vec![]);
@@ -233,10 +235,11 @@ fn items(src: &str) -> Res<Vec<Item>> {
                 continue;
             }
         }
-        out.push(Item { text, tok: t.tok, breaks, space: t.space, comment: false, body: None, pair: None });
+        out.push(Item { text, tok: t.tok, breaks, space: t.space, comment: false, choice: false, body: None, pair: None });
         (at, breaks) = (t.end, 0);
     }
     pairs(&mut out);
+    choices(&mut out);
     // Only a block in one line can have several statements in it.
     let mut open = vec![];
     for i in 0..out.len() {
@@ -254,6 +257,41 @@ fn items(src: &str) -> Res<Vec<Item>> {
         }
     }
     Ok(out)
+}
+
+/// Marks the `?` and the `:` of each `x ? a : b`. The other ones are of a type or after a name.
+fn choices(items: &mut [Item]) {
+    let mut open: Vec<usize> = vec![];
+    for i in 0..items.len() {
+        if items[i].any(&["(", "[", "{"]) {
+            open.push(i);
+        } else if items[i].any(&[")", "]", "}"]) {
+            while open.pop().is_some_and(|o| items[o].is("?")) {}
+        } else if items[i].is("?") {
+            let next = (i + 1..items.len()).find(|n| !items[*n].comment);
+            let after = next.filter(|n| !semicolon(&items[*n]) && !items[*n].any(&[",", ")", "]", "}", "=", "->", "|", "?"]));
+            // `[Int]?` can end a line.
+            let value = items[i].space || !previous(items, i).is_some_and(|p| items[p].any(&[")", "]", "}"]));
+            items[i].choice = after.is_some_and(|n| value || items[i + 1..=n].iter().all(|n| n.breaks == 0));
+            if items[i].choice {
+                open.push(i);
+            }
+        } else if items[i].is(":") && open.last().is_some_and(|o| items[*o].is("?")) {
+            items[i].choice = true;
+            open.pop();
+        }
+    }
+}
+/// Whether the last word, a `:`, is that of an `x ? a : b`.
+fn chooses(items: &[Item]) -> bool {
+    let mut inside = 0;
+    for item in items.iter().rev() {
+        inside += i32::from(item.any(&[")", "]", "}"])) - i32::from(item.any(&["(", "[", "{"]));
+        if inside < 0 || inside == 0 && item.is("?") || item.breaks > 0 {
+            return inside == 0 && item.is("?");
+        }
+    }
+    false
 }
 
 /// A string with the code inside it in the same style.
@@ -496,6 +534,9 @@ fn spaced(first: Option<&Item>, a: &Item, b: &Item) -> bool {
         Tok::Op("-") => before.is_none_or(|p| !p.ends_value() || p.any(&["puts", "yield"]) && i.space && !b.space),
         _ => i.is("not"),
     };
+    if a.choice || b.choice {
+        return true;
+    }
     if semicolon(b) || b.any(&[",", ")", "]", ":", ".", "..", "...", "?"]) || a.any(&["(", "[", ".", "..", "..."]) || prefix(a, first) {
         return false;
     }
@@ -618,6 +659,9 @@ fn carries_on(items: &[Item], i: usize, before: Option<usize>) -> bool {
         return true;
     }
     let p = &items[b];
+    if p.choice {
+        return true;
+    }
     let list = |i: usize| (0..i).rev().find(|o| matches!(items[*o].pair, Some((end, _)) if end >= i)).is_some_and(|o| items[o].pair.unwrap().1 == Pair::List);
     match p.tok {
         Tok::Op(",") => !list(b),

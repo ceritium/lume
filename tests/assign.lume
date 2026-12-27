@@ -19,14 +19,14 @@ end
 
 def loud(text: String) -> String?
   puts "asked #{text}"
-  if text == "" then nil else text.upcase end
+  text == "" ? nil : text.upcase
 end
 
 # Only when it is nil, and without running the rest.
 name: String? = nil
 name ||= loud("ana") || "nobody"
 puts name.size
-other: String? = if name.size > 100 then "a" else nil end
+other: String? = name.size > 100 ? "a" : nil
 other = loud("bo")
 other ||= loud("never") || "x"
 puts other.size
@@ -124,7 +124,13 @@ users = [User.new("Ana", 31), User.new("Bo", nil)]
     puts "nobody is #{first}"
   end
 end
-size = if text = loud("") then text.size elsif text = loud("abcd") then text.size * 2 else 0 end
+size = if text = loud("")
+  text.size
+elsif text = loud("abcd")
+  text.size * 2
+else
+  0
+end
 puts size
 found: User? = nil
 if found = find(users, "Bo")

@@ -33,7 +33,7 @@ struct AccountsController
   end
 
   def form(form: web.Form, new: Bool, status: Int = 200) -> http.Response
-    page(render("form", t: t, form: form, new: new, first: User.count == 0), title: if new then t.account.create else t.account.log_in end, status: status)
+    page(render("form", t: t, form: form, new: new, first: User.count == 0), title: new ? t.account.create : t.account.log_in, status: status)
   end
 
   # With a new account or with one that exists.

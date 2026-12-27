@@ -6,7 +6,7 @@ end
 
 def tree(i: Int, garbage: Int) -> Tree
   junk = "x" * garbage
-  if i % 3 == 0 then Tree.Leaf(i + junk.size - garbage) else Tree.Node([Tree.Leaf(i), Tree.Node([], "in")], "node #{i}") end
+  i % 3 == 0 ? Tree.Leaf(i + junk.size - garbage) : Tree.Node([Tree.Leaf(i), Tree.Node([], "in")], "node #{i}")
 end
 
 def total(t: Tree) -> Int

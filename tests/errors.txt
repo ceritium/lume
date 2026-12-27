@@ -134,7 +134,7 @@ def f(x: T) -> T\n1\nend~expected T, found Int
 def f -> T\n1\nend~no parameter of 'f' says what T is
 def f(a: T, b: T)\nend\nf(1, "a")~expected Int, found String
 def f(a: T?)\nend\nf(nil)~nil needs a type here
-def f(x: T, n: Int) -> Int\nif n == 0 then 0 else f([x], n - 1) end\nend\nf(1, 2)~calls itself with other types without end
+def f(x: T, n: Int) -> Int\nn == 0 ? 0 : f([x], n - 1)\nend\nf(1, 2)~calls itself with other types without end
 def f(&block: -> T) -> T\nx = yield\nputs x\nx\nend\nf { }~(where T is Nil)
 enum E\nA(&b: Int -> Int)\nend~only functions can take blocks
 puts (1..2).to_json~Range cannot be written as JSON
@@ -151,7 +151,7 @@ break~break only works inside of while and each
 next~next only works inside a loop or a block
 puts [1].map { |x|\nnext 1 if x == 1\n"a"\n}~line 3: expected Int, found String
 puts [1].select { |x| next }~expected Bool, found Nil
-while true\nx = parallel do\nspawn (if true then next else 1 end)\nend\nend~next only works inside a loop or a block
+while true\nx = parallel do\nspawn (if true\nnext\nelse\n1\nend)\nend\nend~next only works inside a loop or a block
 puts [1].map { |x|\nnext x if x == 2\nputs x\n}~expected Int, found Nil
 interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\nend\nf(3)~line 7: Int cannot be Priced: Int has no method 'price'
 interface Priced\ndef price -> Float\nend\ndef f(x: Priced) -> Float\nx.price\nend\nstruct A\nprice: Int\nend\nf(A.new(1))~A cannot be Priced: 'price' has to return Float, and it returns Int
@@ -338,9 +338,9 @@ macro v(field, most)\ndef r -> Bool\ngiven?(most) && field > most\nend\nend\nstr
 puts :a~line 1: expected a type, found 'a'
 puts (1..3).include?("a")~line 1: 
 puts (1..3).include?~line 1: include? takes one number
-struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nif u.t\n[1].par_map do |x|\nif u.t then puts x end\nu.t.size\nend\nend~line 10: this String? may be nil: 't' runs again in each task
-struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nif u.t\nf = -> {\nif u.t then puts 1 end\nu.t.size\n}\nend~line 10: this String? may be nil: 't' runs again in each task
-struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nn = parallel do\nspawn if u.t == nil then raise "a" else 3 end\nend\nputs u.t.size~line 10: this String? may be nil
+struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nif u.t\n[1].par_map do |x|\nputs x if u.t\nu.t.size\nend\nend~line 10: this String? may be nil: 't' runs again in each task
+struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nif u.t\nf = -> {\nputs 1 if u.t\nu.t.size\n}\nend~line 10: this String? may be nil: 't' runs again in each task
+struct U\nmemo def t -> String?\n"a"\nend\nend\nu = U.new\nn = parallel do\nspawn u.t == nil ? raise("a") : 3\nend\nputs u.t.size~line 10: this String? may be nil
 def f(a: Int, **b: Int)\nend\nf(a: 1)~line 3: 'a' of f goes without its name, because **b takes all the names
 puts [1].length~[Int] has no method 'length': here it is size
 puts ["a"].inject { |a, b| a }~: here it is reduce
@@ -386,7 +386,7 @@ if x = 3\nend~line 1: this Int is never nil, so there is nothing to ask: to comp
 while x = 3\nend~line 1: this is never nil: its type is Int
 puts 1 if x = [1].first~only if x = value, elsif and while can give a value to a variable
 if x = [1].first\nend\nputs x~line 3: unknown name 'x'
-def f(n: Int) -> Int?\n  if n > 0 then n else nil end\nend\nx: Int? = 1\nx = f(0)\nputs x + 1~line 6: this Int? may be nil
+def f(n: Int) -> Int?\n  n > 0 ? n : nil\nend\nx: Int? = 1\nx = f(0)\nputs x + 1~line 6: this Int? may be nil
 x: Int? = nil\nx = 3\n[1].each { |n| x = nil }\nputs x + 1~line 4: this Int? may be nil
 x: Int? = nil\nx = 3\ni = 0\nwhile i < 2\nputs x + 1\nx = nil\ni += 1\nend~line 5: this Int? may be nil
 x: Int? = nil\nbegin\nputs [1][1]\nx = 3\nrescue\nputs 1\nend\nputs x + 1~line 8: this Int? may be nil
@@ -398,7 +398,14 @@ struct P\n  a: String?\n  def wipe!\n    self.a = nil\n  end\n  def go!\n    ret
 x = 1\nx++~there is no ++, so write x += 1
 puts 2 ** 3~there is no **, so write x.pow(y) with Float
 puts 1 <=> 2~there is no <=>, so use sort_by
-puts true ? 1 : 2~write if x then a else b end
+x = if true then 1 else 2 end~an if has no then: write x ? a : b, or a if x
+if true then puts 1 end~an if has no then: write x ? a : b, or a if x
+if false\n1\nelsif true then 2\nend~line 3: an if has no then
+if true puts 1 end~line 1: expected end of line, found 'puts'
+puts true ? 1~expected ':' and the other value, found end of line
+new = true\nputs new? 1 : 2~the ? of x ? a : b goes after a space
+puts 1 ? 2 : 3~line 1: expected Bool, found Int
+puts true ? 1 : "a"~line 1
 puts [1, 2][0, 1]~a part of a list is names[0..1]
 puts [1].include? 1~the values of a call go between parentheses
 def f(a: Int): Int\n  a\nend~what a function gives goes after ->

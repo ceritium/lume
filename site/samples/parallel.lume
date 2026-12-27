@@ -9,7 +9,7 @@ def prime?(n: Int) -> Bool
 end
 
 # In a program of your own, `par_map` uses every core. In this page, tasks take turns.
-checked = (1..20_000).par_map { |n| if prime?(n) then n else 0 end }
+checked = (1..20_000).par_map { |n| prime?(n) ? n : 0 }
 primes = checked.select { |n| n > 0 }
 puts "#{primes.size} primes, and the last one is #{primes[-1]}"
 

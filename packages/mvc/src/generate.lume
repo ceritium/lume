@@ -118,11 +118,11 @@ end
 
 def plural(name: String) -> String
   return "#{name[0...-1]}ies" if name.ends_with?("y") && !["ay", "ey", "oy", "uy"].any? { |end_| name.ends_with?(end_) }
-  if ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } then "#{name}es" else "#{name}s" end
+  ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } ? "#{name}es" : "#{name}s"
 end
 
 def capital(word: String) -> String
-  if word.empty? then "" else word[0...1].upcase + word[1..-1] end
+  word.empty? ? "" : word[0...1].upcase + word[1..-1]
 end
 
 # blog_posts as "Blog posts"
@@ -153,26 +153,26 @@ def filled(name: String, r: Resource) -> String
     text = test_lines(text, r).replace("PATH", test_path(r.rows, above))
   end
   if name.ends_with?(".elume")
-    text = text.replace("BACK\n", if above then "<p><a href=\"<%= mvc.above(path) %>\">#{title(above)}</a></p>\n" else "" end)
+    text = text.replace("BACK\n", above ? "<p><a href=\"<%= mvc.above(path) %>\">#{title(above)}</a></p>\n" : "")
   end
   text = text.replace("REQUIRES", owners.map { |o| "require \"./#{o}\"\n" }.join(""))
-  has = if above then ["  #{above}: #{camel(above)}\n  # Where these pages are: they are inside of those of a #{above}.\n  path: String\n"] else no_lines end
+  has = above ? ["  #{above}: #{camel(above)}\n  # Where these pages are: they are inside of those of a #{above}.\n  path: String\n"] : no_lines
   text = text.replace("HAS\n", has.join("")).replace("CONTROLLER", controller(r.rows))
   text = text.replace("BLANK", (r.fields.map { |f| "#{f.name}: #{empty(f)}" } + owners.map { |o| "#{o}_id: #{o}.id" }).join(", "))
   text = text.replace("NAMES", r.fields.map { |f| "\"#{f.name}\"" }.join(", "))
   text = with_paths(text, r.rows, above != nil)
   if name.ends_with?(".elume")
     calls = text.split("\n").drop(1).any? { |line| line.include?("mvc.") }
-    text = text.replace("IMPORT\n", if calls then "<% import mvc %>\n" else "" end)
+    text = text.replace("IMPORT\n", calls ? "<% import mvc %>\n" : "")
   end
-  text = text.replace("VIEW", if above then ", path: path" else "" end).replace("LOCALS", if above then ", path: String" else "" end)
+  text = text.replace("VIEW", above ? ", path: path" : "").replace("LOCALS", above ? ", path: String" : "")
   text = text.replace("FIND", find(r.rows, r.type, r.owned, above, "id")).replace("LIST", list(r))
-  fields = r.fields.map { |f| "  #{f.name}: #{if f.type == "Text" then "String" else f.type end}" }
+  fields = r.fields.map { |f| "  #{f.name}: #{f.type == "Text" ? "String" : f.type}" }
   relations = owners.flat_map { |o| ["  belongs_to #{o}: #{camel(o)}", "  #=> #{o}_id: Int = 0", "  #=> def #{o} -> #{camel(o)}?"] }
-  text = text.replace("FIELDS", (if relations.empty? then fields else fields + [""] + relations end).join("\n"))
+  text = text.replace("FIELDS", (relations.empty? ? fields : fields + [""] + relations).join("\n"))
   text = text.replace("RULES\n", rules(r.fields))
   text = text.replace("INPUTS", r.fields.map { |f| input(f) }.join("\n"))
-  text = text.replace("SHOW", r.fields.map { |f| "<p#{if f.type == "Text" then " class=\"text\"" else "" end}>#{title(f.name)}: <%= #{r.row}.#{f.name} %></p>" }.join("\n"))
+  text = text.replace("SHOW", r.fields.map { |f| "<p#{f.type == "Text" ? " class=\"text\"" : ""}>#{title(f.name)}: <%= #{r.row}.#{f.name} %></p>" }.join("\n"))
   text = text.replace("FIRST", r.fields[0].name).replace("TITLES", title(r.rows)).replace("TITLE", title(r.row))
   text.replace("ROWS", r.rows).replace("ROW", r.row).replace("TYPE", r.type)
 end
@@ -193,12 +193,12 @@ def test_lines(source: String, r: Resource) -> String
   text = source.replace("SENT", r.fields.map { |f| "\"#{f.name}\" => \"#{example(f)}\"" }.join(", "))
   text = text.replace("BEFORE\n", before.map { |l| "#{l}\n" }.join(""))
   filled = r.fields.find { |f| f.type != "Bool" }
-  text = text.replace("WRONG\n", if filled then "  assert ask(app, \"POST\", \"PATH\", form: good.merge({\"#{filled.name}\" => \"\"})).status == 422\n" else "" end)
-  text = text.replace("EMPTY\n", if boxes then "  assert !ask(app, \"GET\", \"PATH/new\").body.include?(\" checked\")\n" else "" end)
-  text = text.replace("CHECKED\n", if boxes then "  assert ask(app, \"GET\", \"PATH/1/edit\").body.include?(\" checked\")\n" else "" end)
-  back = if parent then "  assert ask(app, \"GET\", \"PATH\").body.include?(\"href=\\\"#{test_path(parent.rows, parent.above)}/1\\\"\")\n" else "" end
+  text = text.replace("WRONG\n", filled ? "  assert ask(app, \"POST\", \"PATH\", form: good.merge({\"#{filled.name}\" => \"\"})).status == 422\n" : "")
+  text = text.replace("EMPTY\n", boxes ? "  assert !ask(app, \"GET\", \"PATH/new\").body.include?(\" checked\")\n" : "")
+  text = text.replace("CHECKED\n", boxes ? "  assert ask(app, \"GET\", \"PATH/1/edit\").body.include?(\" checked\")\n" : "")
+  back = parent ? "  assert ask(app, \"GET\", \"PATH\").body.include?(\"href=\\\"#{test_path(parent.rows, parent.above)}/1\\\"\")\n" : ""
   text = text.replace("ABOVE\n", back)
-  text.replace("OTHERS\n", if r.owned then others else "" end)
+  text.replace("OTHERS\n", r.owned ? others : "")
 end
 
 # The checks of the model. A Bool has nothing to check.
@@ -210,7 +210,7 @@ def rules(fields: [Field]) -> String
     else no_lines
     end
   end
-  if lines.empty? then "" else ([""] + lines + [""]).join("\n") end
+  lines.empty? ? "" : ([""] + lines + [""]).join("\n")
 end
 
 # The value of a field in a new one, before anybody writes in it.
@@ -232,7 +232,7 @@ def example(f: Field) -> String
 end
 
 def input(f: Field) -> String
-  "  <%== form.#{if f.type == "Text" then "area" else "field" end}(\"#{f.name}\", \"#{title(f.name)}\") %>"
+  "  <%== form.#{f.type == "Text" ? "area" : "field"}(\"#{f.name}\", \"#{title(f.name)}\") %>"
 end
 
 # ---- accounts ----
@@ -263,7 +263,7 @@ def accounts_routes(source: String) -> String
   check = [
     "",
     "  def ask_account(c: mvc.Context) -> http.Response?",
-    "    if current_user(c) then nil else c.redirect(AccountRoutes.login_path) end",
+    "    current_user(c) ? nil : c.redirect(AccountRoutes.login_path)",
     "  end",
   ]
   [lines.take(at), added, lines.take(ending).drop(at), check, lines.drop(ending)].flatten.join("\n")

@@ -39,7 +39,7 @@ def ranking(list: [T], &block: T -> Comparable) -> [T]
 end
 
 def biggest(a: Comparable, b: Comparable) -> Comparable
-  if a > b then a else b end
+  a > b ? a : b
 end
 
 puts "#{ranking(people, &.age).map(&.name)} #{biggest(1.5, 0.5)} #{biggest("a", "b")}"

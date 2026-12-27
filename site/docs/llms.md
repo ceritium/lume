@@ -6,7 +6,8 @@ Lume is not Ruby. What works in Ruby and does not here, or is different:
 
 - Parameters always have a type, and so does a result: `def total(orders: [Order]) -> Float`. The types of variables are inferred.
 - There are no classes, modules, symbols or `method_missing`. `struct` has fields and methods, and `enum` has variants.
-- There is no `? :`, `**`, `<=>`, `++`, `for`, `until`, `ensure`, `'text'` nor regular expressions. For what Ruby has with another name, as `length` or `start_with?`, the error of the compiler says how it is here.
+- An `if` has no `then`. In one line it is `x ? a : b`, with a space before the `?`, or `a if x`.
+- There is no `**`, `<=>`, `++`, `for`, `until`, `ensure`, `'text'` nor regular expressions. For what Ruby has with another name, as `length` or `start_with?`, the error of the compiler says how it is here.
 - An error is a text: `raise "no stock"`, and `rescue => e` gives that text.
 - Values are copied. After `b = a`, changing `b` does not change `a`.
 - Parameters are read-only. Only methods that end in `!` change `self`, and they write `self.name = value`.

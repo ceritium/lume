@@ -212,7 +212,7 @@ impl Writer<'_> {
                         if f.key == OTHER { other = quoted(t) } else { one = Some(quoted(t)) }
                     }
                     found.retain(|h| *h != "count");
-                    (found, one.map_or(other.clone(), |one| format!("if count == 1 then {one} else {other} end")))
+                    (found, one.map_or(other.clone(), |one| format!("count == 1 ? {one} : {other}")))
                 }
             };
             found.sort();

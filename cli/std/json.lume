@@ -20,7 +20,7 @@ enum Value
 
   def at(index: Int) -> Value
     case self
-    when List(items) then if index >= -items.size && index < items.size then items[index] else Value.Null end
+    when List(items) then index >= -items.size && index < items.size ? items[index] : Value.Null
     else Value.Null
     end
   end

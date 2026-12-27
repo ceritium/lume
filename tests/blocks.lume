@@ -72,7 +72,7 @@ s = Stack.new([4, 5])
 puts s.with_top(1) { |t| t * 2 }
 puts s.with_self { |me| me.items.size }
 maybe: Int? = 3
-twice { maybe = if maybe then nil else 4 end }
+twice { maybe = maybe ? nil : 4 }
 puts maybe
 words = ["a"]
 twice { twice { words.push!(words[-1] + "b") } }
@@ -171,7 +171,7 @@ def all(first: T, *rest: T) -> [T]
 end
 
 def depth(x: T, n: Int) -> String
-  if n == 0 then "#{x}" else depth(x, n - 1) end
+  n == 0 ? "#{x}" : depth(x, n - 1)
 end
 
 def nothing(&block: -> T) -> T

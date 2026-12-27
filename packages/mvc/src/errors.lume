@@ -12,7 +12,7 @@ struct Wrong
   end
 
   def words(words: (web.Problem -> String)) -> String?
-    if text then text elsif problem then words.call(problem) else nil end
+    text ? text : problem ? words.call(problem) : nil
   end
 end
 

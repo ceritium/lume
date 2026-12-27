@@ -102,7 +102,7 @@ while i < 60_000
   key = "k#{i % 20}"
   list = seen[key] || []
   list.push!("v#{i}") if list.size < 3
-  seen[key] = if i % 5 == 0 then ["first #{i}"] else list end
+  seen[key] = i % 5 == 0 ? ["first #{i}"] : list
   seen.delete!("k#{i % 7}") if i % 11 == 0
   last = seen if i % 1000 == 0
   i += 1

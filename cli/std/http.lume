@@ -21,7 +21,7 @@ struct Request
 
   # The body as it came.
   def bytes -> Bytes
-    if content.size > 0 then content else body.bytes end
+    content.size > 0 ? content : body.bytes
   end
 
   # The verb and the path as they go in a log, in one line.
@@ -82,7 +82,7 @@ struct Response
 
   # The body as it came.
   def bytes -> Bytes
-    if content.size > 0 then content else body.bytes end
+    content.size > 0 ? content : body.bytes
   end
 
   def ok? -> Bool
@@ -191,7 +191,7 @@ def compressed(req: Request, &block: -> Response) -> Response
   return response if response.file || response.content.size > 0 || response.headers["content-encoding"]
   return response if !kinds.any? { |k| type.starts_with?(k) } || response.body.bytes.size < 1000
   old = response.headers["vary"]
-  response.headers["vary"] = if old then "#{old}, accept-encoding" else "accept-encoding" end
+  response.headers["vary"] = old ? "#{old}, accept-encoding" : "accept-encoding"
   return response unless gzip?(req.headers["accept-encoding"] || "")
   response.content = Runtime.zlib_compress(response.body.bytes, "gzip")
   response.body = ""
@@ -301,7 +301,7 @@ end
 # is in seconds, for the whole request. A body of more than `max` bytes is an error.
 # `content` is for what is not text, instead of `body`.
 def request(verb: String, url: String, body: String = "", headers: {String => String} = {}, timeout: Float = 30.0, max: Int? = nil, content: Bytes = "".bytes) -> Response
-  sent = if content.size > 0 then content else body.bytes end
+  sent = content.size > 0 ? content : body.bytes
   received(Runtime.http_request(verb, url, sent, pairs(headers), timeout, "", "", max || -1))
 end
 
@@ -363,7 +363,7 @@ end
 # Its status, body and file, and then the names and values of its headers.
 def received(all: {[String], Bytes}) -> Response
   parts = all[0]
-  file = if parts[2].empty? then nil else parts[2] end
+  file = parts[2].empty? ? nil : parts[2]
   response = Response.new(parts[0].to_i || 0, {}, parts[1], file, [], all[1])
   i = 3
   while i < parts.size

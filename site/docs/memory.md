@@ -60,7 +60,7 @@ def prime?(n: Int) -> Bool
   true
 end
 
-found = (1..200_000).par_map { |n| if prime?(n) then 1 else 0 end }
+found = (1..200_000).par_map { |n| prime?(n) ? 1 : 0 }
 puts found.sum
 ```
 

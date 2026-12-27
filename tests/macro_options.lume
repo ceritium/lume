@@ -1,15 +1,15 @@
 # A macro with only a name, and options. What an option does not ask for is not there, so it
 # does not have to fit the type of the field.
 def blank?(value: T?) -> Bool
-  if value == nil then true else "#{value}".strip.empty? end
+  value == nil ? true : "#{value}".strip.empty?
 end
 
 interface Checked
   macro validates(field, presence, length, most, with, message, if: condition)
     def rules(&found: String, String -> Nil)
       return if given?(condition) && !condition
-      text = if given?(message) then message else "is wrong" end
-      yield :field, if given?(message) then message else "is missing" end if given?(presence) && blank?(field)
+      text = given?(message) ? message : "is wrong"
+      yield :field, given?(message) ? message : "is missing" if given?(presence) && blank?(field)
       if given?(length)
         yield :field, "has #{field.size} of #{length}" if !length.include?(field.size)
       end
@@ -48,7 +48,7 @@ struct Post
   validates note, presence: true, if: !draft, message: "goes with what is published"
 
   def shouting -> String?
-    if title != "" && title == title.upcase then "shouts" else nil end
+    title != "" && title == title.upcase ? "shouts" : nil
   end
 end
 
@@ -81,7 +81,7 @@ macro counts(thing, by)
   thing_count: Int = 0
 
   def count!(times: Int)
-    self.thing_count += times * if given?(by) then by else 1 end
+    self.thing_count += times * (given?(by) ? by : 1)
   end
 end
 

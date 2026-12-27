@@ -22,7 +22,7 @@ ages["eva"] = ages["eva"] || 2
 puts names.take(2), names.drop(names.size - 1), names[0..1], names.map(&.upcase), ages["ana"] || 0, ages["bo"] == nil, ages
 puts !names.any? { |n| n == "z" }, names.sort_by { |n| n }, names.par_map { |n| n.size }
 puts x == 4, x % 2 == 0, x % 2 != 0, 2.0.pow(3.0), 9.sqrt, "#{3.14159.fixed(2)}", "7".rjust(3, "0")
-inside = if x < 1 then 1 elsif x > 3 then 3 else x end
+inside = x < 1 ? 1 : x > 3 ? 3 : x
 puts inside
 (1..2).each { |i| puts i }
 while !(x == 6)

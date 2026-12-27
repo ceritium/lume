@@ -46,7 +46,7 @@ end
 
 def inputs(record: Record) -> String
   row = record.to_row
-  Record.fields.map { |name, f| "#{name}:#{f.type}#{if f.optional then "?" else "" end}=#{row[name] || "-"}" }.join(" ")
+  Record.fields.map { |name, f| "#{name}:#{f.type}#{f.optional ? "?" : ""}=#{row[name] || "-"}" }.join(" ")
 end
 
 def copy(record: Record) -> Record

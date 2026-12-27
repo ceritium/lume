@@ -62,7 +62,7 @@ struct Time
 
   # 2026-12-23T10:30:00Z, or with +01:00 at the end.
   def iso -> String
-    format(if zone == "UTC" then "%FT%TZ" else "%FT%T%:z" end)
+    format(zone == "UTC" ? "%FT%TZ" : "%FT%T%:z")
   end
 
   # The same moment with the clocks of another place.
@@ -117,11 +117,11 @@ end
 # not say theirs, and for the result.
 def parse(text: String, format: String, zone: String = "UTC") -> Time?
   unix = Runtime.time_parse(text, format, zone)
-  if unix then Time.new(unix, zone) else nil end
+  unix ? Time.new(unix, zone) : nil
 end
 
 # 2026-12-23, 2026-12-23 10:30 or 2026-12-23T10:30:00.123+01:00
 def parse_iso(text: String, zone: String = "UTC") -> Time?
   unix = Runtime.time_parse_iso(text, zone)
-  if unix then Time.new(unix, zone) else nil end
+  unix ? Time.new(unix, zone) : nil
 end

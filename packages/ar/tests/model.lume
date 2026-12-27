@@ -141,7 +141,7 @@ end
 test "the rows of many at once" do
   posts = ["many a", "many b", "many c"].map { |t| Post.new(title: t).save }
   ["b1", "c1", "b2"].each do |t|
-    Comment.new(text: t, post_id: posts[if t[0...1] == "b" then 1 else 2 end].id).save
+    Comment.new(text: t, post_id: posts[t[0...1] == "b" ? 1 : 2].id).save
   end
   found = Post.comments_of(posts)
   assert posts.map { |p| (found[p.id] || []).map(&.text) } == [[], ["b1", "b2"], ["c1"]]
@@ -182,7 +182,7 @@ test "a failed query inside of a transaction is never lost in silence" do
     end
   end
   assert message.include?("transaction is aborted") == ar.database.postgres
-  assert Post.count == if message == "" then posts + 1 else posts end
+  assert Post.count == (message == "" ? posts + 1 : posts)
 end
 
 test "rows that cannot repeat, and orders" do

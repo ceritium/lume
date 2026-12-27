@@ -59,7 +59,7 @@ def decode_png(data: Bytes, max: Int) -> Image
   raise "this PNG is broken" unless h
   alphas.size.times { |i| palette[i] = palette[i] - 255 + alphas[i] if i < palette.size }
   # The color that is transparent, when there is no palette.
-  hidden = if h.kind == 0 && alphas.size >= 2 || h.kind == 2 && alphas.size >= 6 then (0...alphas.size / 2).map { |i| alphas.big_endian(i * 2, 2) } else [-1] end
+  hidden = h.kind == 0 && alphas.size >= 2 || h.kind == 2 && alphas.size >= 6 ? (0...alphas.size / 2).map { |i| alphas.big_endian(i * 2, 2) } : [-1]
   most = (h.width * h.samples * h.depth / 8 + 16) * (h.height + 8) * 2
   raw = zlib.decompress(parts.join, max: most)
   return from_rows(h.width, h.height, rows(raw, 0, h.width, h.height, h, palette, hidden)) unless interlaced
@@ -108,14 +108,14 @@ def rows(raw: Bytes, from: Int, width: Int, height: Int, h: Head, palette: [Int]
     raise "this PNG is broken" if filter > 4
     now: [Int] = []
     size.times do |i|
-      a = if i < back then 0 else now[i - back] end
+      a = i < back ? 0 : now[i - back]
       b = above[i]
       add = case filter
       when 0 then 0
       when 1 then a
       when 2 then b
       when 3 then (a + b) / 2
-      else paeth(a, b, if i < back then 0 else above[i - back] end)
+      else paeth(a, b, i < back ? 0 : above[i - back])
       end
       now.push!((raw[start + 1 + i] + add).bit_and(255))
     end
@@ -167,12 +167,12 @@ def paeth(a: Int, b: Int, c: Int) -> Int
   to_a = (b - c).abs
   to_b = (a - c).abs
   to_c = (a + b - c - c).abs
-  if to_a <= to_b && to_a <= to_c then a elsif to_b <= to_c then b else c end
+  to_a <= to_b && to_a <= to_c ? a : to_b <= to_c ? b : c
 end
 
 def encode_png(image: Image) -> Bytes
   solid = image.opaque?
-  samples = if solid then 3 else 4 end
+  samples = solid ? 3 : 4
   size = image.width * samples
   above = (0...size).map { |_| 0 }
   lines = (0...image.height).map do |y|
@@ -190,23 +190,23 @@ def encode_png(image: Image) -> Bytes
     both = [4]
     cost = [0, 0, 0]
     size.times do |i|
-      a = if i < samples then 0 else now[i - samples] end
-      c = if i < samples then 0 else above[i - samples] end
+      a = i < samples ? 0 : now[i - samples]
+      c = i < samples ? 0 : above[i - samples]
       l = (now[i] - a).bit_and(255)
       u = (now[i] - above[i]).bit_and(255)
       p = (now[i] - paeth(a, above[i], c)).bit_and(255)
       left.push!(l)
       up.push!(u)
       both.push!(p)
-      cost[0] = cost[0] + (if l < 128 then l else 256 - l end)
-      cost[1] = cost[1] + (if u < 128 then u else 256 - u end)
-      cost[2] = cost[2] + (if p < 128 then p else 256 - p end)
+      cost[0] = cost[0] + (l < 128 ? l : 256 - l)
+      cost[1] = cost[1] + (u < 128 ? u : 256 - u)
+      cost[2] = cost[2] + (p < 128 ? p : 256 - p)
     end
-    best = if cost[1] <= cost[0] && cost[1] <= cost[2] then up elsif cost[0] <= cost[2] then left else both end
+    best = cost[1] <= cost[0] && cost[1] <= cost[2] ? up : cost[0] <= cost[2] ? left : both
     above = now
     best.to_bytes
   end
-  head = [image.width.big_endian(4), image.height.big_endian(4), [8, if solid then 2 else 6 end, 0, 0, 0].to_bytes].join
+  head = [image.width.big_endian(4), image.height.big_endian(4), [8, solid ? 2 : 6, 0, 0, 0].to_bytes].join
   [png_start, chunk("IHDR", head), chunk("IDAT", zlib.compress(lines.join)), chunk("IEND", "".bytes)].join
 end
 

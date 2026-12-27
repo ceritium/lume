@@ -124,7 +124,7 @@ rescue => e
   puts e
 end
 begin
-  puts (1..100).par_map { |i| risky(if i == 50 then 3 else 5 end) }.size
+  puts (1..100).par_map { |i| risky(i == 50 ? 3 : 5) }.size
 rescue => e
   puts e
 end

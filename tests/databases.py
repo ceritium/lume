@@ -52,7 +52,7 @@ def visit(db: sql.Db, id: Int) -> http.Response
     c.exec("insert into visits (id, name) values ($1, $2)", id, "visitor")
     c.exec("update total set n = n + 1")
     row = c.first("select n from total")
-    http.text(if row then row["n"] || "" else "" end)
+    http.text(row ? row["n"] || "" : "")
   }
 end
 http.serve(0) { |req| visit(db, (req.path[1..-1]).to_i || 0) }

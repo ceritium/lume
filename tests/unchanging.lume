@@ -31,7 +31,7 @@ struct Post
   end
 
   def self.first(id: Int) -> Post?
-    if id > 0 then Post.new(id) else nil end
+    id > 0 ? Post.new(id) : nil
   end
 end
 

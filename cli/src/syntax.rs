@@ -1685,7 +1685,21 @@ impl Parser {
         Ok(left)
     }
     pub fn expr(&mut self) -> Res<Expr> {
-        self.deeper(|p| p.binary(0))
+        self.deeper(|p| {
+            let line = p.line();
+            let cond = p.binary(0)?;
+            if !p.op("?") {
+                return Ok(cond);
+            }
+            p.newlines();
+            let one = p.expr()?;
+            if !p.op(":") {
+                return p.unexpected("':' and the other value");
+            }
+            p.newlines();
+            let other = p.expr()?;
+            Ok(Expr { line, kind: Kind::If(Box::new(cond), vec![one], Some(vec![other])) })
+        })
     }
     fn binary(&mut self, level: usize) -> Res<Expr> {
         const LEVELS: &[&[&str]] = &[
@@ -1737,7 +1751,7 @@ impl Parser {
             return Ok(not(self.deeper(Self::unary)?));
         }
         if self.kw("spawn") {
-            return Ok(Expr { line, kind: Kind::Spawn(Box::new(self.deeper(Self::unary)?)) });
+            return Ok(Expr { line, kind: Kind::Spawn(Box::new(self.expr()?)) });
         }
         self.deeper(Self::postfix)
     }
@@ -1995,7 +2009,7 @@ impl Parser {
                 "if" | "unless" => {
                     self.next();
                     let cond = if w == "unless" { not(self.expr()?) } else { self.condition()? };
-                    self.kw("then");
+                    self.end_of_condition()?;
                     self.if_rest(line, cond)
                 }
                 "case" => {
@@ -2062,6 +2076,12 @@ impl Parser {
         let v = self.expr()?;
         Ok(Expr { line, kind: Kind::Assign(Box::new(e), Box::new(v)) })
     }
+    fn end_of_condition(&mut self) -> Res<()> {
+        if self.is_kw("then") {
+            return err(self.line(), "an if has no then: write x ? a : b, or a if x");
+        }
+        self.end_of_statement()
+    }
     fn if_rest(&mut self, line: u32, cond: Expr) -> Res<Expr> {
         let then = self.body(&["end", "else", "elsif"])?;
         let other = if self.kw("else") {
@@ -2072,7 +2092,7 @@ impl Parser {
             let line = self.line();
             self.next();
             let c = self.condition()?;
-            self.kw("then");
+            self.end_of_condition()?;
             Some(vec![self.deeper(|p| p.if_rest(line, c))?])
         } else {
             self.next();

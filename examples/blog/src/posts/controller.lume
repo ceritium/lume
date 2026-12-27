@@ -16,7 +16,7 @@ struct PostsController
   end
 
   def index -> http.Response
-    posts = if author? then Post.all(order: "id desc") else Post.public.to_a end
+    posts = author? ? Post.all(order: "id desc") : Post.public.to_a
     page(render("index", t: t, posts: posts, comments: Post.comments_of(posts), author: author?))
   end
 
@@ -30,7 +30,7 @@ struct PostsController
 
   def show(id: Int) -> http.Response
     post = readable(id)
-    if post then with_comments(post, form_for(Comment.new)) else not_found end
+    post ? with_comments(post, form_for(Comment.new)) : not_found
   end
 
   def edit(id: Int) -> http.Response
@@ -41,7 +41,7 @@ struct PostsController
 
   def update(id: Int) -> http.Response
     post = Post.find(id)
-    if post then save(post) else not_found end
+    post ? save(post) : not_found
   end
 
   def destroy(id: Int) -> http.Response

@@ -3,8 +3,8 @@ name: String? = nil
 tags: [String]? = nil
 i = 0
 while i < 1_000_000
-  name = if i % 2 == 0 then nil else "job #{i}" end
-  tags = if i % 3 == 0 then nil else ["tag #{i}"] end
+  name = i % 2 == 0 ? nil : "job #{i}"
+  tags = i % 3 == 0 ? nil : ["tag #{i}"]
   i += 1
 end
 puts "#{name} #{tags}"

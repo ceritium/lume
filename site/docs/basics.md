@@ -158,7 +158,7 @@ puts tag("a", "big", "red", href: "/", title: "Home")
 
 ## Conditions
 
-`if` and `case` are expressions: they have a value.
+`if` and `case` are expressions: they have a value. The `if` of one line is `x ? a : b`, or `a if x` when there is nothing else to do.
 
 ```lume
 def about(code: Int) -> String
@@ -171,7 +171,7 @@ end
 
 puts about(404)
 size = 12
-kind = if size > 10 then "large" else "small" end
+kind = size > 10 ? "large" : "small"
 puts kind
 puts "even" if size % 2 == 0
 ```

@@ -209,7 +209,7 @@ struct Ticket
   child: Bool
 
   def price -> Float
-    if child then 5.0 else 10.0 end
+    child ? 5.0 : 10.0
   end
 end
 

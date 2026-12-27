@@ -8,7 +8,7 @@ struct Page
   end
 
   def own -> Int
-    if self.text then self.text.size else 0 end
+    self.text ? self.text.size : 0
   end
 
   def once! -> Int
@@ -44,7 +44,7 @@ puts page.size, page.own, Page.new(nil).size
 
 while page.text
   puts page.text.size
-  page.text = if page.text.size > 3 then "abc" else nil end
+  page.text = page.text.size > 3 ? "abc" : nil
 end
 
 page.text = "back"
