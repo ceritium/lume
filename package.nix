@@ -3,7 +3,6 @@
   rustPlatform,
   makeWrapper,
   stdenv,
-  sqlite,
   libpq,
 }:
 let
@@ -37,15 +36,14 @@ rustPlatform.buildRustPackage {
   checkFlags = [ "--skip=time::tests::broken_files" ];
   nativeBuildInputs = [ makeWrapper ];
 
-  # Programs open them when they run, and nix has no common folder for libraries.
+  # Programs open it when they run, and nix has no common folder for libraries.
   postPatch = ''
     substituteInPlace runtime/src/sql.rs \
-      --replace-fail '[c"libsqlite3.so.0"' '[c"${lib.getLib sqlite}/lib/libsqlite3.${so}", c"libsqlite3.so.0"' \
       --replace-fail '[c"libpq.so.5"' '[c"${lib.getLib libpq}/lib/libpq.${so}", c"libpq.so.5"'
   '';
 
-  # Programs carry it inside, so that they do not need nix where they run.
-  preBuild = "unset AWS_LC_SYS_USE_SYSTEM";
+  # Programs carry them inside, so that they do not need nix where they run.
+  preBuild = "unset AWS_LC_SYS_USE_SYSTEM LIBSQLITE3_SYS_USE_PKG_CONFIG";
 
   # `lume build` links with cc.
   postInstall = ''

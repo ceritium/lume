@@ -89,6 +89,13 @@ def check(command, address):
 binary = f"{tmp}/server"
 subprocess.run([LUME, "build", SOURCE, "-o", binary], check=True)
 commands = [[LUME, "run", SOURCE], [binary]]
+# Only the programs that use it have SQLite inside.
+with open(f"{tmp}/none.lume", "w") as f:
+    f.write("puts 1\n")
+subprocess.run([LUME, "build", f"{tmp}/none.lume", "-o", f"{tmp}/none"], check=True)
+has = [b"SQLite format 3" in open(path, "rb").read() for path in (binary, f"{tmp}/none")]
+if has != [True, False]:
+    sys.exit(f"SQLite in a program with sql, and in one without it: {has}")
 try:
     for i, command in enumerate(commands):
         check(command, f"sqlite:{tmp}/{i}.db")
