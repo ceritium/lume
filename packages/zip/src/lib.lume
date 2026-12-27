@@ -76,6 +76,7 @@ end
 
 def safe?(name: String) -> Bool
   return false if name.starts_with?("/") || ["\\", ":", "\0"].any? { |c| name.include?(c) }
+
   !name.split("/").include?("..")
 end
 
@@ -123,6 +124,7 @@ def ending(data: Bytes) -> Int
   at = data.size - 22
   while at >= 0 && at >= data.size - 65557
     return at if data[at] == 80 && data.little_endian(at, 4) == 101010256
+
     at -= 1
   end
   raise broken

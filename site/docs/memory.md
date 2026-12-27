@@ -52,9 +52,11 @@ user 7
 ```lume
 def prime?(n: Int) -> Bool
   return false if n < 2
+
   i = 2
   while i * i <= n
     return false if n % i == 0
+
     i += 1
   end
   true

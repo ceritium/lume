@@ -29,6 +29,7 @@ interface Model
   macro validates(field, presence, length, range, inclusion, email, uniqueness, scope, with, message, if: condition)
     def rules(&found: Wrong -> Nil)
       return if given?(condition) && !condition
+
       if given?(presence)
         if Rule.missing?(field)
           yield Wrong.new(:field, web.Problem.Missing, message)
@@ -129,6 +130,7 @@ interface Model
     record = Model.table.build(**fields)
     wrong = record.problems
     return nil if !wrong.all.all?(&.taken?)
+
     saved = wrong.empty? ? Model.table.insert_new(record) : nil
     saved || Model.first(**fields)
   end
@@ -136,6 +138,7 @@ interface Model
   def self.create_or_find_by!(**fields: ar.Value) -> Model
     found = Model.create_or_find_by(**fields)
     return found if found
+
     Model.table.build(**fields).problems.check(Model.name)
     raise "#{Model.name}: a row with other values does not let this one be"
   end
@@ -143,6 +146,7 @@ interface Model
   # Without asking if it is valid. With an id of 0 it is a new row.
   def write -> Model
     return Model.table.insert(self) if id == 0
+
     raise "#{Model.table_name}: there is no row #{id}" if !Model.table.update(self)
     self
   end
@@ -151,6 +155,7 @@ end
 # Nil if the record is not valid, and if not what the block gives, which saves it.
 def if_valid(record: Model, &block: -> Model) -> Model?
   return nil if !record.valid?
+
   begin
     yield
   rescue => e

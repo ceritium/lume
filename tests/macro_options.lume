@@ -8,6 +8,7 @@ interface Checked
   macro validates(field, presence, length, most, with, message, if: condition)
     def rules(&found: String, String -> Nil)
       return if given?(condition) && !condition
+
       text = given?(message) ? message : "is wrong"
       yield :field, given?(message) ? message : "is missing" if given?(presence) && blank?(field)
       if given?(length)

@@ -56,6 +56,7 @@ interface Routes
   macro root(action: Rows)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
+
       here = matching(c, "GET #{Self.root_path}")
       yield(Rows.new(here).action) if here
     end
@@ -70,6 +71,7 @@ interface Routes
   macro get(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
+
       here = matching(c, "GET #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
@@ -82,6 +84,7 @@ interface Routes
   macro post(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
+
       here = matching(c, "POST #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
@@ -94,6 +97,7 @@ interface Routes
   macro patch(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
+
       here = matching(c, "PATCH #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
@@ -106,6 +110,7 @@ interface Routes
   macro delete(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
+
       here = matching(c, "DELETE #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
@@ -153,6 +158,7 @@ end
 # /admin/posts for posts under /admin, if it has no `path` of its own.
 def address(prefix: String, name: String, path: String) -> String
   return "#{prefix}/#{name}" if path.empty?
+
   # Any other would never match a request.
   raise "the path #{path} has to start with a /, and not end with it" if !path.starts_with?("/") || path.ends_with?("/")
   prefix + path
@@ -162,6 +168,7 @@ end
 def matching(c: Context, route: String) -> Context?
   r = c.router
   return nil if !r.match!(route)
+
   here = c
   here.params = r.params
   here

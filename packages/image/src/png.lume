@@ -63,6 +63,7 @@ def decode_png(data: Bytes, max: Int) -> Image
   most = (h.width * h.samples * h.depth / 8 + 16) * (h.height + 8) * 2
   raw = zlib.decompress(parts.join, max: most)
   return from_rows(h.width, h.height, rows(raw, 0, h.width, h.height, h, palette, hidden)) unless interlaced
+
   # Seven images, each with some of the pixels.
   steps = [{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}]
   from = 0
@@ -152,6 +153,7 @@ def pixel(row: [Int], x: Int, h: Head, palette: [Int], hidden: [Int]) -> Int
     return palette[s[0]]
   end
   return 0 if s == hidden
+
   top = 1.shift_left(h.depth) - 1
   v = s.map { |n| n * 255 / top }
   case h.kind

@@ -24,6 +24,7 @@ def routes(c: web.Context) -> http.Response
   r = c.router
   return c.html(render("views/notes", c: c, notes: Note.all)) if r.match!("GET /")
   return create(c) if r.match!("POST /notes")
+
   c.not_found
 end
 
@@ -31,6 +32,7 @@ def create(c: web.Context) -> http.Response
   form = c.form
   text = form.text!("text", max: 1000)
   return c.html(render("views/new", c: c, form: form), 422) if !form.ok?
+
   Note.new(text: text).save
   c.redirect("/", notice: "Saved")
 end

@@ -16,6 +16,7 @@ end
 
 def total(o: Order?) -> Float
   return 0.0 if !o
+
   o.total
 end
 

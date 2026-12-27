@@ -37,6 +37,7 @@ end
 
 def early(n: Int, &block: -> Nil) -> String
   return "early" if n > 1
+
   yield
   "late"
 end
@@ -106,6 +107,7 @@ def longest(n: Int, &block: Int -> String) -> String
     s = yield i
     best = s if s.size > best.size
     return best + "!" if best.size > 6
+
     i += 1
   end
   best

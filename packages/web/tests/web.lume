@@ -8,6 +8,7 @@ def routes(c: web.Context) -> http.Response
   return c.redirect("/", session: {}) if r.match!("POST /logout")
   return http.text("#{c.asset("a.css")} #{c.asset("/a b/ñ.css")}") if r.match!("GET /asset")
   return http.Response.new(200, {"Cache-Control" => "public"}, c.req.query.to_s, nil, []) if r.match!("GET /public")
+
   raise "broken" if r.match!("GET /broken")
   c.not_found
 end

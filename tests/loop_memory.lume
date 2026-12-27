@@ -45,6 +45,7 @@ def find(limit: Int) -> String
   while true
     s = "found #{i}"
     return s if i == limit
+
     i += 1
   end
   s

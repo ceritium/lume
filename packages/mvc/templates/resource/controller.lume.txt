@@ -24,12 +24,14 @@ HAS
   def show(id: Int) -> http.Response
     ROW = FIND
     return not_found if ROW == nil
+
     page(render("show", ROW: ROWVIEW), title: "TITLE")
   end
 
   def edit(id: Int) -> http.Response
     ROW = FIND
     return not_found if ROW == nil
+
     page(render("form", form: form_for(ROW)VIEW), title: "TITLE")
   end
 
@@ -41,6 +43,7 @@ HAS
   def destroy(id: Int) -> http.Response
     ROW = FIND
     return not_found if ROW == nil
+
     ROW.delete
     redirect(ALL, notice: "Deleted")
   end
@@ -54,6 +57,7 @@ HAS
     form = form_for(ROW, only: [NAMES])
     saved = form.save
     return page(render("form", form: formVIEW), title: "TITLE", status: 422) if saved == nil
+
     redirect(ONE(saved.id), notice: "Saved")
   end
 end

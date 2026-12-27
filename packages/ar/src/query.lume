@@ -68,6 +68,7 @@ end
 # An enum is in its column as JSON, and here its name is enough: where(cover: "Hard")
 def as_column(type: String, value: Value) -> Value
   return value if ["Int", "Float", "Bool", "String"].include?(type)
+
   json = ->(text: String) { ["\"", "[", "{"].any? { |start| text.starts_with?(start) } ? text : text.to_json }
   case value
   when Text(text) then Value.Text(json.call(text))
@@ -181,6 +182,7 @@ struct Query[Record]
   # All the conditions have to be true. Those of each call count their $1 from the start.
   def where(condition: String? = nil, *values: sql.Value, **fields: Value) -> Query[Record]
     return self if condition == nil && fields.empty?
+
     self.joined(table.condition(condition, values, fields))
   end
 

@@ -11,6 +11,7 @@ struct LanguageController
   def speak -> http.Response
     name = c.param("name")
     return not_found if !Texts.languages.include?(name)
+
     redirect(Site.posts_path, session: c.session.merge({"language" => name}))
   end
 end

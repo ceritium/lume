@@ -89,6 +89,7 @@ struct Table[Record]
     places = (1..names.size).map { |i| "$#{i}" }
     values = fields.map { |name, f| value_of(f.type, row[name]) }
     return db.first("insert into #{quoted(name)} default values returning *") if names.empty?
+
     db.first("insert into #{quoted(name)} (#{names.map { |c| quoted(c) }.join(", ")}) values (#{places.join(", ")})#{ending} returning *", *values)
   end
 
@@ -123,6 +124,7 @@ end
 # Lists and structs inside of a row are columns with JSON, except a time, which is a number.
 def value_of(type: String, text: String?) -> sql.Value
   return sql.Value.Null if text == nil
+
   case type
   when "Int", "time.Time" then sql.Value.Integer(text.to_i || 0)
   when "Float" then sql.Value.Real(text.to_f || 0.0)

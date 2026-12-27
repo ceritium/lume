@@ -4,6 +4,7 @@ struct Page
 
   def size -> Int
     return 0 if text == nil
+
     text.size
   end
 
@@ -55,6 +56,7 @@ end
 
 def shown(page: Page) -> String
   return "nothing" if page.text == nil
+
   page.text.upcase
 end
 

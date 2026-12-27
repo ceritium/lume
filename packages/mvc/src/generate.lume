@@ -118,6 +118,7 @@ end
 
 def plural(name: String) -> String
   return "#{name[0...-1]}ies" if name.ends_with?("y") && !["ay", "ey", "oy", "uy"].any? { |end_| name.ends_with?(end_) }
+
   ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } ? "#{name}es" : "#{name}s"
 end
 

@@ -110,6 +110,7 @@ struct Reader
   # What it declares inside of [ ] is ignored.
   def doctype!
     return if !self.until!(">").include?("[")
+
     while !self.rest.strip.starts_with?("]")
       self.until!(">")
     end

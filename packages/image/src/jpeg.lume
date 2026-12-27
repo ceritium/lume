@@ -278,6 +278,7 @@ struct Jpeg
   # A number of that many bits, where those that start with 0 are negative.
   def number!(size: Int) -> Int
     return 0 if size == 0
+
     v = bits!(size)
     v < 1.shift_left(size - 1) ? v - 1.shift_left(size) + 1 : v
   end
@@ -446,6 +447,7 @@ struct Jpeg
 
   def more!(p: Int, i: Int, bit: Int)
     return if bits!(1) == 0
+
     v = planes[p].get(i)
     self.planes[p].set!(i, v > 0 ? v + bit : v - bit) if v.abs.bit_and(bit) == 0
   end
@@ -568,6 +570,7 @@ end
 # How the camera was, from 1 to 8, in the data of Exif.
 def turn(body: Bytes) -> Int
   return 1 if body.size < 14
+
   tiff = body[6...body.size]
   big = tiff[0] == 77
   number = ->(at: Int, size: Int) do

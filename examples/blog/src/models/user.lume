@@ -58,6 +58,7 @@ end
 def current_user(c: mvc.Context) -> User?
   token = c.session["token"]
   return nil if token == nil
+
   session = Session.first("token = ? and expires > ?", crypto.sha256(token), time.now)
   session ? session.user : nil
 end

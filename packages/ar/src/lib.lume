@@ -90,6 +90,7 @@ interface Stored
   # `comments_of` of the posts. The ids without rows are not in the result.
   def self.grouped_by(key: String, ids: [Int]) -> {Int => [Stored]}
     return {} if ids.empty?
+
     Stored.where("#{quoted(key)} in (:ids)", ids: ids).group_by { |row| (row.to_row[key] || "").to_i || 0 }
   end
 
@@ -127,6 +128,7 @@ interface Model
   def save -> Model
     number = self.to_row["id"] || raise("#{Model.name} needs an id to be saved")
     return Model.table.insert(self) if number == "0"
+
     raise "#{Model.table_name}: there is no row #{number}" if !Model.table.update(self)
     self
   end
@@ -162,5 +164,6 @@ end
 
 def plural(name: String) -> String
   return "#{name[0...-1]}ies" if name.ends_with?("y") && !["ay", "ey", "oy", "uy"].any? { |end_| name.ends_with?(end_) }
+
   ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } ? "#{name}es" : "#{name}s"
 end
