@@ -50,7 +50,7 @@ def crc32(data: Bytes) -> Int
   crc = 0xffffffff
   data.size.times do |i|
     crc = crc.bit_xor(data[i])
-    8.times { |_| crc = if crc % 2 == 1 then crc.shift_right(1).bit_xor(0xedb88320) else crc.shift_right(1) end }
+    8.times { |_| crc = crc % 2 == 1 ? crc.shift_right(1).bit_xor(0xedb88320) : crc.shift_right(1) }
   end
   crc.bit_xor(0xffffffff)
 end

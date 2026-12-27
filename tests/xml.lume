@@ -21,7 +21,7 @@ puts channel.value("title")
 puts channel.value("link") == nil
 doc.all("item").each do |item|
   image = item.child("media:content")
-  puts [item.value("title") || "", if image then image.attributes["url"] || "" else "no image" end].to_json
+  puts [item.value("title") || "", image ? image.attributes["url"] || "" : "no image"].to_json
 end
 puts doc.all("title").size
 puts xml.parse("<a>1<b>2</b>3</a>")

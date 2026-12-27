@@ -123,7 +123,7 @@ try("port") { net.open("localhost", 70_000) { |c| "" } }
 c = net.connect("localhost", plain)
 c.close
 try("closed") { ask(c, "echo x") }
-puts (1..60).par_map { |i| net.open("localhost", if i % 2 == 0 then plain else secure end, tls: i % 2 == 1) { |c| ask(c, "echo #{i}") } }.join(" ").split(" ").size
+puts (1..60).par_map { |i| net.open("localhost", i % 2 == 0 ? plain : secure, tls: i % 2 == 1) { |c| ask(c, "echo #{i}") } }.join(" ").split(" ").size
 ''')
 WANT = '''plain: oneñ two
 tls: one

@@ -28,12 +28,12 @@ end
 
 def array_max(list: [Comparable]) -> Comparable?
   return nil if list.empty?
-  list.reduce(list[0]) { |best, x| if x > best then x else best end }
+  list.reduce(list[0]) { |best, x| x > best ? x : best }
 end
 
 def array_min(list: [Comparable]) -> Comparable?
   return nil if list.empty?
-  list.reduce(list[0]) { |best, x| if x < best then x else best end }
+  list.reduce(list[0]) { |best, x| x < best ? x : best }
 end
 
 # The first one, if many have the same.
@@ -149,7 +149,7 @@ end
 
 # As many pairs as the shorter one has.
 def array_zip(list: [T], other: [U]) -> [{T, U}]
-  size = if list.size < other.size then list.size else other.size end
+  size = list.size < other.size ? list.size : other.size
   (0...size).map { |i| {list[i], other[i]} }
 end
 
@@ -182,5 +182,5 @@ def string_ljust(text: String, size: Int, with: String = " ") -> String
 end
 
 def missing(text: String, size: Int) -> Int
-  if size > text.size then size - text.size else 0 end
+  size > text.size ? size - text.size : 0
 end

@@ -22,12 +22,12 @@ struct Post
 
   validates title, presence: true, length: 1..20, with: shouting
   validates tags, presence: true, if: kind == "photo"
-  validates kind, with: if kind == "none" then "is not this" else nil end, message: "say which"
+  validates kind, with: kind == "none" ? "is not this" : nil, message: "say which"
   validates stars, range: 0..5
   validates kind, inclusion: ["text", "photo"]
 
   def shouting -> String?
-    if title == title.upcase then "cannot shout" else nil end
+    title == title.upcase ? "cannot shout" : nil
   end
 end
 
@@ -55,7 +55,7 @@ struct Note
   #=> post_id: Int = 0
   #=> def post -> Post?
 
-  validates post_id, with: if post == nil then "is not there" else nil end
+  validates post_id, with: post == nil ? "is not there" : nil
   validates open, inclusion: [true]
 
   def validate -> mvc.Errors
@@ -285,7 +285,7 @@ end
 test "the rows of many at once" do
   posts = ["a", "b", "c"].map { |t| Post.new(title: t).write }
   ["b1", "c1", "b2"].each do |t|
-    Comment.new(text: t, post_id: posts[if t[0...1] == "b" then 1 else 2 end].id).write
+    Comment.new(text: t, post_id: posts[t[0...1] == "b" ? 1 : 2].id).write
   end
   found = Post.comments_of(posts)
   assert posts.map { |p| (found[p.id] || []).map(&.text) } == [[], ["b1", "b2"], ["c1"]]

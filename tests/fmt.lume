@@ -119,3 +119,9 @@ puts !ok
 puts Point.origin
 puts Point.new(1).sum
 puts json.parse("[1, 2]")
+puts r.size > 2 ? 1 : [2, 3].size
+puts [a > 0 ? a : 2, -1].map { |x| x > 0 ? "up" : x == 0 ? "same" : "down" }
+size = a > 1 ?
+  1 :
+  2
+puts size

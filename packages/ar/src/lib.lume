@@ -155,11 +155,11 @@ end
 # BlogPost as blog_post
 def snake(name: String) -> String
   words = ""
-  name.chars.each { |c| words += if c != c.downcase && words != "" then "_#{c.downcase}" else c.downcase end }
+  name.chars.each { |c| words += c != c.downcase && words != "" ? "_#{c.downcase}" : c.downcase }
   words
 end
 
 def plural(name: String) -> String
   return "#{name[0...-1]}ies" if name.ends_with?("y") && !["ay", "ey", "oy", "uy"].any? { |end_| name.ends_with?(end_) }
-  if ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } then "#{name}es" else "#{name}s" end
+  ["s", "x", "z", "ch", "sh"].any? { |end_| name.ends_with?(end_) } ? "#{name}es" : "#{name}s"
 end

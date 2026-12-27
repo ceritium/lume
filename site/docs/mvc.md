@@ -114,7 +114,7 @@ The last two need a `unique` in the table, so that two at once do not make two r
 validates title, with: shouting
 
 def shouting -> String?
-  if title == title.upcase then "cannot shout" else nil end
+  title == title.upcase ? "cannot shout" : nil
 end
 ```
 
@@ -158,7 +158,7 @@ struct AdminRoutes
   resources posts: AdminPostsController
 
   def ask_account(c: mvc.Context) -> http.Response?
-    if current_user(c) then nil else c.redirect(AccountRoutes.login_path) end
+    current_user(c) ? nil : c.redirect(AccountRoutes.login_path)
   end
 end
 ```

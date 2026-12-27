@@ -194,7 +194,7 @@ struct Jpeg
       d = body[7 + i * 3] % 16
       wide = ((width * a + across - 1) / across + 7) / 8
       high = ((height * d + down - 1) / down + 7) / 8
-      kept = if progressive then lines * d else d end
+      kept = progressive ? lines * d : d
       zeros = (0...groups * a * kept * 16).map { |_| 0 }
       # Without its scan, a color is in the middle.
       middle = (0...groups * a * lines * d * 8).map { |_| -9187201950435737472 }
@@ -245,7 +245,7 @@ struct Jpeg
 
   def fill!
     while count <= 48
-      b = if at < source.size then source[at] else 255 end
+      b = at < source.size ? source[at] : 255
       if b == 255
         # A 255 has a 0 after it, or it is the end of this part. Then there are only zeros.
         if at + 1 < source.size && source[at + 1] == 0
@@ -279,13 +279,13 @@ struct Jpeg
   def number!(size: Int) -> Int
     return 0 if size == 0
     v = bits!(size)
-    if v < 1.shift_left(size - 1) then v - 1.shift_left(size) + 1 else v end
+    v < 1.shift_left(size - 1) ? v - 1.shift_left(size) + 1 : v
   end
 
   # ---- blocks ----
 
   def scan!(body: Bytes)
-    many = if body.size > 0 then body[0] else 0 end
+    many = body.size > 0 ? body[0] : 0
     raise "this JPEG is broken" if many < 1 || many > planes.size || body.size < 4 + many * 2
     used: [Int] = []
     many.times do |i|
@@ -415,7 +415,7 @@ struct Jpeg
         zeros = s / 16
         value = 0
         if s % 16 > 0
-          value = if bits!(1) == 1 then bit else -bit end
+          value = bits!(1) == 1 ? bit : -bit
         elsif zeros < 15
           self.skip = 1.shift_left(zeros) + bits!(zeros)
           break
@@ -447,7 +447,7 @@ struct Jpeg
   def more!(p: Int, i: Int, bit: Int)
     return if bits!(1) == 0
     v = planes[p].get(i)
-    self.planes[p].set!(i, if v > 0 then v + bit else v - bit end) if v.abs.bit_and(bit) == 0
+    self.planes[p].set!(i, v > 0 ? v + bit : v - bit) if v.abs.bit_and(bit) == 0
   end
 end
 
@@ -467,7 +467,7 @@ def wave(s0: Int, s1: Int, s2: Int, s3: Int, s4: Int, s5: Int, s6: Int, s7: Int,
 end
 
 def clamp(n: Int) -> Int
-  if n < 0 then 0 elsif n > 255 then 255 else n end
+  n < 0 ? 0 : n > 255 ? 255 : n
 end
 
 # What a JPEG keeps, which is much less than its pixels: they are made when a row is needed.
@@ -488,7 +488,7 @@ struct Photo
 
   # The part of a row that goes between two pixels.
   def row(y: Int, from: Int, to: Int) -> Bytes
-    lines = planes.map { |p| line(p, if upside then height - 1 - y else y end, from, to) }
+    lines = planes.map { |p| line(p, upside ? height - 1 - y : y, from, to) }
     out: [Int] = []
     (to - from).times do |x|
       a = lines[0][x]
@@ -533,8 +533,8 @@ struct Photo
   # The samples of a plane for each of those pixels.
   def line(p: Plane, y: Int, from: Int, to: Int) -> [Int]
     out: [Int] = []
-    first = if mirror then width - 1 - from else from end
-    step = if mirror then -1 else 1 end
+    first = mirror ? width - 1 - from : from
+    step = mirror ? -1 : 1
     if turned
       column = y * p.across / across
       (to - from).times { |i| out.push!(p.sample(column, (first + i * step) * p.down / down)) }
@@ -558,8 +558,8 @@ def decode_jpeg(data: Bytes, max: Int) -> Image
   yellow = j.planes.size == 3 && !plain || j.planes.size == 4 && j.adobe == 2
   o = j.orientation
   turned = o >= 5 && o <= 8
-  width = if turned then j.height else j.width end
-  height = if turned then j.width else j.height end
+  width = turned ? j.height : j.width
+  height = turned ? j.width : j.height
   mirror = [2, 3, 6, 7].include?(o)
   upside = [3, 4, 7, 8].include?(o)
   Image.new(width, height, Source.Jpeg(Photo.new(width, height, j.across, j.down, j.planes, yellow, j.adobe < 0, turned, mirror, upside)))
@@ -572,7 +572,7 @@ def turn(body: Bytes) -> Int
   big = tiff[0] == 77
   number = ->(at: Int, size: Int) do
     next 0 if at < 0 || at + size > tiff.size
-    if big then tiff.big_endian(at, size) else tiff.little_endian(at, size) end
+    big ? tiff.big_endian(at, size) : tiff.little_endian(at, size)
   end
   start = number.call(4, 4)
   number.call(start, 2).times do |i|
@@ -638,7 +638,7 @@ end
 
 # The tables that the standard gives as an example, which everybody uses.
 def dc_codes(color: Bool) -> Codes
-  counts = if color then [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0] else [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0] end
+  counts = color ? [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0] : [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
   make_codes(counts, (0..11).to_a)
 end
 
@@ -653,7 +653,7 @@ end
 
 def from_hex(text: String) -> [Int]
   bytes = text.replace(" ", "").from_hex
-  if bytes then bytes.to_a else [] end
+  bytes ? bytes.to_a : []
 end
 
 def quality_table(color: Bool, quality: Int) -> [Int]
@@ -668,10 +668,10 @@ def quality_table(color: Bool, quality: Int) -> [Int]
       18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
     ]
   end
-  scale = if quality < 50 then 5000 / quality else 200 - quality * 2 end
+  scale = quality < 50 ? 5000 / quality : 200 - quality * 2
   base.map do |n|
     v = (n * scale + 50) / 100
-    if v < 1 then 1 elsif v > 255 then 255 else v end
+    v < 1 ? 1 : v > 255 ? 255 : v
   end
 end
 
@@ -771,7 +771,7 @@ def bit_size(n: Int) -> Int
 end
 
 def low_bits(n: Int, size: Int) -> Int
-  if n < 0 then n + 1.shift_left(size) - 1 else n end
+  n < 0 ? n + 1.shift_left(size) - 1 : n
 end
 
 def encode_jpeg(image: Image, quality: Int) -> Bytes
@@ -784,12 +784,12 @@ def encode_jpeg(image: Image, quality: Int) -> Bytes
   by = quants.map { |q| divisors(q) }
   # Eyes see less detail in the color, so it has a quarter of the samples.
   half = quality < 90
-  step = if half then 16 else 8 end
+  step = half ? 16 : 8
   w = Writer.new
   last = [0, 0, 0]
   y = 0
   while y < image.height
-    lines = (0...step).map { |i| image.row(if y + i < image.height then y + i else image.height - 1 end) }
+    lines = (0...step).map { |i| image.row(y + i < image.height ? y + i : image.height - 1) }
     x = 0
     while x < image.width
       # Light, and the two differences of color.
@@ -802,8 +802,8 @@ def encode_jpeg(image: Image, quality: Int) -> Bytes
           last[0] = done[1]
         end
       end
-      (if half then 1 else 0 end..2).each do |i|
-        kind = if i == 0 then 0 else 1 end
+      ((half ? 1 : 0)..2).each do |i|
+        kind = i == 0 ? 0 : 1
         block = group[i]
         if half
           block = (0...64).map do |k|
@@ -821,7 +821,7 @@ def encode_jpeg(image: Image, quality: Int) -> Bytes
   end
   w.bits!(127, 7)
   w.pack!
-  factors = if half then 0x22 else 0x11 end
+  factors = half ? 0x22 : 0x11
   frame = [8.big_endian(1), image.height.big_endian(2), image.width.big_endian(2), [3, 1, factors, 0, 2, 0x11, 1, 3, 0x11, 1].to_bytes].join
   tables = [{0x00, dcs[0]}, {0x10, acs[0]}, {0x01, dcs[1]}, {0x11, acs[1]}].map { |id, c| ([id] + c.counts + c.symbols).to_bytes }.join
   [
@@ -847,7 +847,7 @@ def colors(lines: [Bytes], width: Int, x: Int) -> [[Float]]
   red: [Float] = []
   lines.each do |line|
     lines.size.times do |column|
-      i = (if x + column < width then x + column else width - 1 end) * 4
+      i = (x + column < width ? x + column : width - 1) * 4
       r = line[i].to_f
       g = line[i + 1].to_f
       b = line[i + 2].to_f

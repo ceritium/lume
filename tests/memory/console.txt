@@ -1,6 +1,6 @@
 kept = ["one"]
 def deep(text: String, left: Int) -> String
-  if left == 0 then text else deep(text + "b", left - 1) + "c" end
+  left == 0 ? text : deep(text + "b", left - 1) + "c"
 end
 deep("a", 18_000).size
 kept.push!("tw" + "o")

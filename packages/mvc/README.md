@@ -150,7 +150,7 @@ Post.create!(title: "Another")
 validates title, with: shouting
 
 def shouting -> String?
-  if title == title.upcase then "cannot shout" else nil end
+  title == title.upcase ? "cannot shout" : nil
 end
 ```
 
@@ -359,7 +359,7 @@ struct AdminRoutes
   resources users: AdminUsersController
 
   def ask_account(c: mvc.Context) -> http.Response?
-    if current_user(c) then nil else c.redirect(AccountRoutes.login_path) end
+    current_user(c) ? nil : c.redirect(AccountRoutes.login_path)
   end
 end
 ```

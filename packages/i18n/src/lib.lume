@@ -20,7 +20,7 @@ def accepted(header: String) -> [String]
   wanted = header.downcase.split(",").take(20).map do |part|
     pieces = part.split(";").map(&.strip)
     weight = pieces.find { |p| p.starts_with?("q=") }
-    {name: pieces.first || "", weight: if weight then weight[2..-1].to_f || 0.0 else 1.0 end}
+    {name: pieces.first || "", weight: weight ? weight[2..-1].to_f || 0.0 : 1.0}
   end
   wanted.select { |w| w.weight > 0.0 && w.name != "" }.sort_by { |w| 0.0 - w.weight }.map(&.name)
 end

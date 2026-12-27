@@ -64,7 +64,7 @@ def none -> Page[Order]
 end
 
 def nothing(yes: Bool) -> Page[Float]?
-  if yes then Page.new([]) else nil end
+  yes ? Page.new([]) : nil
 end
 
 puts none
@@ -97,7 +97,7 @@ enum Result[T]
 end
 
 def half(n: Int) -> Result[Int]
-  if n % 2 == 0 then Result.Ok(n / 2) else Result.Failed("#{n} is odd") end
+  n % 2 == 0 ? Result.Ok(n / 2) : Result.Failed("#{n} is odd")
 end
 
 puts half(4)

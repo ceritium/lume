@@ -32,9 +32,9 @@ def enter(c: web.Context, new: Bool) -> http.Response
   name = form.text!("name", max: 60)
   password = form.password!("password")
   if form.ok?
-    user = if new then sign_up(name, password) else log_in(name, password) end
+    user = new ? sign_up(name, password) : log_in(name, password)
     return c.redirect("/", notice: "Hello, #{user.name}", session: {"user" => user.id.to_s}) if user
-    form.wrong!("name", if new then "is taken" else "or password are wrong" end)
+    form.wrong!("name", new ? "is taken" : "or password are wrong")
   end
   c.html(render("views/login", c: c, form: form), 422)
 end

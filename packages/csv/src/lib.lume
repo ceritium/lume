@@ -6,7 +6,7 @@ def rows(text: String, by: String = ",") -> [[String]]
   data = text.bytes
   mark = by.bytes[0]
   # Some programs start with a mark that says that this is UTF-8.
-  start = if data.starts_with?([0xef, 0xbb, 0xbf].to_bytes) then 3 else 0 end
+  start = data.starts_with?([0xef, 0xbb, 0xbf].to_bytes) ? 3 : 0
   out: [[String]] = []
   row: [String] = []
   i = start
@@ -86,7 +86,7 @@ end
 
 def write(rows: [[String]], by: String = ",") -> String
   check(by)
-  rows.map { |row| if row == [""] then "\"\"\r\n" else row.map { |f| field(f, by) }.join(by) + "\r\n" end }.join("")
+  rows.map { |row| row == [""] ? "\"\"\r\n" : row.map { |f| field(f, by) }.join(by) + "\r\n" }.join("")
 end
 
 def field(text: String, by: String) -> String
@@ -97,7 +97,7 @@ end
 # For rows that somebody will open in a spreadsheet, with fields that others wrote: a
 # spreadsheet runs what starts with these.
 def harmless(text: String) -> String
-  if ["=", "+", "-", "@", "\t", "\r"].any? { |c| text.starts_with?(c) } then "'#{text}" else text end
+  ["=", "+", "-", "@", "\t", "\r"].any? { |c| text.starts_with?(c) } ? "'#{text}" : text
 end
 
 def check(by: String)

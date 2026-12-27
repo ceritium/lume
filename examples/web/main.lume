@@ -31,7 +31,7 @@ def handle(req: http.Request, db: sql.Db, assets: http.Assets) -> http.Response
   when "GET /sign" then http.html(render("views/form", name: req.cookie("name") || ""))
   when "POST /sign" then sign(req, db)
   else
-    file = if req.verb == "GET" then assets.file(req.path) else nil end
+    file = req.verb == "GET" ? assets.file(req.path) : nil
     file || missing_page
   end
 end

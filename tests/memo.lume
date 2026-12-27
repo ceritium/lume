@@ -47,7 +47,7 @@ struct Cart
   end
 
   memo def initial -> String?
-    if name.empty? then nil else name[0..0] end
+    name.empty? ? nil : name[0..0]
   end
 
   memo def broken -> Int
@@ -68,7 +68,7 @@ struct Cart
 
   def greeting -> String
     # A memo method of itself is not nil after asking.
-    if first_name then "Hi #{first_name.upcase}" else "Hi" end
+    first_name ? "Hi #{first_name.upcase}" : "Hi"
   end
 end
 
@@ -178,7 +178,7 @@ puts size
 
 # In a task it asks again, and nothing is shared.
 if quiet.initial
-  sizes = [1, 2].par_map { |i| if quiet.initial then quiet.initial.size + i else 0 end }
+  sizes = [1, 2].par_map { |i| quiet.initial ? quiet.initial.size + i : 0 }
   puts sizes
 end
 puts [1].par_map { |i| quiet.summary }

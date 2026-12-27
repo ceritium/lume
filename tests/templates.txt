@@ -28,7 +28,7 @@ a\n<% end %>~2: this end ends nothing
 <p>\n<%= title %></p>~2: unknown name 'title'
 <p>\n\n<%= 1 + "a" %></p>~3: cannot use '+' with Int and String
 <% def a -> Int %>~1: def goes in a .lume file, not in a template
-<% if true then [1].each do |x| %>~1: each <% %> can open or end one thing: use several
+<% [1].each do |x| [2].each do |y| %>~1: each <% %> can open or end one thing: use several
 <%= [1].map do |x| %>a<% end %>~1: a <%= %> is one value: only render can have a block
 <p><% puts 1~1: this <% has no %>
 <%  %>~1: this tag is empty

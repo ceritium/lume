@@ -126,7 +126,7 @@ puts http.get(plain + "/photo").bytes == File.read_bytes("sent.bin")
 try("bad gzip") { http.get(plain + "/bad-gzip") }
 try("large gzip") { http.get(plain + "/gzip", max: 7999) }
 puts http.request("POST", plain + "/sum", content: File.read_bytes("sent.bin")).body
-puts (1..200).par_map { |i| http.get("#{if i % 2 == 0 then plain else secure end}/n", {"x-n" => i.to_s}).body.include?("x-n: #{i}\\r\\n") }.select { |ok| ok }.size
+puts (1..200).par_map { |i| http.get("#{i % 2 == 0 ? plain : secure}/n", {"x-n" => i.to_s}).body.include?("x-n: #{i}\\r\\n") }.select { |ok| ok }.size
 ''')
 WANT = '''GET /a%20b?q=%C3%B1 HTTP/1.1
 host: 127.0.0.1:PORT
@@ -263,7 +263,7 @@ puts show(url, "/close")
 puts show(url, "/a")
 puts show(url, "/extra")
 puts show(url, "/a")
-sizes = (1..200).par_map { |i| if http.put(url, "body #{i}").body.ends_with?(" body #{i}") then 1 else 0 end }
+sizes = (1..200).par_map { |i| http.put(url, "body #{i}").body.ends_with?(" body #{i}") ? 1 : 0 }
 puts sizes.sum
 ''')
 KEPT = "1,2,3\n4 x\n1 y\n1\n5\n1\n2\n1\n2\n1\n200\n"

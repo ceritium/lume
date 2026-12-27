@@ -112,7 +112,7 @@ const OTHER: &[(&str, &str, &str)] = &[
     ("{", "dig", "write h[key], which is nil if it is not there"),
     ("{", "fetch", "write h[key], which is nil if it is not there, or h[key] || other"),
     ("{", "none?", "write !x.any? { ... }"),
-    ("Int", "clamp", "write if x < low then low elsif x > high then high else x end"),
+    ("Int", "clamp", "write x < low ? low : x > high ? high : x"),
     ("Int", "even?", "write x % 2 == 0"),
     ("Int", "odd?", "write x % 2 != 0"),
     ("Int", "upto", "write (a..b).each { |i| ... }"),
@@ -247,8 +247,8 @@ pub fn syntax(toks: &[Token], at: usize, wanted: &str) -> Option<(u32, String)> 
         "a begin is only for errors"
     } else if wanted == "'when'" {
         "here a case only has when"
-    } else if op(here, "?") {
-        "write if x then a else b end"
+    } else if matches!(before.map(|i| &toks[i].tok), Some(Tok::Ident(n)) if n.ends_with('?')) && (at..toks.len()).take_while(|i| toks[*i].tok != Tok::Newline).any(|i| op(Some(i), ":")) {
+        "the ? of x ? a : b goes after a space"
     } else if op(here, "/") {
         REGEX
     } else if op(here, ",") && wanted == "']'" {

@@ -152,6 +152,9 @@ else puts "other"
 end
 ```
 
+An `if` also has a value. In one line it is `size > 10 ? "large" : "small"`, or
+`puts "even" if size % 2 == 0`.
+
 `100.times { |i| puts i }` repeats a block, and `5.times.map { |i| i * 2 }` starts
 from the same numbers, the range `0..4`.
 
@@ -262,7 +265,7 @@ Functions can take a block, which is also how to wrap requests:
 ```ruby
 def with_user(req: http.Request, db: sql.Db, &block: {String => String} -> http.Response) -> http.Response
   user = db.first("select * from users where token = $1", req.cookie("token"))
-  if user then yield user else http.redirect("/login") end
+  user ? yield(user) : http.redirect("/login")
 end
 http.serve(3000) do |req|
   http.logged(req) { with_user(req, db) { |user| home(user) } }
@@ -397,7 +400,7 @@ interface Priced
   def price -> Float
 end
 def dearest(list: [Priced]) -> Priced
-  list.reduce(list[0]) { |best, x| if x.price > best.price then x else best end }
+  list.reduce(list[0]) { |best, x| x.price > best.price ? x : best }
 end
 ```
 

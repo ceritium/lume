@@ -9,7 +9,7 @@ struct Rule
 
   # The text of `message`, if there is one and something is wrong.
   def self.instead(wrong: String?, message: String?) -> String?
-    if wrong then message || wrong else nil end
+    wrong ? message || wrong : nil
   end
 
   def self.none?(value: T?) -> Bool
@@ -17,23 +17,23 @@ struct Rule
   end
 
   def self.short?(text: String?, sizes: Range) -> Bool
-    if text then text.size < sizes.first else false end
+    text ? text.size < sizes.first : false
   end
 
   def self.long?(text: String?, sizes: Range) -> Bool
-    if text then text.size > sizes.last else false end
+    text ? text.size > sizes.last : false
   end
 
   def self.small?(number: Int?, range: Range) -> Bool
-    if number then number < range.first else false end
+    number ? number < range.first : false
   end
 
   def self.large?(number: Int?, range: Range) -> Bool
-    if number then number > range.last else false end
+    number ? number > range.last : false
   end
 
   def self.option?(value: T?, options: [T]) -> Bool
-    if value == nil then true else options.include?(value) end
+    value == nil ? true : options.include?(value)
   end
 
   # Whether it looks like one. Only a message that arrives can tell more.

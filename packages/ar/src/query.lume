@@ -18,7 +18,7 @@ def text_of(value: Value) -> String?
   when Null then nil
   when Integer(v) then v.to_s
   when Real(v) then v.to_s
-  when Truth(v) then if v then "1" else "0" end
+  when Truth(v) then v ? "1" : "0"
   when Text(v) then v
   when Integers(_), Texts(_) then raise "a list is for `where`: a new row needs one value for each column"
   end
@@ -38,11 +38,11 @@ struct Condition
     when Truth(v) then self.add!(sql.Value.Truth(v))
     when Text(v) then self.add!(sql.Value.Text(v))
     # Without any, null is equal to nothing.
-    when Integers(all) then if all.empty? then "null" else all.map(&.to_s).join(", ") end
+    when Integers(all) then all.empty? ? "null" : all.map(&.to_s).join(", ")
     when Texts(all)
       places: [String] = []
       all.each { |v| places.push!(self.add!(sql.Value.Text(v))) }
-      if places.empty? then "null" else places.join(", ") end
+      places.empty? ? "null" : places.join(", ")
     end
   end
 
@@ -64,7 +64,7 @@ end
 # An enum is in its column as JSON, and here its name is enough: where(cover: "Hard")
 def as_column(type: String, value: Value) -> Value
   return value if ["Int", "Float", "Bool", "String"].include?(type)
-  json = ->(text: String) { if ["\"", "[", "{"].any? { |start| text.starts_with?(start) } then text else text.to_json end }
+  json = ->(text: String) { ["\"", "[", "{"].any? { |start| text.starts_with?(start) } ? text : text.to_json }
   case value
   when Text(text) then Value.Text(json.call(text))
   when Texts(all) then Value.Texts(all.map { |text| json.call(text) })
@@ -82,7 +82,7 @@ def condition_of(record: String, columns: {String => String}, text: String?, val
       type = columns[name] || raise("#{record} has no field #{name}")
       parts.push!(out.column!(name, as_column(type, value)))
     end
-    out.text = if parts.empty? then "1 = 1" else parts.join(" and ") end
+    out.text = parts.empty? ? "1 = 1" : parts.join(" and ")
     return out
   end
   marks = marks(text)
@@ -107,7 +107,7 @@ def condition_of(record: String, columns: {String => String}, text: String?, val
     return out
   end
   raise "'#{text}' needs #{asked} values, and has #{values.size}" if asked != values.size
-  out.text = with_marks(text) { |mark, i| if mark == "?" then "$#{i}" else mark end }
+  out.text = with_marks(text) { |mark, i| mark == "?" ? "$#{i}" : mark }
   out
 end
 
@@ -121,7 +121,7 @@ def with_marks(text: String, &block: String, Int -> String) -> String
   out = ""
   pieces(text).each do |piece|
     asked += 1 if piece == "?"
-    out += if mark?(piece) then yield(piece, asked) else piece end
+    out += mark?(piece) ? yield(piece, asked) : piece
   end
   out
 end
@@ -140,7 +140,7 @@ def pieces(text: String) -> [String]
   while i < chars.size
     from = i
     c = chars[i]
-    after = if i + 1 < chars.size then chars[i + 1] else "" end
+    after = i + 1 < chars.size ? chars[i + 1] : ""
     i += 1
     if c == "'" || c == "\""
       while i < chars.size && chars[i] != c
@@ -183,7 +183,7 @@ struct Query[Record]
   def joined(more: Condition) -> Query[Record]
     out = self
     before = values.size
-    out.conditions.push!("(" + with_marks(more.text) { |mark, i| if mark.starts_with?("$") then "$#{(mark[1..-1].to_i || 0) + before}" else mark end } + ")")
+    out.conditions.push!("(" + with_marks(more.text) { |mark, i| mark.starts_with?("$") ? "$#{(mark[1..-1].to_i || 0) + before}" : mark } + ")")
     out.values = values + more.values
     out
   end
@@ -210,21 +210,21 @@ struct Query[Record]
   end
 
   def condition -> String
-    if conditions.empty? then "1 = 1" else conditions.join(" and ") end
+    conditions.empty? ? "1 = 1" : conditions.join(" and ")
   end
 
   def to_a -> [Record]
     # A struct that is not a model can be without an id.
-    by = ordering || if Record.fields.key?("id") then "id" else nil end
+    by = ordering || (Record.fields.key?("id") ? "id" : nil)
     top = most
-    tail = (if by then " order by #{by}" else "" end) + if top then " limit #{top}" else "" end
+    tail = (by ? " order by #{by}" : "") + (top ? " limit #{top}" : "")
     [Record].from_rows(table.db.query("select * from #{quoted(table.name)} where #{self.condition}#{tail}", *values))
   end
 
   # Like `count` and `find`, it can have more conditions: Comment.approved.first(post_id: 3)
   def first(condition: String? = nil, *values: sql.Value, **fields: Value) -> Record?
     top = most || 1
-    self.where(condition, *values, **fields).limit(if top < 1 then top else 1 end).to_a.first
+    self.where(condition, *values, **fields).limit(top < 1 ? top : 1).to_a.first
   end
 
   def find(id: Int) -> Record?
@@ -234,9 +234,9 @@ struct Query[Record]
   def count(condition: String? = nil, *values: sql.Value, **fields: Value) -> Int
     these = self.where(condition, *values, **fields)
     row = table.db.first("select count(*) as n from #{quoted(table.name)} where #{these.condition}", *these.values)
-    all = if row then (row["n"] || "0").to_i || 0 else 0 end
+    all = row ? (row["n"] || "0").to_i || 0 : 0
     top = most || all
-    if top < all then top else all end
+    top < all ? top : all
   end
 
   def empty? -> Bool
@@ -248,7 +248,7 @@ struct Query[Record]
     name = quoted(table.name)
     top = most
     # PostgreSQL has no limit in a delete.
-    rows = if top then "id in (select id from #{name} where #{self.condition} order by #{ordering || "id"} limit #{top})" else self.condition end
+    rows = top ? "id in (select id from #{name} where #{self.condition} order by #{ordering || "id"} limit #{top})" : self.condition
     table.db.exec("delete from #{name} where #{rows}", *values)
   end
 

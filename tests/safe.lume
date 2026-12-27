@@ -69,7 +69,7 @@ end
 last: String? = nil
 sizes = 0
 60_000.times do |i|
-  last = if i % 3 == 0 then nil else "last #{i}" end
+  last = i % 3 == 0 ? nil : "last #{i}"
   sizes += last&.upcase&.size || 0
   sizes += ["x #{i}", "y"].find { |s| s.size > 1 }&.reverse&.size || 0
 end

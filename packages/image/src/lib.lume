@@ -22,7 +22,7 @@ struct Image
   def part(y: Int, from: Int, to: Int) -> Bytes
     raise "this row is out of the image, which has #{width}x#{height}" if y < 0 || y >= height || from < 0 || to > width
     case source
-    when Rows(rows) then if to - from == width then rows[y] else rows[y][from * 4...to * 4] end
+    when Rows(rows) then to - from == width ? rows[y] : rows[y][from * 4...to * 4]
     when Jpeg(photo) then photo.row(y, from, to)
     end
   end
@@ -34,7 +34,7 @@ struct Image
 
   # Outside of the image there is nothing, which is transparent.
   def at(x: Int, y: Int) -> Int
-    if x >= 0 && y >= 0 && x < width && y < height then part(y, x, x + 1).big_endian(0, 4) else 0 end
+    x >= 0 && y >= 0 && x < width && y < height ? part(y, x, x + 1).big_endian(0, 4) : 0
   end
 
   # All of them, row by row.
@@ -237,7 +237,7 @@ def from_rows(width: Int, height: Int, rows: [Bytes]) -> Image
 end
 
 def at_least_1(n: Int) -> Int
-  if n < 1 then 1 else n end
+  n < 1 ? 1 : n
 end
 
 # How much light an eye sees in it.
@@ -281,8 +281,8 @@ def scale(image: Image, left: Int, top: Int, width: Int, height: Int, to: Int) -
       while i * 65536 < till
         start = i * 65536
         stop = start + 65536
-        part = (if stop < till then stop else till end) - (if start > from then start else from end)
-        p = (if i < width then i else width - 1 end) * 4
+        part = (stop < till ? stop : till) - (start > from ? start : from)
+        p = (i < width ? i : width - 1) * 4
         # What is transparent has no color to give.
         a = row[p + 3] * part
         red += row[p] * a
@@ -293,7 +293,7 @@ def scale(image: Image, left: Int, top: Int, width: Int, height: Int, to: Int) -
         i += 1
       end
       half = alpha / 2
-      by = if alpha == 0 then 1 else alpha end
+      by = alpha == 0 ? 1 : alpha
       out.push!((red + half) / by)
       out.push!((green + half) / by)
       out.push!((blue + half) / by)

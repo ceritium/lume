@@ -22,7 +22,7 @@ struct Db
 
   def first(text: String, *values: Value) -> {String => String}?
     rows = Runtime.sql_query(id, text, encode(values))
-    if rows.empty? then nil else rows[0] end
+    rows.empty? ? nil : rows[0]
   end
 
   # Returns how many rows changed.
@@ -46,14 +46,14 @@ struct Db
   # One inside of another only undoes what is its own.
   def transaction(&block: Db -> T) -> T
     outer = Runtime.sql_inside(id)
-    c = if outer == 0 then connection else Db.new(outer, postgres) end
+    c = outer == 0 ? connection : Db.new(outer, postgres)
     Runtime.sql_enter(id, c.id)
     begin
-      c.script(if outer != 0 then "savepoint lume" elsif postgres then "begin" else "begin immediate" end)
+      c.script(outer != 0 ? "savepoint lume" : postgres ? "begin" : "begin immediate")
       result = yield c
       # After a query that failed, PostgreSQL undoes everything at `commit` without an error, also
       # if the block rescued it. Then `select 1` fails, as `release` does.
-      c.script(if outer != 0 then "release lume" elsif postgres then "select 1; commit" else "commit" end)
+      c.script(outer != 0 ? "release lume" : postgres ? "select 1; commit" : "commit")
       Runtime.sql_leave
       c.release if outer == 0
       result
@@ -92,7 +92,7 @@ struct Db
       # For those of before, which only have this lock.
       c.script("lock table lume_migrations") if postgres
       row = c.first("select count(*) as n from lume_migrations")
-      done = if row then (row["n"] || "0").to_i || 0 else 0 end
+      done = row ? (row["n"] || "0").to_i || 0 : 0
       i = done
       while i < steps.size
         c.script(steps[i])
@@ -114,7 +114,7 @@ def encode(values: [Value]) -> [String]
     when Null then "n"
     when Integer(n) then "i#{n}"
     when Real(x) then "f#{x}"
-    when Truth(b) then if b then "b1" else "b0" end
+    when Truth(b) then b ? "b1" : "b0"
     when Text(s) then "s#{s}"
     end
   end
@@ -129,7 +129,7 @@ end
 def connect(address: String) -> Db
   db = shared(address)
   # Negative for PostgreSQL.
-  Runtime.sql_main(if db.postgres then -db.id else db.id end)
+  Runtime.sql_main(db.postgres ? -db.id : db.id)
   db
 end
 

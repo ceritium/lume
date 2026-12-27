@@ -59,7 +59,7 @@ puts "both" if a && b
 puts "either" if a || b
 while a
   puts a
-  a = if a < 3 then a + 1 else nil end
+  a = a < 3 ? a + 1 : nil
 end
 puts a
 
@@ -102,7 +102,7 @@ if m
   m[0] = 100
 end
 puts "#{m} #{other} #{taken}"
-puts size(m, if m then 1 else 0 end)
+puts size(m, m ? 1 : 0)
 puts size(m, (1..2).sum do |k|
   m = nil
   k
@@ -115,9 +115,9 @@ best: Order? = nil
 list: [String]? = nil
 i = 0
 while i < 60_000
-  last = if i % 3 == 0 then nil else "last #{i}" end
+  last = i % 3 == 0 ? nil : "last #{i}"
   best = Order.new(i, 1.0, ["tag #{i}"], last) if i % 1000 == 0
-  list = if i % 2 == 0 then nil else ["list #{i}"] end
+  list = i % 2 == 0 ? nil : ["list #{i}"]
   if best
     best.tag!("more") if best.tags.size < 3
   end
@@ -127,4 +127,4 @@ puts "#{last} #{best} #{list}"
 found: String? = nil
 (1..60_000).each { |k| found = ["x #{k}", "y #{k}"].find { |s| s != "x #{k}" } }
 puts found
-puts (1..4).par_map { |k| if k % 2 == 0 then "even #{k}" else nil end }
+puts (1..4).par_map { |k| k % 2 == 0 ? "even #{k}" : nil }

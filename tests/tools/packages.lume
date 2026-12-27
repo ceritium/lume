@@ -335,10 +335,10 @@ CODE
 write("right/src/lib.lume", <<~CODE)
   import left
   def two(b: left.Box) -> Int
-    left.one + if largest(b, left.Box.new(4)).larger(b) then 100 else b.n end
+    left.one + (largest(b, left.Box.new(4)).larger(b) ? 100 : b.n)
   end
   def largest(a: left.Sized, b: left.Sized) -> left.Sized
-    if a.larger(b) then a else b end
+    a.larger(b) ? a : b
   end
 CODE
 lume("new local", ".")

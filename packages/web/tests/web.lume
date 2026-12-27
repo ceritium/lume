@@ -42,7 +42,7 @@ test "cookies that this program did not write" do
   [good, good.replace("Ana", "Eva"), good + "x", "session=x", "session=", good.replace("session=", "notice="), app.cookie("session", {"user" => "Ana"}, -1).split(";")[0]].each do |cookie|
     req = app.request("GET", "/")
     req.headers["cookie"] = cookie
-    assert ask(app, req).body == if cookie == good then "Ana -" else "nobody -" end
+    assert ask(app, req).body == (cookie == good ? "Ana -" : "nobody -")
     assert ask(other, req).body == "nobody -"
   end
 end

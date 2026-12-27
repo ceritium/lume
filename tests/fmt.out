@@ -26,3 +26,6 @@ false
 Point(x: 0, y: 0)
 1
 List(items: [Int(value: 1), Int(value: 2)])
+1
+["up", "down"]
+2

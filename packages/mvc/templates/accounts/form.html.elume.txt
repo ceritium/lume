@@ -1,9 +1,9 @@
 <%# locals: (form: web.Form, new: Bool) %>
-<h1><%= if new then "New account" else "Log in" end %></h1>
+<h1><%= new ? "New account" : "Log in" %></h1>
 <form method="post">
   <p><label>Email <input type="email" name="email" autocomplete="email" value="<%= form.value("email") %>"></label> <span class="problem"><%= form.error("email") %></span></p>
-  <p><label>Password <input type="password" name="password" autocomplete="<%= if new then "new-password" else "current-password" end %>"></label> <span class="problem"><%= form.error("password") %></span></p>
-  <button><%= if new then "Create it" else "Log in" end %></button>
+  <p><label>Password <input type="password" name="password" autocomplete="<%= new ? "new-password" : "current-password" %>"></label> <span class="problem"><%= form.error("password") %></span></p>
+  <button><%= new ? "Create it" : "Log in" %></button>
 </form>
 <% if new %>
   <p><a href="<%= AccountRoutes.login_path %>">I have an account</a></p>

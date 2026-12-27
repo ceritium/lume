@@ -13,7 +13,7 @@ import http
 import web
 app = web.app(assets: http.embed("../public"))
 http.serve({port}) do |req|
-  app.handle(req) {{ |c| if req.path == "/in" then c.redirect("/", session: {{"user" => "ana"}}) else c.html("{text} #{{render("page")}} #{{c.session["user"] || "nobody"}}") end }}
+  app.handle(req) {{ |c| req.path == "/in" ? c.redirect("/", session: {{"user" => "ana"}}) : c.html("{text} #{{render("page")}} #{{c.session["user"] || "nobody"}}") }}
 end
 '''
 import socket

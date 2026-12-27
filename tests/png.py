@@ -46,7 +46,7 @@ import png
   numbers = File.read("#{name}.txt").split(" ").map { |n| n.to_i || 0 }
   png.write("#{name}.png", numbers[0], numbers[1..-1])
 end
-png.write("flat.png", 1080, (0...1080 * 1080).map { |i| if i % 1080 < 100 then png.rgb(255, 0, 0) else png.rgb(26, 26, 46) end })
+png.write("flat.png", 1080, (0...1080 * 1080).map { |i| i % 1080 < 100 ? png.rgb(255, 0, 0) : png.rgb(26, 26, 46) })
 [{0, [1]}, {2, [1, 2, 3]}, {2, []}, {1, [-1]}, {1, [16777216]}].each do |bad|
   begin
     png.write("bad.png", bad[0], bad[1])

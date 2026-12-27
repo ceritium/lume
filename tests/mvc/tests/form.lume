@@ -22,12 +22,12 @@ struct Book
 
   validates title, presence: true, length: 1..20
   validates pages, range: 1..5000
-  validates notes, with: if notes == "secret" then "cannot be a secret" else nil end
+  validates notes, with: notes == "secret" ? "cannot be a secret" : nil
 end
 
 ALL = "title notes pages price rating sold cover"
 
-ar.migrate(["create table books (id #{ar.id}, title text not null, notes text, pages bigint not null, price double precision not null, rating bigint, sold #{if ar.database.postgres then "boolean" else "integer" end} not null, cover text not null)"])
+ar.migrate(["create table books (id #{ar.id}, title text not null, notes text, pages bigint not null, price double precision not null, rating bigint, sold #{ar.database.postgres ? "boolean" : "integer"} not null, cover text not null)"])
 
 app = web.app
 

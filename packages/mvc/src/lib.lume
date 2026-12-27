@@ -129,7 +129,7 @@ interface Model
     record = Model.table.build(**fields)
     wrong = record.problems
     return nil if !wrong.all.all?(&.taken?)
-    saved = if wrong.empty? then Model.table.insert_new(record) else nil end
+    saved = wrong.empty? ? Model.table.insert_new(record) : nil
     saved || Model.first(**fields)
   end
 

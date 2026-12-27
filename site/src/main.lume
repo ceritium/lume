@@ -73,7 +73,7 @@ struct Site
   def doc(slug: String) -> http.Response
     at = (0...pages.size).find { |i| pages[i].slug == slug }
     return self.missing if at == nil
-    after = if at + 1 < pages.size then pages[at + 1] else nil end
+    after = at + 1 < pages.size ? pages[at + 1] : nil
     http.html(render("views/doc", page: pages[at], pages: pages, body: markdown.html(self.text(slug)), after: after))
   end
 
@@ -100,9 +100,9 @@ struct Site
     return self.play if r.match!("GET /play")
     return http.redirect("/docs/start") if r.match!("GET /docs")
     return self.doc(r.param("slug")) if r.match!("GET /docs/:slug")
-    plain = if req.verb == "GET" then self.plain.find { |f| f.path == req.path } else nil end
+    plain = req.verb == "GET" ? self.plain.find { |f| f.path == req.path } : nil
     return http.text(plain.text) if plain
-    file = if req.verb == "GET" then assets.file(req.path) else nil end
+    file = req.verb == "GET" ? assets.file(req.path) : nil
     file || self.missing
   end
 end

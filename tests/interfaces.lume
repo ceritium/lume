@@ -122,7 +122,7 @@ interface Sized
 end
 
 def longest(a: Sized, b: Sized) -> Sized
-  if a.size > b.size then a else b end
+  a.size > b.size ? a : b
 end
 
 puts longest("abc", "de")

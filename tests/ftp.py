@@ -121,7 +121,7 @@ with open("src/main.lume", "w") as f:
     f.write('''import ftp
 def show(e: ftp.Entry) -> String
   t = e.time
-  "#{e.name} #{e.folder?} #{e.size} #{if t then t.iso else "" end}"
+  "#{e.name} #{e.folder?} #{e.size} #{t ? t.iso : ""}"
 end
 def session(port: Int, insecure: Bool)
   all = (0...200_000).map { |i| i % 251 }.to_bytes

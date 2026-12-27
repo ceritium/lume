@@ -30,14 +30,14 @@ interface Routes
   # scope admin puts all of them under /admin, or under `path`.
   macro scope(name, path: at)
     def self.prefix -> String
-      address("", :name, if given?(at) then at else "" end)
+      address("", :name, given?(at) ? at : "")
     end
   end
 
   # mount admin: AdminRoutes
   macro mount(part: Part)
     def part(c: Context) -> http.Response?
-      if c.under?(Part.prefix) then Part.new.find(c) else nil end
+      c.under?(Part.prefix) ? Part.new.find(c) : nil
     end
 
     def routes(c: Context, &found: http.Response? -> Bool)
@@ -61,7 +61,7 @@ interface Routes
     end
 
     def self.root_path -> String
-      if Self.prefix.empty? then "/" else Self.prefix end
+      Self.prefix.empty? ? "/" : Self.prefix
     end
   end
 
@@ -70,48 +70,48 @@ interface Routes
   macro get(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
-      here = matching(c, "GET #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      here = matching(c, "GET #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
 
     def self.action_path(**parts: String) -> String
-      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+      fill_path(address(Self.prefix, :action, given?(at) ? at : ""), parts)
     end
   end
 
   macro post(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
-      here = matching(c, "POST #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      here = matching(c, "POST #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
 
     def self.action_path(**parts: String) -> String
-      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+      fill_path(address(Self.prefix, :action, given?(at) ? at : ""), parts)
     end
   end
 
   macro patch(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
-      here = matching(c, "PATCH #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      here = matching(c, "PATCH #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
 
     def self.action_path(**parts: String) -> String
-      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+      fill_path(address(Self.prefix, :action, given?(at) ? at : ""), parts)
     end
   end
 
   macro delete(action: Rows, path: at)
     def routes(c: Context, &found: http.Response? -> Bool)
       return if yield(nil)
-      here = matching(c, "DELETE #{address(Self.prefix, :action, if given?(at) then at else "" end)}")
+      here = matching(c, "DELETE #{address(Self.prefix, :action, given?(at) ? at : "")}")
       yield(Rows.new(here).action) if here
     end
 
     def self.action_path(**parts: String) -> String
-      fill_path(address(Self.prefix, :action, if given?(at) then at else "" end), parts)
+      fill_path(address(Self.prefix, :action, given?(at) ? at : ""), parts)
     end
   end
 
@@ -127,7 +127,7 @@ interface Routes
     end
 
     def self.rows_path(id: Int = 0) -> String
-      path(address(Self.prefix, :rows, if given?(at) then at else "" end), id)
+      path(address(Self.prefix, :rows, given?(at) ? at : ""), id)
     end
 
     def self.new_rows_path -> String
@@ -142,7 +142,7 @@ end
 
 # /posts for all of them, and /posts/3 for one.
 def path(rows: String, id: Int = 0) -> String
-  if id == 0 then rows else "#{rows}/#{id}" end
+  id == 0 ? rows : "#{rows}/#{id}"
 end
 
 # /posts/3 for /posts/3/comments
@@ -174,7 +174,7 @@ def fill_path(path: String, parts: {String => String}) -> String
     next part if !part.starts_with?(":") && !part.starts_with?("*")
     used += 1
     value = parts[part[1..-1]] || raise("the route #{path} needs #{part[1..-1]}")
-    if part.starts_with?("*") then value else value.url_encode.replace("+", "%20") end
+    part.starts_with?("*") ? value : value.url_encode.replace("+", "%20")
   end
   raise "the route #{path} does not have all of these: #{parts.keys.join(", ")}" if used != parts.size
   filled.join("/")

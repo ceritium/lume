@@ -28,7 +28,7 @@ struct Form[Model]
   # The record as it was saved, or nil if the form has errors or if another request has just taken
   # what cannot repeat.
   def save -> Model?
-    if self.ok? then record.save else nil end
+    self.ok? ? record.save : nil
   end
 
   # The HTML of a field with its label and its error: a number, a box to check or a text,
@@ -37,9 +37,9 @@ struct Form[Model]
     kind = self.type_of(name)
     return render("views/check", id: self.id(name), name: name, label: label, checked: self.value(name) != "", error: self.error(name)) if kind == "Bool"
     number = kind == "Int" || kind == "Float"
-    as_type = type || if number then "number" else "text" end
-    value = if as_type == "password" then "" else self.value(name) end
-    render("views/input", id: self.id(name), name: name, label: label, type: as_type, value: value, step: if kind == "Float" then "any" else nil end, error: self.error(name))
+    as_type = type || (number ? "number" : "text")
+    value = as_type == "password" ? "" : self.value(name)
+    render("views/input", id: self.id(name), name: name, label: label, type: as_type, value: value, step: kind == "Float" ? "any" : nil, error: self.error(name))
   end
 
   # A text of several lines.
@@ -56,7 +56,7 @@ struct Form[Model]
 
   # The hidden field that makes a PATCH of the form of a record that is already saved.
   def method_field -> String
-    if record.id == 0 then "" else hidden_verb("PATCH") end
+    record.id == 0 ? "" : hidden_verb("PATCH")
   end
 
   # As Rails: post_title
@@ -96,7 +96,11 @@ def fill(c: Context, record: Model, only: [String]) -> Form[Model]
     end
     row = filled.to_row
     text = written(field.type, field.optional, sent)
-    if text then row[name] = text else row.delete!(name) end
+    if text
+      row[name] = text
+    else
+      row.delete!(name)
+    end
     begin
       filled = Model.from_row(row)
     rescue
@@ -115,8 +119,8 @@ def missing(type: String, optional: Bool, sent: String) -> web.Problem?
   blank = sent.strip.empty?
   return nil if blank && optional
   return web.Problem.Missing if blank
-  valid = if type == "Int" then sent.to_i != nil else sent.to_f != nil end
-  if valid then nil else web.Problem.NotNumber end
+  valid = type == "Int" ? sent.to_i != nil : sent.to_f != nil
+  valid ? nil : web.Problem.NotNumber
 end
 
 # What a visitor sent, as a column. Nothing is nil where the field can be nil.
@@ -124,7 +128,7 @@ def written(type: String, optional: Bool, sent: String) -> String?
   return nil if optional && sent.strip.empty? && type != "Bool"
   case type
   when "Int", "Float" then sent.strip
-  when "Bool" then if sent.empty? then "0" else "1" end
+  when "Bool" then sent.empty? ? "0" : "1"
   when "String" then sent
   else sent.to_json
   end

@@ -36,7 +36,7 @@ struct Archive
   # The content of a file, or nothing if it is not there. If a zip has it twice, the last one.
   def read(name: String, max: Int = 100_000_000) -> Bytes?
     item = items.reverse.find { |i| i.name == name }
-    if item then content(item, max) else nil end
+    item ? content(item, max) : nil
   end
 
   def content(item: Item, max: Int = 100_000_000) -> Bytes
@@ -115,7 +115,7 @@ end
 # The letters of the first computers of IBM, which old programs use in the names.
 def old_text(raw: Bytes) -> String
   letters = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ".chars
-  raw.to_a.map { |b| if b < 128 then [b].to_bytes.text || "" else letters[b - 128] end }.join("")
+  raw.to_a.map { |b| b < 128 ? [b].to_bytes.text || "" : letters[b - 128] }.join("")
 end
 
 # The index is at the end, before a comment of up to 65535 bytes.
@@ -157,13 +157,13 @@ def write(entries: [Entry]) -> Bytes
     raise "this name is too long for a zip: #{e.name[0...80]}..." if name.size > 65535
     # 2048 says that the name is UTF-8.
     head = [
-      20.little_endian(2), 2048.little_endian(2), (if packs then 8 else 0 end).little_endian(2),
+      20.little_endian(2), 2048.little_endian(2), (packs ? 8 : 0).little_endian(2),
       clock.little_endian(2), date.little_endian(2), zlib.crc32(e.content).little_endian(4),
       small.size.little_endian(4), e.content.size.little_endian(4), name.size.little_endian(2), 0.little_endian(2),
     ].join
     local = [67324752.little_endian(4), head, name, small].join
     # Written in Unix, as a file that everybody can read or a folder.
-    mode = if e.name.ends_with?("/") then 16877 else 33188 end
+    mode = e.name.ends_with?("/") ? 16877 : 33188
     index.push!([33639248.little_endian(4), 788.little_endian(2), head, 0.little_endian(6), mode.shift_left(16).little_endian(4), at.little_endian(4), name].join)
     parts.push!(local)
     at += local.size

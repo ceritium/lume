@@ -126,7 +126,7 @@ def content(m: Message) -> String
   body = part("text/plain; charset=utf-8", "", m.text)
   if html
     page = part("text/html; charset=utf-8", "", html)
-    body = if m.text.empty? then page else several("alternative", [body, page]) end
+    body = m.text.empty? ? page : several("alternative", [body, page])
   end
   return body if m.attachments.empty?
   files = m.attachments.map do |a|
@@ -179,7 +179,7 @@ end
 
 # Letters that are not of ASCII travel in groups of up to 75 characters, which start with "=?".
 def words(text: String) -> String
-  simple = if plain?(one_line(text)) && !text.include?("=?") then fold(text) else nil end
+  simple = plain?(one_line(text)) && !text.include?("=?") ? fold(text) : nil
   return simple if simple
   groups: [String] = []
   now = ""
@@ -220,14 +220,14 @@ def mailbox(text: String) -> String
   return address(text) unless at
   name = text[0...at].replace("\"", "").replace("\\", "").strip
   return "<#{address(text)}>" if name.empty?
-  name = if plain?(name) then "\"#{name}\"" else words(name) end
+  name = plain?(name) ? "\"#{name}\"" : words(name)
   "#{name} <#{address(text)}>"
 end
 
 # Only the address: "ana@example.com".
 def address(text: String) -> String
   at = text.index("<")
-  found = if at && text.ends_with?(">") then text[at + 1...text.size - 1] else text.strip end
+  found = at && text.ends_with?(">") ? text[at + 1...text.size - 1] : text.strip
   bad = found.split("@").size != 2 || found.starts_with?("@") || found.ends_with?("@") || !plain?(found)
   bad = bad || [" ", "<", ">", ",", "\r", "\n", "\t"].any? { |c| found.include?(c) }
   raise "this is not an address: #{text}" if bad

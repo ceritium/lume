@@ -92,7 +92,7 @@ struct Document
         inner: [String] = []
         open: Fence? = nil
         while i < lines.size && (quote?(lines[i]) || goes_on?(inner, open, lines[i]))
-          inner.push!(if quote?(lines[i]) then unquote(lines[i]) else plain(lines[i]) end)
+          inner.push!(quote?(lines[i]) ? unquote(lines[i]) : plain(lines[i]))
           open = fence_after(open, inner[-1])
           i += 1
         end
@@ -188,7 +188,7 @@ struct Document
       while item.size > 1 && blank?(item[-1])
         item.pop!
       end
-      again = if i < lines.size && !rule?(lines[i]) then marker(lines[i]) else nil end
+      again = i < lines.size && !rule?(lines[i]) ? marker(lines[i]) : nil
       if again
         if again.kind == m.kind
           m = again
@@ -222,16 +222,16 @@ struct Document
     case block
     when Paragraph(text)
       inside = self.inline(text)
-      if blank?(inside) then "" else "<p>#{inside}</p>\n" end
+      blank?(inside) ? "" : "<p>#{inside}</p>\n"
     when Heading(level, text) then "<h#{level}>#{self.inline(text)}</h#{level}>\n"
     when Rule then "<hr>\n"
     when Code(text, language)
-      about = if language.empty? then "" else " class=\"language-#{escape(language)}\"" end
+      about = language.empty? ? "" : " class=\"language-#{escape(language)}\""
       "<pre><code#{about}>#{escape(text)}</code></pre>\n"
     when Quote(blocks) then "<blockquote>\n#{blocks.map { |b| self.show(b) }.join("")}</blockquote>\n"
     when List(first, items, tight)
-      name = if first == nil then "ul" else "ol" end
-      start = if (first || 1) == 1 then "" else " start=\"#{first || 1}\"" end
+      name = first == nil ? "ul" : "ol"
+      start = (first || 1) == 1 ? "" : " start=\"#{first || 1}\""
       "<#{name}#{start}>\n#{items.map { |i| self.item(i, tight) }.join("")}</#{name}>\n"
     when Table(sides, head, rows)
       body = rows.map { |r| self.row(r, sides, "td") }.join("")
@@ -245,15 +245,15 @@ struct Document
     blocks.each_with_index do |b, i|
       case b
       when Paragraph(text)
-        box = if i == 0 then checkbox(text) else "" end
-        inside = box + self.inline(if box.empty? then text else text[4..-1].strip end)
+        box = i == 0 ? checkbox(text) : ""
+        inside = box + self.inline(box.empty? ? text : text[4..-1].strip)
         if tight
           out = out + inside
           out = out + "\n" if i < blocks.size - 1
         else
-          out = "#{if i == 0 then "\n" else out end}<p>#{inside}</p>\n"
+          out = "#{i == 0 ? "\n" : out}<p>#{inside}</p>\n"
         end
-      else out = "#{if i == 0 then "\n" else out end}#{self.show(b)}"
+      else out = "#{i == 0 ? "\n" : out}#{self.show(b)}"
       end
     end
     "<li>#{out}</li>\n"
@@ -261,7 +261,7 @@ struct Document
 
   def row(cells: [String], sides: [String], name: String) -> String
     all = cells.map_with_index do |text, i|
-      side = if sides[i].empty? then "" else " style=\"text-align:#{sides[i]}\"" end
+      side = sides[i].empty? ? "" : " style=\"text-align:#{sides[i]}\""
       "<#{name}#{side}>#{self.inline(text)}</#{name}>\n"
     end
     "<tr>\n#{all.join("")}</tr>\n"
@@ -288,7 +288,7 @@ def indent(line: String, column: Int = 0) -> Int
   cs = line.chars
   i = 0
   while i < cs.size && (cs[i] == " " || cs[i] == "\t")
-    at = if cs[i] == " " then at + 1 else at + 4 - at % 4 end
+    at = cs[i] == " " ? at + 1 : at + 4 - at % 4
     i += 1
   end
   at - column
@@ -328,7 +328,7 @@ def heading(line: String) -> Int
   return 0 if !text.starts_with?("#")
   cs = text.chars
   n = run(cs, 0)
-  if n < 7 && (n == cs.size || blank?(cs[n])) then n else 0 end
+  n < 7 && (n == cs.size || blank?(cs[n])) ? n : 0
 end
 
 def heading_text(line: String) -> String
@@ -338,14 +338,14 @@ def heading_text(line: String) -> String
   while n > 0 && cs[n - 1] == "#"
     n -= 1
   end
-  if n == 0 || blank?(cs[n - 1]) then text[0...n].strip else text end
+  n == 0 || blank?(cs[n - 1]) ? text[0...n].strip : text
 end
 
 def underline(line: String) -> Int
   return 0 if indent(line) >= 4
   text = line.strip
   return 1 if text == "=" * text.size
-  if text == "-" * text.size then 2 else 0 end
+  text == "-" * text.size ? 2 : 0
 end
 
 def rule?(line: String) -> Bool
@@ -392,11 +392,11 @@ def marker(line: String) -> Marker?
   end
   rest = text[n + 1..-1]
   return nil if !rest.empty? && !rest.starts_with?(" ") && !rest.starts_with?("\t")
-  number = if n > 0 then text[0...n].to_i else nil end
+  number = n > 0 ? text[0...n].to_i : nil
   before = space + n + 1
   gap = indent(rest, before)
   gap = 1 if gap > 4 || blank?(rest)
-  Marker.new(cs[n], number, before + gap, if blank?(rest) then "" else dedent(rest, gap, before) end)
+  Marker.new(cs[n], number, before + gap, blank?(rest) ? "" : dedent(rest, gap, before))
 end
 
 # Whether a line ends the paragraph before it.
@@ -410,13 +410,13 @@ end
 
 # A line that goes on, which cannot be the line under a title.
 def plain(line: String) -> String
-  if underline(line) > 0 then "\\#{line.strip}" else line end
+  underline(line) > 0 ? "\\#{line.strip}" : line
 end
 
 # The code that is open after a line, if it was `open` before.
 def fence_after(open: Fence?, line: String) -> Fence?
   return fence(line) if !open
-  if closes?(line, open) then nil else open end
+  closes?(line, open) ? nil : open
 end
 
 # Whether a line without the mark of a quote or a list still is in its paragraph.
@@ -451,9 +451,9 @@ def table_at(lines: [String], at: Int) -> [String]?
     dashes = part.replace(":", "")
     left = part.starts_with?(":")
     right = part.ends_with?(":")
-    marks = if left && right then 2 elsif left || right then 1 else 0 end
+    marks = left && right ? 2 : left || right ? 1 : 0
     return nil if dashes.empty? || dashes.include?(" ") || part.size != dashes.size + marks
-    sides.push!(if marks == 2 then "center" elsif left then "left" elsif right then "right" else "" end)
+    sides.push!(marks == 2 ? "center" : left ? "left" : right ? "right" : "")
     i += 1
   end
   sides
@@ -487,7 +487,7 @@ end
 
 def checkbox(text: String) -> String
   return "<input disabled=\"\" type=\"checkbox\"> " if text.starts_with?("[ ] ")
-  if text.starts_with?("[x] ") || text.starts_with?("[X] ") then "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " else "" end
+  text.starts_with?("[x] ") || text.starts_with?("[X] ") ? "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " : ""
 end
 
 # ---- text ----
@@ -567,7 +567,7 @@ struct Inline
         while from > self.done && self.cs[from - 1] == " "
           from -= 1
         end
-        self.add!(from, i + 1, if i - from >= 2 then "<br>\n" else "\n" end, "\n")
+        self.add!(from, i + 1, i - from >= 2 ? "<br>\n" : "\n", "\n")
         i += 1
       when "`" then i = self.code!(i)
       when "*", "_", "~" then i = self.marks!(i)
@@ -576,7 +576,7 @@ struct Inline
         i += 1
         next if image && (i >= size || self.cs[i] != "[")
         i += 1 if image
-        text = if image then "![" else "[" end
+        text = image ? "![" : "["
         self.add!(i - text.size, i, text, text)
         self.brackets.push!(Bracket.new(self.pieces.size - 1, i, image))
       when "]" then i = self.close!(i)
@@ -587,7 +587,7 @@ struct Inline
           text = self.cs[i...to].join("")
           self.add!(i, to, text, text)
         end
-        i = if to > i then to else i + 1 end
+        i = to > i ? to : i + 1
       when "h", "w", "f" then i = self.address!(i)
       when "@" then i = self.email!(i)
       else i += 1
@@ -619,8 +619,8 @@ struct Inline
   def marks!(at: Int) -> Int
     c = self.cs[at]
     n = run(self.cs, at)
-    before = if at == 0 then " " else self.cs[at - 1] end
-    after = if at + n >= self.cs.size then " " else self.cs[at + n] end
+    before = at == 0 ? " " : self.cs[at - 1]
+    after = at + n >= self.cs.size ? " " : self.cs[at + n]
     left = !blank?(after) && (!mark?(after) || blank?(before) || mark?(before))
     right = !blank?(before) && (!mark?(before) || blank?(after) || mark?(after))
     opens = left && (c != "_" || !right || mark?(before))
@@ -656,7 +656,7 @@ struct Inline
     self.flush!(at)
     inside = joined(self.pieces, open.piece + 1)
     target = found[0]
-    title = if target.title.empty? then "" else " title=\"#{text_html(target.title)}\"" end
+    title = target.title.empty? ? "" : " title=\"#{text_html(target.title)}\""
     html = "<a href=\"#{address(target.address)}\"#{title}>#{inside.html}</a>"
     html = "<img src=\"#{address(target.address)}\" alt=\"#{text_html(inside.plain)}\"#{title}>" if open.image
     while self.pieces.size > open.piece
@@ -701,7 +701,7 @@ struct Inline
     return at + 1 if at > 0 && !blank?(self.cs[at - 1]) && !"*_~(".include?(self.cs[at - 1])
     start = self.cs[at...at + 8].join("")
     www = start.starts_with?("www.")
-    from = if start == "https://" then 8 elsif start.starts_with?("http://") then 7 elsif start.starts_with?("ftp://") then 6 elsif www then 0 else -1 end
+    from = start == "https://" ? 8 : start.starts_with?("http://") ? 7 : start.starts_with?("ftp://") ? 6 : www ? 0 : -1
     return at + 1 if from < 0 || self.brackets.any?(&.active)
     i = at + from
     dots = 0
@@ -723,7 +723,7 @@ struct Inline
     end
     i = without_end(self.cs, at, i)
     text = self.cs[at...i].join("")
-    self.add!(at, i, "<a href=\"#{if www then "http://" else "" end}#{address(text)}\">#{text_html(text)}</a>", text)
+    self.add!(at, i, "<a href=\"#{www ? "http://" : ""}#{address(text)}\">#{text_html(text)}</a>", text)
     i
   end
 
@@ -765,8 +765,8 @@ def joined(all: [Piece], from: Int) -> Piece
         bottom[key] = i
         break
       end
-      n = if close.mark == "~" then close.left elsif close.left > 1 && pieces[j].left > 1 then 2 else 1 end
-      name = if close.mark == "~" then "del" elsif n == 2 then "strong" else "em" end
+      n = close.mark == "~" ? close.left : close.left > 1 && pieces[j].left > 1 ? 2 : 1
+      name = close.mark == "~" ? "del" : n == 2 ? "strong" : "em"
       pieces[j].after = "<#{name}>#{pieces[j].after}"
       pieces[j].left -= n
       pieces[i].before = "#{pieces[i].before}</#{name}>"
@@ -806,7 +806,7 @@ def label_end(cs: [String], from: Int) -> Int
   while i < cs.size && i < from + 1000
     return i if cs[i] == "]"
     return 0 if cs[i] == "["
-    i += if cs[i] == "\\" then 2 else 1 end
+    i += cs[i] == "\\" ? 2 : 1
   end
   0
 end
@@ -821,7 +821,7 @@ def destination(cs: [String], from: Int) -> {String, Int}?
     i += 1
     while i < cs.size && cs[i] != ">"
       return nil if cs[i] == "\n" || cs[i] == "<"
-      i += if cs[i] == "\\" then 2 else 1 end
+      i += cs[i] == "\\" ? 2 : 1
     end
     return nil if i >= cs.size
     return {unescape(cs[from + 1...i].join("")), i + 1}
@@ -839,20 +839,20 @@ def destination(cs: [String], from: Int) -> {String, Int}?
     end
     i += 1
   end
-  if depth > 0 then nil else {unescape(cs[from...i].join("")), i} end
+  depth > 0 ? nil : {unescape(cs[from...i].join("")), i}
 end
 
 def title(cs: [String], from: Int) -> {String, Int}?
   return nil if from >= cs.size || !"\"'(".include?(cs[from])
-  last = if cs[from] == "(" then ")" else cs[from] end
+  last = cs[from] == "(" ? ")" : cs[from]
   i = from + 1
   while i < cs.size && cs[i] != last
     return nil if last == ")" && cs[i] == "("
-    i += if cs[i] == "\\" then 2 else 1 end
+    i += cs[i] == "\\" ? 2 : 1
   end
   return nil if i >= cs.size
   text = cs[from + 1...i].join("")
-  if text.include?("\n\n") then nil else {unescape(text), i + 1} end
+  text.include?("\n\n") ? nil : {unescape(text), i + 1}
 end
 
 # (address "title") after a link, and where it ends.
@@ -869,7 +869,7 @@ def inline_target(cs: [String], from: Int) -> {Target, Int}?
       i = skip(cs, found[1])
     end
   end
-  if i < cs.size && cs[i] == ")" then {Target.new(place[0], name), i + 1} else nil end
+  i < cs.size && cs[i] == ")" ? {Target.new(place[0], name), i + 1} : nil
 end
 
 # [name]: address "title", and where it ends.
@@ -884,7 +884,7 @@ def definition(cs: [String], at: Int) -> {String, Target, Int}?
   to = line_end(cs, place[1])
   text = ""
   i = skip(cs, place[1])
-  found = if i > place[1] then title(cs, i) else nil end
+  found = i > place[1] ? title(cs, i) : nil
   if found
     after = line_end(cs, found[1])
     if after >= 0
@@ -892,7 +892,7 @@ def definition(cs: [String], at: Int) -> {String, Target, Int}?
       to = after
     end
   end
-  if to < 0 then nil else {name, Target.new(place[0], text), to} end
+  to < 0 ? nil : {name, Target.new(place[0], text), to}
 end
 
 # Where the next line starts, or -1 if there is something left in this one.
@@ -902,7 +902,7 @@ def line_end(cs: [String], from: Int) -> Int
     return i + 1 if cs[i] == "\n"
     i += 1
   end
-  if i == cs.size then i else -1 end
+  i == cs.size ? i : -1
 end
 
 # ---- characters ----
@@ -965,12 +965,12 @@ def entity(cs: [String], from: Int) -> Int
   while i < cs.size && i < start + 32 && (letter?(cs[i]) || digit?(cs[i]))
     i += 1
   end
-  if i > start && i < cs.size && cs[i] == ";" then i + 1 else from end
+  i > start && i < cs.size && cs[i] == ";" ? i + 1 : from
 end
 
 # The end of a tag or a comment of HTML, or `from` if it is not one.
 def tag_end(cs: [String], from: Int) -> Int
-  last = if from + 1000 < cs.size then from + 1000 else cs.size end
+  last = from + 1000 < cs.size ? from + 1000 : cs.size
   i = from + 1
   if cs[i...from + 4].join("") == "!--"
     i = from + 4
@@ -1025,12 +1025,12 @@ def text_html(text: String) -> String
   line = Inline.new(text.chars, {})
   i = 0
   while i < line.cs.size
-    to = if line.cs[i] == "&" then entity(line.cs, i) else i end
+    to = line.cs[i] == "&" ? entity(line.cs, i) : i
     if to > i
       whole = line.cs[i...to].join("")
       line.add!(i, to, whole, whole)
     end
-    i = if to > i then to else i + 1 end
+    i = to > i ? to : i + 1
   end
   line.flush!(i)
   line.pieces.map(&.html).join("")
@@ -1039,7 +1039,7 @@ end
 # For an attribute. Addresses that would run something are left out.
 def address(text: String) -> String
   safe = text.replace("&amp;", "&").chars.map do |c|
-    if letter?(c) || digit?(c) || "-_.+!*'(),%#@?=;:/&$~".include?(c) then c else c.url_encode end
+    letter?(c) || digit?(c) || "-_.+!*'(),%#@?=;:/&$~".include?(c) ? c : c.url_encode
   end
   whole = safe.join("")
   start = whole[0...11].downcase

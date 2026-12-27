@@ -108,9 +108,9 @@ while i < 60_000
   when Transfer(n, d) then Payment.Split([d * 1.0], [n, "split #{i}"], nil)
   when Split(_, who, _)
     kept.push!(last) if i % 20_000 == 3
-    if who.size > 5 then Payment.Card(who[0]) else Payment.Cash end
+    who.size > 5 ? Payment.Card(who[0]) : Payment.Cash
   end
   i += 1
 end
 puts "#{last} #{kept}"
-puts (1..3).par_map { |k| if k == 2 then Payment.Card("p#{k}") else Payment.Split([k * 1.0], [], nil) end }
+puts (1..3).par_map { |k| k == 2 ? Payment.Card("p#{k}") : Payment.Split([k * 1.0], [], nil) }

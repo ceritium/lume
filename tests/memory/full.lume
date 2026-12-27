@@ -1,10 +1,10 @@
 # With LUME_MEMORY=100. Everything here ends on its own if that stops working.
 def deep(text: String, left: Int) -> String
-  if left == 0 then text else deep(text + "b", left - 1) + "c" end
+  left == 0 ? text : deep(text + "b", left - 1) + "c"
 end
 
 def doubled(xs: [Int], times: Int) -> [Int]
-  if times == 0 then xs else doubled(xs + xs, times - 1) end
+  times == 0 ? xs : doubled(xs + xs, times - 1)
 end
 
 kept = ["one"]

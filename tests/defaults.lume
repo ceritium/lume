@@ -67,7 +67,7 @@ puts fresh
 
 # With types that each call decides, and before a block.
 def pick(list: [T], other: T? = nil, at: Int = 0) -> T?
-  if at < list.size then list[at] else other end
+  at < list.size ? list[at] : other
 end
 
 puts pick([5, 6])
@@ -87,7 +87,7 @@ end
 puts "#{all} #{all(4, 5, 6)}"
 
 def fact(n: Int, acc: Int = 1) -> Int
-  if n < 2 then acc else fact(n - 1, acc * n) end
+  n < 2 ? acc : fact(n - 1, acc * n)
 end
 
 puts fact(10)

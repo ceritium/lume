@@ -61,5 +61,5 @@ end
 def verify(signed: String, secret: String) -> String?
   return nil if signed.size < 65
   text = signed[65..-1]
-  if same?(signed[0...65], hmac(text, secret) + ".") then text else nil end
+  same?(signed[0...65], hmac(text, secret) + ".") ? text : nil
 end

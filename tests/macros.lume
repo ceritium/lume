@@ -74,7 +74,7 @@ interface Linked
     def next_other(value: Other) -> Linked?
       copy = self
       copy.other_id = value.id
-      if value.id > 0 then copy else nil end
+      value.id > 0 ? copy : nil
     end
 
     def other_text -> String
