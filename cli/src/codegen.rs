@@ -178,7 +178,7 @@ fn describe(ty: &Ty) -> String {
     type Defs = Vec<(String, String)>;
     fn fields(name: &str, f: &[(Option<String>, Ty)], defs: &mut Defs) -> String {
         let all: String = f.iter().map(|(n, t)| format!("{}:{}", n.as_deref().unwrap_or(""), one(t, defs))).collect();
-        format!("({};{all})", name.rsplit('.').next().unwrap())
+        format!("({name};{all})")
     }
     fn one(ty: &Ty, defs: &mut Defs) -> String {
         let Some(name) = ty.name().filter(|_| ty.recursive()) else { return inline(ty, defs) };

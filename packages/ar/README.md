@@ -67,7 +67,9 @@ post.delete
   loop, each post asks the database.
 - **`ar.Many`** has `all`, `find`, `first`, `where`, `count`, `query`, `empty?`, `create`, `delete_all`,
   `find_or_create_by`, `create_or_find_by`, `each` and `map`, and never reaches the rows of others. Each call asks the database.
-- A list or a struct inside of another is a column of text with JSON.
+- **A `time.Time`** is a column with a number, its seconds since 1970, so `bigint` in PostgreSQL. It
+  comes back with the clocks of `ar.connect(address, zone: "Europe/Madrid")`, or in UTC.
+- A list or another struct inside of a row is a column of text with JSON.
 
 ## Conditions
 
@@ -112,7 +114,7 @@ text of a condition, which goes between parentheses.
 `delete_all` deletes its rows in the database, without reading them, and returns how many there were:
 
 ```ruby
-Session.where("expires < ?", now).delete_all
+Session.where("expires < ?", time.now).delete_all
 ```
 
 ## Models of your own

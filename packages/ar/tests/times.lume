@@ -1,0 +1,45 @@
+import ar
+import time
+
+struct Session
+  include ar.Model
+
+  id: Int = 0
+  name: String
+  created: time.Time = time.now
+  expires: time.Time? = nil
+end
+
+ar.connect(env("DATABASE_URL") || "sqlite::memory:", zone: "Europe/Madrid")
+ar.migrate(["create table sessions (id #{ar.id}, name text not null, created bigint not null, expires bigint)"])
+noon = time.date(2026, 7, 1, 12)
+
+test "a time is a number in its column" do
+  Session.create(name: "old", created: noon, expires: noon.add(days: 1))
+  row = ar.database.first("select created, expires from sessions where name = 'old'")
+  assert row == {"created" => "1782907200", "expires" => "1782993600"}
+end
+
+test "with the clocks of the connection" do
+  old = Session.first(name: "old") || raise("it is not there")
+  assert old.created.format("%d/%m/%Y %H:%M") == "01/07/2026 14:00"
+  assert old.created.same?(noon)
+end
+
+test "in the conditions" do
+  assert Session.where("expires < ?", noon).count == 0
+  assert Session.where("expires > :now", now: noon).count == 1
+  assert Session.where(created: noon).count == 1
+  assert Session.find_or_create_by(name: "old", created: noon).id == 1
+end
+
+test "the default value and the changes" do
+  new = Session.create(name: "new")
+  assert time.now.since(new.created) < 60
+  assert new.expires == nil
+  new.expires = noon
+  new.save
+  again = Session.find(new.id) || raise("it is not there")
+  assert again.expires&.unix == noon.unix
+  assert Session.where("expires <= ?", noon).delete_all == 1
+end

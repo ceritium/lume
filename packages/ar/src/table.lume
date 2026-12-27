@@ -120,11 +120,11 @@ def quoted(name: String) -> String
   "\"#{name.replace("\"", "\"\"")}\""
 end
 
-# Lists and structs inside of a row are columns with JSON.
+# Lists and structs inside of a row are columns with JSON, except a time, which is a number.
 def value_of(type: String, text: String?) -> sql.Value
   return sql.Value.Null if text == nil
   case type
-  when "Int" then sql.Value.Integer(text.to_i || 0)
+  when "Int", "time.Time" then sql.Value.Integer(text.to_i || 0)
   when "Float" then sql.Value.Real(text.to_f || 0.0)
   when "Bool" then sql.Value.Truth(text == "1")
   else sql.Value.Text(text)

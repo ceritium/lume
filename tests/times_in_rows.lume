@@ -1,0 +1,63 @@
+# A time in a row is a number, its seconds since 1970, and it is read with the zone of `connect`.
+import sql
+import time
+
+struct Post
+  title: String
+  created: time.Time
+  seen: time.Time? = nil
+end
+
+# Of the program, so it is still JSON.
+struct Time
+  unix: Int
+  zone: String
+end
+
+struct Race
+  best: Time
+end
+
+def shown(t: time.Time) -> String
+  t.format("%d/%m/%Y %H:%M %Z")
+end
+
+noon = time.date(2026, 7, 1, 12)
+post = Post.new("Summer", noon)
+puts post
+puts post.to_row
+puts Post.from_row(post.to_row) == post
+puts Post.new("Seen", noon, seen: noon).to_row
+puts Post.fields["created"]&.type
+puts Race.new(Time.new(5, "UTC")).to_row
+
+puts sql.zone
+db = sql.connect("sqlite::memory:", zone: "Europe/Madrid")
+puts sql.zone
+db.script("create table posts (title text not null, created bigint not null, seen bigint)")
+add = "insert into posts values ($1, $2, $3)"
+db.exec(add, "Summer", noon, nil)
+db.exec(add, "Winter", time.date(2026, 12, 1, 12), noon)
+db.exec(add, "Old", time.date(1960, 1, 1), nil)
+
+posts = [Post].from_rows(db.query("select * from posts order by created"))
+posts.each do |p|
+  seen = p.seen
+  puts "#{p.title}: #{shown(p.created)}#{seen ? ", seen #{shown(seen)}" : ""}"
+end
+puts db.query("select title from posts where created > $1", noon)
+puts posts[1].created.same?(noon)
+
+# Those that were saved as JSON are still read.
+puts Post.from_row({"title" => "Before", "created" => post.created.to_json}).created
+begin
+  Post.from_row({"title" => "Wrong", "created" => "yesterday"})
+rescue => e
+  puts e
+end
+begin
+  sql.connect("sqlite::memory:", zone: "Europe/Nowhere")
+rescue => e
+  puts e
+end
+puts sql.zone

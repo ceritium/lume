@@ -1,0 +1,17 @@
+Post(title: "Summer", created: Time(unix: 1782907200, zone: "UTC"), seen: nil)
+{"title" => "Summer", "created" => "1782907200"}
+true
+{"title" => "Seen", "created" => "1782907200", "seen" => "1782907200"}
+time.Time
+{"best" => "{\"unix\":5,\"zone\":\"UTC\"}"}
+UTC
+Europe/Madrid
+Old: 01/01/1960 01:00 CET
+Summer: 01/07/2026 14:00 CEST
+Winter: 01/12/2026 13:00 CET, seen 01/07/2026 14:00 CEST
+[{"title" => "Winter"}]
+true
+Time(unix: 1782907200, zone: "UTC")
+sql: the value of 'created' has another type: "yesterday"
+there is no time zone "Europe/Nowhere"
+Europe/Madrid

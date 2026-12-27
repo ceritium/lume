@@ -19,7 +19,7 @@ struct Session
   id: Int = 0
   # The SHA-256 of what the browser has, so that nobody can use what is in the table.
   token: String
-  expires: Int
+  expires: time.Time
 
   belongs_to user: User
   #=> user_id: Int = 0
@@ -44,10 +44,10 @@ end
 
 # What the browser of a user has to keep, for 30 days.
 def start_session(user: User) -> {String => String}
-  now = time.now.unix
+  now = time.now
   Session.where("expires < ?", now).delete_all
   token = crypto.token
-  Session.new(user_id: user.id, token: crypto.sha256(token), expires: now + 30 * 86_400).save
+  Session.new(user_id: user.id, token: crypto.sha256(token), expires: now.add(days: 30)).save
   {"token" => token}
 end
 
@@ -58,6 +58,6 @@ end
 def current_user(c: mvc.Context) -> User?
   token = c.session["token"]
   return nil if token == nil
-  session = Session.first("token = ? and expires > ?", crypto.sha256(token), time.now.unix)
+  session = Session.first("token = ? and expires > ?", crypto.sha256(token), time.now)
   session ? session.user : nil
 end

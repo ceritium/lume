@@ -136,6 +136,31 @@ Comment.recent.where(post_id: 1).limit(5).each { |c| puts c.text }
 Comment.where("text = ?", "").delete_all    # how many there were
 ```
 
+### Dates
+
+A `time.Time` is a number in its column, its seconds since 1970. The zone goes once, when the program connects, and the times that come from the database have its clocks:
+
+```ruby
+struct Post
+  include ar.Model
+
+  id: Int = 0
+  title: String
+  created: time.Time = time.now
+end
+
+ar.connect("sqlite:blog.db", zone: "Europe/Madrid")
+ar.migrate(["create table posts (id #{ar.id}, title text not null, created bigint not null)"])
+
+post = Post.create(title: "Hello")
+puts post.created.format("%d/%m/%Y")
+Post.where("created > ?", time.now.add(days: -7)).count
+```
+
+It is the same without `ar`: `sql.connect` takes the zone, and `query`, `from_rows` and `to_row` know what a time is. A column `timestamp` of PostgreSQL is not a number: read it with `extract(epoch from created)::bigint as created`.
+
+### An interface for all of them
+
 What all your models share goes in an interface of yours that includes `ar.Model`:
 
 ```ruby
