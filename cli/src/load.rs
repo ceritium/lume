@@ -280,9 +280,15 @@ impl Loader {
         let dir = path.parent().unwrap_or(Path::new(""));
         let place = dir.display().to_string();
         let file = match path.to_str().and_then(|p| p.strip_suffix(TEMPLATE)) {
-            Some(name) => crate::html::template(&src, id, &place, name)?,
-            None => parse(&src, id, &place)?,
+            Some(name) => crate::html::template(&src, id, &place, name),
+            None => parse(&src, id, &place),
         };
+        let file = file.map_err(|mut e| {
+            if let Some(why) = self.packages.get(package).and_then(|p| p.outdated()) {
+                e.msg += &format!(". {why}");
+            }
+            e
+        })?;
         self.source(file, id, dir, package, prog)
     }
     /// The type `name`, with the texts of the JSON files of a folder, once.

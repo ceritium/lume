@@ -375,6 +375,13 @@ pub struct Package {
     version: Version,
     from: String,
 }
+impl Package {
+    /// Why its code cannot be read, if it was downloaded: it was right for the Lume of that time.
+    pub fn outdated(&self) -> Option<String> {
+        let downloaded = !self.from.is_empty() && self.from != self.dir.display().to_string();
+        downloaded.then(|| format!("{} {} does not work with Lume {}: try lume update", self.name, self.version, this_lume()))
+    }
+}
 /// The program, with an empty name, and every package that it needs. Those with
 /// several versions have them in their names, which types show in errors.
 pub type Packages = BTreeMap<String, Package>;

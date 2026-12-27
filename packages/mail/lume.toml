@@ -1,4 +1,4 @@
 [package]
 name = "mail"
-version = "0.1.1"
-lume = "0.1.7"
+version = "0.1.2"
+lume = "0.1.9"
